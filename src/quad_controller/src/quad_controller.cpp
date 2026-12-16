@@ -33,6 +33,8 @@ constexpr std::array<const char*, 11> kImuStates = {
 constexpr std::array<const char*, 14> kFaultNames = {
     "", "JOINT_FEEDBACK_LOST", "MOTOR_FAULT", "MOTOR_NOT_RUNNING", "JOINT_LIMIT", "JOINT_VELOCITY", "IMU_STALE",
     "TILT", "POLICY_INVALID", "POLICY_LATE", "LOOP_OVERRUN", "INPUT_INVALID", "OPERATOR_STOP", "IK_FAILED"};
+static_assert(kFaultNames.size() == static_cast<std::size_t>(quad_core::Fault::IkFailed) + 1,
+              "kFaultNames must name every quad_core::Fault");
 
 // fault and mode: anything but an exact integer in [0, 255] becomes 255, which is neither "no fault" (0)
 // nor "running" (2).
@@ -147,6 +149,17 @@ CallbackReturn QuadController::on_activate(const rclcpp_lifecycle::State&) {
     RCLCPP_ERROR(get_node()->get_logger(), "interfaces were not assigned");
     return CallbackReturn::ERROR;
   }
+  // update() reads and writes doubles; a handle of another type would throw there.
+  const auto is_double = [this](const auto& interface) {
+    if (interface.get_data_type() == hardware_interface::HandleDataType::DOUBLE) return true;
+    RCLCPP_ERROR(get_node()->get_logger(), "interface '%s' has data type '%s', expected double",
+                 interface.get_name().c_str(), interface.get_data_type().to_string().c_str());
+    return false;
+  };
+  for (const auto& interface : command_interfaces_)
+    if (!is_double(interface)) return CallbackReturn::ERROR;
+  for (const auto& interface : state_interfaces_)
+    if (!is_double(interface)) return CallbackReturn::ERROR;
   // A fresh Core in Passive, and nothing left over from before: an old goal would make the robot stand up by itself.
   try {
     core_.emplace(config_);
@@ -160,10 +173,12 @@ CallbackReturn QuadController::on_activate(const rclcpp_lifecycle::State&) {
   last_q_ = config_.ready_pose;   // Core's own starting target
   state_.store(quad_core::State::Passive);
   reset_requests();
+  active_.store(true);   // last: no request may arrive before the reset above
   return CallbackReturn::SUCCESS;
 }
 
 CallbackReturn QuadController::on_deactivate(const rclcpp_lifecycle::State&) {
+  active_.store(false);
   // Damping: kp 0, so the position only has to be finite.
   const std::size_t per_joint = has_motor_status_ ? kStates.size() : 3;
   bool ok = true;
@@ -180,6 +195,10 @@ void QuadController::on_set_mode(const std::shared_ptr<SetMode::Request>& reques
                                  const std::shared_ptr<SetMode::Response>& response) {
   using Req = SetMode::Request;
   response->accepted = false;
+  if (!active_.load()) {
+    response->message = "제어기가 활성 상태가 아닙니다";
+    return;
+  }
   switch (request->mode) {
     case Req::MODE_PASSIVE:
     case Req::MODE_STAND:

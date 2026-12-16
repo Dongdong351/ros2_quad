@@ -59,6 +59,8 @@ class QuadController : public controller_interface::ControllerInterface {
   std::atomic<bool> damping_request_{}, clear_request_{};
   realtime_tools::RealtimeBuffer<Velocity> velocity_;
   std::atomic<quad_core::State> state_{quad_core::State::Passive};   // as published by the last update()
+  // Requests are refused unless active: on_activate would drop them, and on_configure may be rewriting config_.
+  std::atomic<bool> active_{false};
 
   // last_stop_detail strings, built in on_configure: [fault code][joint + 1] (joint -1: no joint).
   std::vector<std::array<std::string, quad_core::kNumJoints + 1>> stop_details_;
