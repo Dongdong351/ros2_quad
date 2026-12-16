@@ -119,15 +119,7 @@ CallbackReturn QuadController::on_configure(const rclcpp_lifecycle::State&) {
       std::string error;
       policy = quad_policy::load_policy(spec_file, package_dir, &error);
       if (!policy) throw std::invalid_argument("policy: " + error);
-      const quad_policy::Spec& spec = policy->spec();
-      config_.policy.enabled = true;
-      config_.policy.period_ticks = spec.policy_period_ticks;
-      config_.policy.default_pose = spec.default_pose;
-      config_.policy.kp = spec.kp;
-      config_.policy.kd = spec.kd;
-      config_.command.vx_max = spec.command_limits[0];
-      config_.command.vy_max = spec.command_limits[1];
-      config_.command.wz_max = spec.command_limits[2];
+      use_policy(config_, policy->spec());
     }
     if (delay < 1 || delay >= config_.policy.period_ticks)
       throw std::invalid_argument("'policy.apply_delay_ticks' must be in 1.." +

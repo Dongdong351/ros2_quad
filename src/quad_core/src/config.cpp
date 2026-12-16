@@ -18,7 +18,8 @@ Config default_config() {
   for (int leg = 0; leg < kNumLegs; ++leg) {
     for (int j = 0; j < kJointsPerLeg; ++j) {
       const int i = leg * kJointsPerLeg + j;
-      c.joint_velocity_limit[i] = j == 0 ? 20.0 : 15.0;
+      // Below the motor feedback range (RS03 ±20, RS04 ±15 rad/s): saturated feedback never goes past the range.
+      c.joint_velocity_limit[i] = j == 0 ? 19.0 : 14.5;
       c.stand_kp[i] = j == 0 ? 150.0 : 200.0;
       c.stand_kd[i] = j == 0 ? 12.0 : 20.0;
     }

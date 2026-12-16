@@ -69,6 +69,18 @@ TEST(SafetyMonitor, DetectsJointVelocity) {   // 6행
   in.joints[6].dq = -c.joint_velocity_limit[6] - 0.01;
   expect_in_all_states(in, [](State) { return Detection{Fault::JointVelocity, 6}; });
 }
+TEST(SafetyMonitor, SaturatedMotorFeedbackIsJointVelocity) {
+  // RS03 (hip roll) reports at most ±20 rad/s, RS04 ±15: a joint running away reads exactly that, so the limit must
+  // lie below it.
+  for (int i = 0; i < kNumJoints; ++i) {
+    for (const double sign : {1.0, -1.0}) {
+      auto in = healthy_input(default_config(), 0);
+      in.joints[i].dq = sign * (i % kJointsPerLeg == 0 ? 20.0 : 15.0);
+      SafetyMonitor m(default_config());
+      expect_detection(m.check(in, State::Walk), Fault::JointVelocity, i, State::Walk);
+    }
+  }
+}
 TEST(SafetyMonitor, DetectsImuStale) {   // 7행
   const Config c = default_config();
   auto in = healthy_input(c, 0); in.imu.age_s = c.safety.imu_stale_s;

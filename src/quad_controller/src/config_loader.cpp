@@ -1,5 +1,6 @@
 #include "quad_controller/config_loader.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
@@ -92,6 +93,17 @@ quad_core::Config load_config(const rclcpp::node_interfaces::NodeParametersInter
   read(p, "safety.loop_overrun_limit", c.safety.loop_overrun_limit);
   read(p, "safety.clear_velocity_threshold", c.safety.clear_velocity_threshold);
   return c;
+}
+
+void use_policy(quad_core::Config& config, const quad_policy::Spec& spec) {
+  config.policy.enabled = true;
+  config.policy.period_ticks = spec.policy_period_ticks;
+  config.policy.default_pose = spec.default_pose;
+  config.policy.kp = spec.kp;
+  config.policy.kd = spec.kd;
+  config.command.vx_max = std::min(config.command.vx_max, spec.command_limits[0]);
+  config.command.vy_max = std::min(config.command.vy_max, spec.command_limits[1]);
+  config.command.wz_max = std::min(config.command.wz_max, spec.command_limits[2]);
 }
 
 }  // namespace quad_controller

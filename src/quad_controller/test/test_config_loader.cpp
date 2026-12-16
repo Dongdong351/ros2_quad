@@ -155,3 +155,27 @@ TEST_F(ConfigLoader, QuadCoreYamlEqualsDefaultConfig) {
   EXPECT_EQ(names.size(), 34u);
   for (const auto& name : names) expect_rejected(node({{name, "wrong type"}}), name);
 }
+
+TEST(UsePolicy, SpeedLimitsAreTheSmallerOfConfigAndSpec) {
+  quad_policy::Spec spec;
+  spec.policy_period_ticks = 10;
+  spec.default_pose.fill(0.1);
+  spec.kp.fill(60);
+  spec.kd.fill(2);
+  spec.command_limits = {0.4, 0.4, 0.5};
+  Config c = default_config();
+  c.command.vx_max = 0.2;   // lowered in quad_core.yaml for a first walk
+  c.command.vy_max = 0.4;   // equal
+  c.command.wz_max = 0.8;   // above the policy's range
+  quad_controller::use_policy(c, spec);
+  EXPECT_EQ(c.command.vx_max, 0.2);
+  EXPECT_EQ(c.command.vy_max, 0.4);
+  EXPECT_EQ(c.command.wz_max, 0.5);
+  EXPECT_TRUE(c.policy.enabled);
+  EXPECT_EQ(c.policy.period_ticks, 10);
+  for (int i = 0; i < quad_core::kNumJoints; ++i) {
+    EXPECT_EQ(c.policy.default_pose[i], 0.1);
+    EXPECT_EQ(c.policy.kp[i], 60);
+    EXPECT_EQ(c.policy.kd[i], 2);
+  }
+}
