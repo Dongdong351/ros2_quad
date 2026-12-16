@@ -41,6 +41,8 @@ if(BUILD_TESTING)
   # The file the launch files load; the test keeps it equal to default_config().
   target_compile_definitions(test_config_loader PRIVATE
     QUAD_CORE_YAML="${CMAKE_CURRENT_SOURCE_DIR}/../quad_bringup/config/quad_core.yaml")
+  ament_add_gtest(test_loop_overrun test/test_loop_overrun.cpp)
+  target_link_libraries(test_loop_overrun quad_controller)
 endif()
 
 ament_package()

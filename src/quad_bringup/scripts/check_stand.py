@@ -9,6 +9,7 @@ import time
 
 import rclpy
 from quad_msgs.msg import QuadDebug, QuadState
+from nav_msgs.msg import Odometry
 from quad_msgs.srv import SetLocomotionMode
 from sensor_msgs.msg import Imu, JointState
 
@@ -23,7 +24,11 @@ FL_STAND = (-0.036518, -0.594442, 0.371573)
 SIGNS = ((1, 1, 1), (-1, -1, -1), (-1, 1, 1), (1, -1, -1))
 STAND_POSE = [s * q for leg in SIGNS for s, q in zip(leg, FL_STAND)]
 DROOP_TOL = 0.05      # rad, |q - (q_stand - tau/kp)|: the error left after the static droop tau/kp
-ABS_TOL = 0.12        # rad, |q - q_stand|: stand_kp 150/200/200 droops up to about 0.09 rad
+# rad, |q - q_stand|. The droop-corrected error cannot see a wrong pose (tau comes from the same q), so this and the
+# base height are the pose checks. Basis: hip roll droop settles at 0.120 rad after a 60 s hold (wsl-results.md), + 0.03.
+ABS_TOL = 0.15
+BASE_Z = (0.37, 0.42)  # m, /sim/odom base height in Stand (measured 0.391-0.394)
+MIN_STATES = 100       # /quad_state messages in the 5 s window (published at 50 Hz)
 GRAVITY_Z_MAX = -0.97
 SERVICE_TIMEOUT_S = 5.0
 
@@ -31,6 +36,10 @@ SERVICE_TIMEOUT_S = 5.0
 def fail(reason):
     print(f"FAIL: {reason}", flush=True)
     sys.exit(1)
+
+
+def nan_inf(v):
+    return math.inf if math.isnan(v) else v
 
 
 def gravity_z(q):
@@ -46,11 +55,13 @@ class Check:
         self.states = []             # every QuadState since the last clear_log()
         self.joints = []             # (q, dq, tau) in JOINTS order, since the last clear_log()
         self.imu = []                # gravity z, since the last clear_log()
-        self.debug = None            # last QuadDebug
+        self.odom = []               # base height, since the last clear_log()
+        self.debug = None            # last QuadDebug since the last clear_log()
         n = self.node
         n.create_subscription(QuadState, "/quad_state", self.on_state, 50)
         n.create_subscription(JointState, "/joint_states", self.on_joints, 50)
         n.create_subscription(Imu, "/imu/data", lambda m: self.imu.append(gravity_z(m.orientation)), 50)
+        n.create_subscription(Odometry, "/sim/odom", lambda m: self.odom.append(m.pose.pose.position.z), 50)
         n.create_subscription(QuadDebug, "/quad_debug", lambda m: setattr(self, "debug", m), 10)
         self.client = n.create_client(SetLocomotionMode, "/set_locomotion_mode")
 
@@ -64,7 +75,8 @@ class Check:
             self.joints.append([(msg.position[index[j]], msg.velocity[index[j]], msg.effort[index[j]]) for j in JOINTS])
 
     def clear_log(self):
-        self.states, self.joints, self.imu = [], [], []
+        self.states, self.joints, self.imu, self.odom = [], [], [], []
+        self.debug = None
 
     def spin_for(self, seconds):
         end = time.monotonic() + seconds
@@ -132,33 +144,37 @@ class Check:
             bad = next((m for m in self.states if m.state != S.STATE_STAND or m.fault_code != 0), None)
             if bad:
                 fail(f"3: left STAND: state {STATE_NAMES.get(bad.state)}, fault {bad.fault_code} ({bad.last_stop_detail})")
-        if len(self.joints) < 100 or len(self.imu) < 100 or self.debug is None:
-            fail(f"3: too few samples in 5 s: /joint_states {len(self.joints)}, /imu/data {len(self.imu)}, "
-                 f"/quad_debug {'yes' if self.debug else 'none'}")
+        counts = {"/quad_state": len(self.states), "/joint_states": len(self.joints), "/imu/data": len(self.imu),
+                  "/sim/odom": len(self.odom)}
+        if min(counts.values()) < MIN_STATES or self.debug is None:
+            fail(f"3: too few messages in 5 s: {counts}, /quad_debug {'yes' if self.debug else 'none'}")
         target_err = max(abs(t - s) for t, s in zip(self.debug.q_target, STAND_POSE))
-        if target_err > 1e-5:
+        if not target_err <= 1e-5:
             fail(f"3: /quad_debug q_target differs from the stand pose by {target_err:.6f} rad")
         kp = self.debug.kp
         abs_err = [0.0] * 12
         droop_err = [0.0] * 12
         for sample in self.joints:
             for i, (q, _, tau) in enumerate(sample):
-                abs_err[i] = max(abs_err[i], abs(q - STAND_POSE[i]))
-                droop_err[i] = max(droop_err[i], abs(q - (STAND_POSE[i] - tau / kp[i])))
+                # NaN counts as infinitely wrong (max() would skip it).
+                abs_err[i] = max(abs_err[i], nan_inf(abs(q - STAND_POSE[i])))
+                droop_err[i] = max(droop_err[i], nan_inf(abs(q - (STAND_POSE[i] - tau / kp[i]))))
         last = self.joints[-1]
         tau_by_type = [max(abs(last[leg * 3 + j][2]) for leg in range(4)) for j in range(3)]
-        worst = max(self.imu)
+        z_lo, z_hi = min(map(nan_inf, self.odom)), max(map(nan_inf, self.odom))
         print(f"3 OK: STAND 5 s, {len(self.joints)} joint samples; max |q-q_stand| {max(abs_err):.3f} rad "
               f"({JOINTS[abs_err.index(max(abs_err))]}), max |q-(q_stand-tau/kp)| {max(droop_err):.3f} rad "
               f"({JOINTS[droop_err.index(max(droop_err))]}), |tau| roll/pitch/knee "
-              f"{tau_by_type[0]:.1f}/{tau_by_type[1]:.1f}/{tau_by_type[2]:.1f} N·m, gravity z max {worst:.4f}",
-              flush=True)
+              f"{tau_by_type[0]:.1f}/{tau_by_type[1]:.1f}/{tau_by_type[2]:.1f} N·m, base z {z_lo:.3f}-{z_hi:.3f} m, "
+              f"gravity z max {max(self.imu):.4f}", flush=True)
         if max(droop_err) > DROOP_TOL:
             fail(f"3: {JOINTS[droop_err.index(max(droop_err))]} |q-(q_stand-tau/kp)| {max(droop_err):.3f} > {DROOP_TOL}")
         if max(abs_err) > ABS_TOL:
             fail(f"3: {JOINTS[abs_err.index(max(abs_err))]} |q-q_stand| {max(abs_err):.3f} > {ABS_TOL}")
-        if not worst < GRAVITY_Z_MAX:
-            fail(f"3: gravity z {worst:.4f} not below {GRAVITY_Z_MAX}")
+        if any(not BASE_Z[0] <= z <= BASE_Z[1] for z in self.odom):
+            fail(f"3: base height {z_lo:.3f}-{z_hi:.3f} m outside {BASE_Z[0]}-{BASE_Z[1]} m")
+        if any(not z < GRAVITY_Z_MAX for z in self.imu):
+            fail(f"3: gravity z not always below {GRAVITY_Z_MAX} (max {max(self.imu):.4f}, NaN fails too)")
 
     def step4(self):
         self.clear_log()

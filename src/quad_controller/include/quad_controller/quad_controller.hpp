@@ -2,6 +2,7 @@
 
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -18,6 +19,10 @@
 #include "realtime_tools/realtime_publisher.hpp"
 
 namespace quad_controller {
+
+// period > 1.5·dt, in nanoseconds. Exactly 1.5·dt is not an overrun, and 1 µs absorbs clock rounding: simulation time
+// adds 1 ms physics steps in floating point, so 3 ms can arrive as 3'000'001 ns.
+inline bool is_loop_overrun(int64_t period_ns, double dt) { return period_ns > std::llround(1.5e9 * dt) + 1000; }
 
 // Runs quad_core::Core once per controller manager update and connects it to /cmd_vel, /set_locomotion_mode,
 // /quad_state and /quad_debug (DESIGN.md 9, 13). No policy yet: Walk requests are refused.

@@ -24,6 +24,7 @@
   <exec_depend>mujoco_ros2_control</exec_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
   <exec_depend>controller_manager_msgs</exec_depend>
 
   <export>

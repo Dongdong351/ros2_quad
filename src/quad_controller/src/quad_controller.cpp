@@ -241,8 +241,11 @@ return_type QuadController::update(const rclcpp::Time& time, const rclcpp::Durat
   quad_core::TickInput input;
   input.tick = tick_++;
   input.dt = period.seconds();
-  input.loop_overrun = !use_sim_time_ && input.dt > 1.5 * config_.dt;
-  if (input.loop_overrun) ++loop_overrun_count_;
+  // Counted in simulation too, so a control loop that falls behind sim time shows up in /quad_state; a fault only on
+  // wall time.
+  const bool overrun = is_loop_overrun(period.nanoseconds(), config_.dt);
+  if (overrun) ++loop_overrun_count_;
+  input.loop_overrun = overrun && !use_sim_time_;
 
   const std::size_t per_joint = has_motor_status_ ? kStates.size() : 3;
   for (int i = 0; i < kNumJoints; ++i) {
