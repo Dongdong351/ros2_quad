@@ -298,29 +298,32 @@ TEST(CorePolicy, RequestCarriesThisTickObservation) {
 }
 
 TEST(CorePolicy, ResultAppliedExactlyAtDelayTick) {
-  Rig rig(policy_config(3));
-  rig.policy.delay_ticks = 3;
-  rig.reach_walk();
-  rig.run(50);
-  for (int delivery : {1, 2, 3}) {   // 적용 틱보다 먼저 오거나 적용 틱에 바로 온다
-    rig.run_to_request_tick();
-    const uint64_t k = rig.tick;
-    const JointArray before = targets(rig.history.back());
-    ASSERT_EQ(rig.history.back().status.applied_policy_tick, k - 10);
-    rig.policy.delay_ticks = delivery;
-    rig.policy.q_target = offset(rig.config.policy.default_pose, 0.01 * delivery);
-    rig.run(4);
-    const auto& h = rig.history;
-    ASSERT_TRUE(rig.inputs.at(k + delivery).policy.has_value()) << "delivery " << delivery;
-    ASSERT_EQ(rig.inputs.at(k + delivery).policy->request_tick, k);
-    for (uint64_t t = k; t < k + 3; ++t) {
-      EXPECT_EQ(targets(h.at(t)), before) << "delivery " << delivery << ", tick k+" << t - k;
-      EXPECT_EQ(h.at(t).status.applied_policy_tick, k - 10) << "delivery " << delivery << ", tick k+" << t - k;
+  for (const int d : {1, 3, 9}) {
+    Rig rig(policy_config(d));
+    rig.policy.delay_ticks = d;
+    rig.reach_walk();
+    rig.run(50);
+    for (int delivery = 1; delivery <= d; ++delivery) {   // 적용 틱보다 먼저 오거나 적용 틱에 바로 온다
+      const std::string where = "D " + std::to_string(d) + ", delivery " + std::to_string(delivery);
+      rig.run_to_request_tick();
+      const uint64_t k = rig.tick;
+      const JointArray before = targets(rig.history.back());
+      ASSERT_EQ(rig.history.back().status.applied_policy_tick, k - 10) << where;
+      rig.policy.delay_ticks = delivery;
+      rig.policy.q_target = offset(rig.config.policy.default_pose, 0.002 * delivery);
+      rig.run(d + 1);
+      const auto& h = rig.history;
+      ASSERT_TRUE(rig.inputs.at(k + delivery).policy.has_value()) << where;
+      ASSERT_EQ(rig.inputs.at(k + delivery).policy->request_tick, k) << where;
+      for (uint64_t t = k; t < k + d; ++t) {
+        EXPECT_EQ(targets(h.at(t)), before) << where << ", tick k+" << t - k;
+        EXPECT_EQ(h.at(t).status.applied_policy_tick, k - 10) << where << ", tick k+" << t - k;
+      }
+      EXPECT_EQ(targets(h.at(k + d)), rig.policy.q_target) << where;
+      EXPECT_EQ(h.at(k + d).status.applied_policy_tick, k) << where;
+      expect_policy_gains(h.at(k + d), rig.config, where);
+      EXPECT_EQ(h.at(k + d).status.policy_deadline_miss_count, 0u) << where;
     }
-    EXPECT_EQ(targets(h.at(k + 3)), rig.policy.q_target) << "delivery " << delivery;
-    EXPECT_EQ(h.at(k + 3).status.applied_policy_tick, k) << "delivery " << delivery;
-    expect_policy_gains(h.at(k + 3), rig.config, "applied");
-    EXPECT_EQ(h.at(k + 3).status.policy_deadline_miss_count, 0u);
   }
 }
 
@@ -774,29 +777,37 @@ TEST(CorePolicy, FaultInPolicyStatesGoesToError) {
 }
 
 TEST(CorePolicy, TargetsContinuousAcrossJoinAndReturn) {
-  Rig rig;   // FakePolicy는 기준 자세를 낸다
-  const Config& c = rig.config;
-  rig.request(Mode::Walk);
-  rig.run_until(State::Walk);
-  rig.run(300);
-  rig.request(Mode::Stand);
-  rig.run_until(State::Stand);
-  rig.run(50);
-  const auto& h = rig.history;
-  ASSERT_EQ(state_sequence(h), (std::vector<State>{State::StandUp, State::Stand, State::AlignJoin, State::Walk,
-                                                    State::Return, State::Stand}));
-  const size_t align = first_of(h, State::AlignJoin);
-  for (size_t k = 1; k < h.size(); ++k) {
-    for (int i = 0; i < kNumJoints; ++i) {
-      const JointCommand& a = h.at(k - 1).joints[i];
-      const JointCommand& b = h.at(k).joints[i];
-      EXPECT_LE(std::abs(b.q - a.q), 0.01) << "tick " << k << ", joint " << i;
-      if (k <= align) continue;
-      EXPECT_LE(std::abs(b.kp - a.kp), 0.01 * c.stand_kp[i]) << "tick " << k << ", joint " << i;
-      EXPECT_LE(std::abs(b.kd - a.kd), 0.01 * c.stand_kd[i]) << "tick " << k << ", joint " << i;
+  for (const double away : {0.0, 0.3}) {   // 정책 목표와 기준 자세의 거리(관절마다 부호를 바꿔)
+    Rig rig;
+    const Config& c = rig.config;
+    rig.policy.q_target = offset(c.policy.default_pose, away);
+    for (int i = 0; i < kNumJoints; ++i)
+      ASSERT_TRUE(c.joint_lower[i] <= rig.policy.q_target[i] && rig.policy.q_target[i] <= c.joint_upper[i]) << i;
+    rig.request(Mode::Walk);
+    rig.run_until(State::Walk);
+    rig.run(300);
+    ASSERT_EQ(targets(rig.history.back()), rig.policy.q_target) << "away " << away;
+    rig.request(Mode::Stand);
+    rig.run_until(State::Stand);
+    rig.run(50);
+    const auto& h = rig.history;
+    ASSERT_EQ(state_sequence(h), (std::vector<State>{State::StandUp, State::Stand, State::AlignJoin, State::Walk,
+                                                      State::Return, State::Stand})) << "away " << away;
+    const size_t align = first_of(h, State::AlignJoin);
+    for (size_t k = 1; k < h.size(); ++k) {
+      for (int i = 0; i < kNumJoints; ++i) {
+        const JointCommand& a = h.at(k - 1).joints[i];
+        const JointCommand& b = h.at(k).joints[i];
+        const std::string where = "away " + std::to_string(away) + ", tick " + std::to_string(k) + ", joint " +
+                                  std::to_string(i);
+        EXPECT_LE(std::abs(b.q - a.q), 0.01) << where;
+        if (k <= align) continue;
+        EXPECT_LE(std::abs(b.kp - a.kp), 0.01 * c.stand_kp[i]) << where;
+        EXPECT_LE(std::abs(b.kd - a.kd), 0.01 * c.stand_kd[i]) << where;
+      }
     }
+    EXPECT_EQ(targets(h.back()), rig.core.stand_pose()) << "away " << away;
   }
-  EXPECT_EQ(targets(h.back()), rig.core.stand_pose());
 }
 
 // 아래는 브리프에 없는 결정(감독 지시)의 시험이다.

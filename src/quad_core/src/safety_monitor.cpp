@@ -35,7 +35,7 @@ Detection SafetyMonitor::check(const TickInput& input, State state) {
   if (imu_fresh && state != State::Passive && state != State::Error) {
     const double norm = imu.orientation.coeffs().norm();   // NaN or inf in any coefficient fails the range
     if (!(0.9 <= norm && norm <= 1.1)) return {Fault::InputInvalid, -1};
-    // Normalized so that the tilt threshold does not shift with the norm (z scales with norm²).
+    // Normalized: for norm s Eigen gives (1 − s²)v + s²·Rv, which would move the 60° threshold to 54–67° over s = 0.9–1.1.
     if (!(projected_gravity(imu.orientation.normalized()).z() <= s.tilt_gravity_z_max)) return {Fault::Tilt, -1};
   }
 

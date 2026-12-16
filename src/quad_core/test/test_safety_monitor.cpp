@@ -39,6 +39,8 @@ TEST(SafetyMonitor, DetectsInputInvalidJoint) {   // 1행
   expect_in_all_states(in, [](State) { return Detection{Fault::InputInvalid, 7}; });
   in = healthy_input(default_config(), 0); in.joints[3].q = std::numeric_limits<double>::infinity();
   expect_in_all_states(in, [](State) { return Detection{Fault::InputInvalid, 3}; });
+  in = healthy_input(default_config(), 0); in.joints[10].q = kNaN;
+  expect_in_all_states(in, [](State) { return Detection{Fault::InputInvalid, 10}; });
 }
 TEST(SafetyMonitor, DetectsMotorFault) {   // 2행
   auto in = healthy_input(default_config(), 0); in.joints[4].fault = 1;
@@ -79,6 +81,10 @@ TEST(SafetyMonitor, DetectsInputInvalidQuaternion) {   // 8행
   expect_in_all_states(in, [](State s) { return imu_checked(s) ? Detection{Fault::InputInvalid, -1} : Detection{}; });
   in.imu.orientation = Eigen::Quaterniond(1.08, 0, 0, 0);   // 노름 1.08은 허용 범위 안
   expect_in_all_states(in, [](State) { return Detection{}; });
+  in.imu.orientation = Eigen::Quaterniond(0.88, 0, 0, 0);
+  expect_in_all_states(in, [](State s) { return imu_checked(s) ? Detection{Fault::InputInvalid, -1} : Detection{}; });
+  in.imu.orientation = Eigen::Quaterniond(0.92, 0, 0, 0);
+  expect_in_all_states(in, [](State) { return Detection{}; });
   in.imu.orientation = Eigen::Quaterniond(kNaN, 0, 0, 0);
   expect_in_all_states(in, [](State s) { return imu_checked(s) ? Detection{Fault::InputInvalid, -1} : Detection{}; });
 }
@@ -87,6 +93,12 @@ TEST(SafetyMonitor, DetectsTilt) {   // 9행
   expect_in_all_states(in, [](State s) { return imu_checked(s) ? Detection{Fault::Tilt, -1} : Detection{}; });
   in.imu.orientation = roll(1.0);   // 57°, 중력 z = −0.540
   expect_in_all_states(in, [](State) { return Detection{}; });
+}
+TEST(SafetyMonitor, TiltUsesNormalizedQuaternion) {
+  // 63°, 중력 z = −0.454. 계수 ×0.9를 정규화하지 않으면 z = −(1 − 0.81) − 0.81 · 0.454 = −0.558로 통과한다.
+  SafetyMonitor m(default_config());
+  auto in = healthy_input(default_config(), 0); in.imu.orientation.coeffs() = roll(1.1).coeffs() * 0.9;
+  expect_detection(m.check(in, State::Stand), Fault::Tilt, -1);
 }
 TEST(SafetyMonitor, DetectsLoopOverrun) {   // 10행
   const Config c = default_config();
@@ -142,6 +154,8 @@ TEST(SafetyMonitor, JointLimitUsesMargin) {
   expect_detection(m.check(in, State::Stand), Fault::None, -1);
   in.joints[4].q = c.joint_upper[4] + 0.15;
   expect_detection(m.check(in, State::Stand), Fault::JointLimit, 4);
+  in.joints[4].q = c.joint_lower[4] - 0.05;
+  expect_detection(m.check(in, State::Stand), Fault::None, -1);
 }
 
 // ---- 감독이 정한 규칙 ----
@@ -154,6 +168,21 @@ TEST(SafetyMonitor, RowOrderComesBeforeJointOrder) {
   in.joints[5].fault = 1;                     // 2행, 관절 5
   in.imu.orientation = roll(2.0);             // 9행
   expect_detection(m.check(in, State::Walk), Fault::MotorFault, 5);
+}
+TEST(SafetyMonitor, RowOrderAmongJointRowsAndLoopOverrun) {
+  const Config c = default_config();
+  SafetyMonitor m(c);
+  auto in = healthy_input(c, 0);
+  in.loop_overrun = true;
+  for (uint32_t i = 0; i < c.safety.loop_overrun_limit; ++i) m.check(in, State::Stand);   // 10행이 포화
+  in.joints[6].fault = 1;
+  expect_detection(m.check(in, State::Stand), Fault::MotorFault, 6);
+  in = healthy_input(c, 0);
+  in.joints[2].mode = 0; in.joints[7].fault = 1;   // 3행이 더 낮은 관절에 있어도 2행
+  expect_detection(m.check(in, State::Stand), Fault::MotorFault, 7);
+  in = healthy_input(c, 0);
+  in.joints[1].age_ticks = c.safety.feedback_age_limit_ticks + 1; in.joints[9].mode = 0;   // 4행보다 3행
+  expect_detection(m.check(in, State::Stand), Fault::MotorNotRunning, 9);
 }
 TEST(SafetyMonitor, ImuStaleComesBeforeQuaternion) {
   SafetyMonitor m(default_config());

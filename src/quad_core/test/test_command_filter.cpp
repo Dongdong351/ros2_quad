@@ -51,3 +51,19 @@ TEST(CommandFilter, AxesAreIndependent) {
   auto out = run(f, c, 250);
   EXPECT_NEAR(out[1], -0.165, 1e-9); EXPECT_NEAR(out[2], 0.5, 1e-9);  // vy는 0.33 m/s²로 오르는 중, wz는 도달
 }
+TEST(CommandFilter, NanAgeIsTimedOut) {
+  CommandFilter f(CommandLimits{}); auto c = fresh(); c.vx = 0.4; c.velocity_age_s = std::nan("");
+  EXPECT_DOUBLE_EQ(run(f, c, 1000)[0], 0.0);
+}
+TEST(CommandFilter, SignReversalOfEqualMagnitudeUsesAccelLimit) {
+  CommandFilter f(CommandLimits{}); auto c = fresh(); c.vx = 0.4;
+  ASSERT_DOUBLE_EQ(run(f, c, 1000)[0], 0.4);
+  c.vx = -0.4;
+  EXPECT_NEAR(run(f, c, 100)[0], 0.268, 1e-9);                       // 0.4 − 0.66 × 0.2 (감속이면 0.136)
+}
+TEST(CommandFilter, ResetStartsFromZero) {
+  CommandFilter f(CommandLimits{}); auto c = fresh(); c.vx = 0.4;
+  ASSERT_DOUBLE_EQ(run(f, c, 1000)[0], 0.4);
+  f.reset();
+  EXPECT_NEAR(run(f, c, 1)[0], 0.00132, 1e-12);                      // 0.66 × 0.002
+}

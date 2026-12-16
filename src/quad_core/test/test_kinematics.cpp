@@ -53,13 +53,17 @@ TEST(Kinematics, IkRoundTripsInsideLimits) {
       const double height = (foot_position(g[leg], {0, q[1], q[2]}) - g[leg].roll_origin).z();
       if (std::abs(height) < 0.05) {
         expect_near(foot_position(g[leg], *s), foot, 1e-6);
+        for (int j = 0; j < 3; ++j) {
+          const int i = leg * kJointsPerLeg + j;
+          EXPECT_TRUE(c.joint_lower[i] <= (*s)[j] && (*s)[j] <= c.joint_upper[i]) << "leg " << leg << " joint " << j;
+        }
         continue;
       }
       expect_near(*s, q, 1e-6);
       ++compared;
     }
   }
-  EXPECT_EQ(compared, 360);   // 400 grid points, 40 of them in the ambiguous band
+  EXPECT_EQ(compared, 360);   // 500 grid points − 100 removed by the knee filter − 40 in the ambiguous band
 }
 TEST(Kinematics, IkRejectsUnreachable) {
   EXPECT_FALSE(leg_ik(default_geometry()[0], {0.3, 0.2, -1.0}));

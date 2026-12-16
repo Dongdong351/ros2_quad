@@ -254,6 +254,7 @@ void Core::request_policy(const TickInput& input, TickOutput& output) {
   first_request_ = false;
   requested_ = true;
   request_tick_ = input.tick;
+  pending_.reset();   // a result kept for an earlier request must not count for this one
 }
 
 Fault Core::motion(const TickInput& input, Command& command) {
@@ -288,8 +289,7 @@ Fault Core::motion(const TickInput& input, Command& command) {
     ++elapsed_;
     return phase_motion(segment.phase, double(t + 1) / segment.ticks, command);
   }
-  damping(input, command);   // unreachable
-  return Fault::None;
+  return Fault::InputInvalid;   // unreachable; a fault, so the caller damps in Error rather than here
 }
 
 Fault Core::phase_motion(Phase phase, double s, Command& command) const {
