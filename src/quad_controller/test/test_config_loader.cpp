@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "quad_controller/config_loader.hpp"
+#include "quad_controller/quad_controller.hpp"
 #include "rclcpp/rclcpp.hpp"
 
 using quad_core::Config;
@@ -18,17 +19,18 @@ class ConfigLoader : public ::testing::Test {
   static void SetUpTestSuite() { rclcpp::init(0, nullptr); }
   static void TearDownTestSuite() { rclcpp::shutdown(); }
 
-  // Parameters reach the node the way the controller manager passes them: as overrides, declared automatically.
+  // Parameters reach the node the way the controller manager passes them: as overrides, on top of the node
+  // options QuadController asks the controller manager for.
   static std::shared_ptr<rclcpp::Node> node(const std::vector<rclcpp::Parameter>& overrides,
                                             const std::vector<std::string>& arguments = {}) {
     return std::make_shared<rclcpp::Node>(
-        "quad_controller", rclcpp::NodeOptions()
+        "quad_controller", quad_controller::QuadController()
+                               .define_custom_node_options()
                                .parameter_overrides(overrides)
                                .arguments(arguments)
                                .start_parameter_services(false)
                                .start_parameter_event_publisher(false)
-                               .enable_rosout(false)
-                               .automatically_declare_parameters_from_overrides(true));
+                               .enable_rosout(false));
   }
   static Config load(const std::shared_ptr<rclcpp::Node>& n) {
     return quad_controller::load_config(n->get_node_parameters_interface());

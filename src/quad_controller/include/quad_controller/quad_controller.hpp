@@ -24,6 +24,8 @@ namespace quad_controller {
 class QuadController : public controller_interface::ControllerInterface {
  public:
   controller_interface::CallbackReturn on_init() override;
+  // Declares every parameter override, so load_config sees quad_core.yaml (Jazzy's base options no longer do).
+  rclcpp::NodeOptions define_custom_node_options() const override;
   controller_interface::InterfaceConfiguration command_interface_configuration() const override;
   controller_interface::InterfaceConfiguration state_interface_configuration() const override;
   controller_interface::CallbackReturn on_configure(const rclcpp_lifecycle::State& previous_state) override;

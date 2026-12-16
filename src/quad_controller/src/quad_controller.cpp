@@ -63,6 +63,12 @@ CallbackReturn QuadController::on_init() {
   return CallbackReturn::SUCCESS;
 }
 
+rclcpp::NodeOptions QuadController::define_custom_node_options() const {
+  rclcpp::NodeOptions options = ControllerInterface::define_custom_node_options();
+  options.automatically_declare_parameters_from_overrides(true);
+  return options;
+}
+
 InterfaceConfiguration QuadController::command_interface_configuration() const {
   InterfaceConfiguration config{interface_configuration_type::INDIVIDUAL, {}};
   for (const auto& joint : joints_)
