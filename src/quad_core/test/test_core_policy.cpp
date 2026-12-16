@@ -5,6 +5,7 @@
 #include <functional>
 #include <limits>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -562,7 +563,7 @@ TEST(CorePolicy, WalkToStandViaReturn) {
   rig.policy.q_target = offset(c.policy.default_pose, 0.04);
   use_result_gains(rig.policy);
   rig.reach_walk();
-  rig.run(40);
+  rig.run(300);   // still longer than walk_settle_s, so Return follows the request on the next tick
   rig.run_to_request_tick();
   rig.policy.q_target = offset(c.policy.default_pose, -0.04);   // 요청 k의 결과: Return에 들어가며 버려진다
   rig.step();
@@ -611,6 +612,110 @@ TEST(CorePolicy, WalkToStandViaReturn) {
     EXPECT_FALSE(h.at(t).policy_request.has_value());
     EXPECT_EQ(h.at(t).status.applied_policy_tick, k - 10);
     EXPECT_EQ(h.at(t).status.policy_deadline_miss_count, 0u);
+  }
+}
+
+// Walk를 떠나는 요청: 속도 명령을 0으로 줄이고, 0이 walk_settle_s 동안 이어진 다음 틱에 Return(C1, 최종 검토).
+size_t settle_ticks(const Config& c) { return std::lround(c.walk_settle_s / c.dt); }
+constexpr std::array<double, 3> kFull{0.4, 0.3, 0.5};
+void walk_at_full_speed(Rig& rig) {
+  rig.command.vx = kFull[0];
+  rig.command.vy = kFull[1];
+  rig.command.wz = kFull[2];
+  rig.command.velocity_age_s = 0;
+  rig.reach_walk();
+  rig.run(600);
+  ASSERT_EQ(rig.history.back().status.velocity_command, kFull);
+}
+
+TEST(CorePolicy, LeavingWalkStopsThenSettlesBeforeReturn) {
+  for (const Mode goal : {Mode::Stand, Mode::Passive}) {
+    const std::string name = goal == Mode::Stand ? "Stand" : "Passive";
+    Rig rig;
+    const Config& c = rig.config;
+    walk_at_full_speed(rig);
+    const size_t r = rig.history.size();
+    rig.request(goal);
+    rig.run_until(goal == Mode::Stand ? State::Stand : State::Passive);
+    const auto& h = rig.history;
+    // vy stops last: 0.3 / (0.33 · 2 · 0.002) = 227.3 ticks, so it is zero from tick r + 227 on.
+    const size_t zero = r + 227;
+    const size_t ret = first_of(h, State::Return, r);
+    EXPECT_EQ(ret, zero + settle_ticks(c)) << name;
+    EXPECT_NEAR(h.at(r).status.velocity_command[0], 0.4 - c.command.vx_accel * c.command.decel_ratio * c.dt, 1e-12);
+    std::array<double, 3> previous = kFull;
+    size_t requests = 0;
+    for (size_t k = r; k < ret; ++k) {
+      const TickOutput& out = h.at(k);
+      const std::string where = name + ", tick r+" + std::to_string(k - r);
+      ASSERT_EQ(out.status.state, State::Walk) << where;
+      EXPECT_EQ(out.status.goal, goal) << where;
+      EXPECT_EQ(out.status.fault, Fault::None) << where;
+      const auto& v = out.status.velocity_command;
+      if (k < zero) { EXPECT_NE(v, kZero) << where; } else { EXPECT_EQ(v, kZero) << where; }
+      for (int i = 0; i < 3; ++i) EXPECT_LE(std::abs(v[i]), std::abs(previous[i])) << where << ", axis " << i;
+      previous = v;
+      ASSERT_EQ(out.policy_request.has_value(), k % 10 == 0) << where;   // the policy keeps walking
+      if (out.policy_request) { EXPECT_EQ(out.policy_request->velocity_command, v) << where; ++requests; }
+      EXPECT_EQ(targets(out), c.policy.default_pose) << where;
+      expect_policy_gains(out, c, where);
+    }
+    EXPECT_GE(requests, 47u) << name;
+    const std::vector<State> expected =
+        goal == Mode::Stand ? std::vector<State>{State::Walk, State::Return, State::Stand}
+                            : std::vector<State>{State::Walk, State::Return, State::Stand, State::SitDown, State::Passive};
+    EXPECT_EQ(state_sequence(h, r), expected) << name;
+  }
+}
+
+TEST(CorePolicy, StillForSettleTimeReturnsOnTheNextTick) {
+  // Zero velocity counts from the first Walk tick on, so a robot already standing still leaves at once.
+  for (const size_t after : {size_t{100}, size_t{249}, size_t{250}, size_t{400}}) {
+    Rig rig;
+    rig.reach_walk();
+    const size_t walk = rig.history.size() - 1;
+    rig.run(after - 1);
+    rig.request(Mode::Stand);
+    rig.run_until(State::Return);
+    EXPECT_EQ(rig.history.size() - 1, walk + std::max(after, settle_ticks(rig.config))) << "after " << after;
+  }
+}
+
+TEST(CorePolicy, WalkGoalBeforeReturnKeepsWalking) {
+  for (const size_t at : {size_t{100}, size_t{327}}) {   // decelerating, and zero for 100 ticks
+    Rig rig;
+    walk_at_full_speed(rig);
+    const size_t r = rig.history.size();
+    rig.request(Mode::Stand);
+    rig.run(at);
+    rig.request(Mode::Walk);
+    rig.run(1000);
+    const auto& h = rig.history;
+    EXPECT_EQ(state_sequence(h, r), std::vector<State>{State::Walk}) << "at " << at;
+    EXPECT_GT(h.at(r + at).status.velocity_command[0], h.at(r + at - 1).status.velocity_command[0]) << "at " << at;
+    EXPECT_EQ(h.back().status.velocity_command, kFull) << "at " << at;
+    EXPECT_EQ(h.back().status.fault, Fault::None) << "at " << at;
+  }
+}
+
+TEST(CorePolicy, FaultsWhileLeavingWalkAreImmediate) {
+  const std::vector<std::tuple<std::string, Edit, Fault>> cases = {
+      {"damping_request", [](TickInput& in) { in.command.damping_request = true; }, Fault::OperatorStop},
+      {"motor fault", kMotorFault, Fault::MotorFault}};
+  for (const auto& [name, edit, fault] : cases) {
+    for (const size_t at : {size_t{100}, size_t{327}}) {   // decelerating, settling
+      const std::string where = name + ", at " + std::to_string(at);
+      Rig rig;
+      walk_at_full_speed(rig);
+      rig.request(Mode::Stand);
+      rig.run(at);
+      ASSERT_EQ(rig.history.back().status.state, State::Walk) << where;
+      const TickOutput out = rig.step(edit);
+      EXPECT_EQ(out.status.state, State::Error) << where;
+      EXPECT_EQ(out.status.fault, fault) << where;
+      EXPECT_FALSE(out.policy_request.has_value()) << where;
+      expect_damping(out, rig.config, where);
+    }
   }
 }
 
@@ -872,7 +977,7 @@ TEST(CorePolicy, StaleResultsAreNeverApplied) {
 TEST(CorePolicy, MissCountIsCumulativeAndConsecutiveResetsOnJoin) {
   Rig rig;
   rig.reach_walk();
-  rig.run(30);
+  rig.run(300);   // past walk_settle_s: Stand below then leaves Walk before a third miss
   rig.policy.silent = true;
   rig.run_to_request_tick();
   rig.step();
@@ -907,7 +1012,8 @@ TEST(CorePolicy, JoinPhaseRunsToTheEnd) {
     EXPECT_EQ(state_sequence(h, at), (std::vector<State>{State::AlignJoin, State::Walk, State::Return, State::Stand}))
         << "in_blend " << in_blend;
     EXPECT_EQ(first_of(h, State::Walk, at), p.walk_first) << "in_blend " << in_blend;   // 합류는 끝까지 간다
-    EXPECT_EQ(first_of(h, State::Return, at), p.walk_first + 1) << "in_blend " << in_blend;
+    // Walk then waits until the zero velocity command has lasted walk_settle_s.
+    EXPECT_EQ(first_of(h, State::Return, at), p.walk_first + settle_ticks(replay.config)) << "in_blend " << in_blend;
   }
 }
 

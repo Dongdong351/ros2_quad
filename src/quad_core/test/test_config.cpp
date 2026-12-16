@@ -19,7 +19,12 @@ TEST(Config, RejectsReadyPoseOutsideLimits) {
 TEST(Config, RejectsNonPositiveDurations) {
   auto c = default_config(); c.join_s = 0.0;
   EXPECT_NE(validate(c), std::nullopt);
+  c = default_config(); c.walk_settle_s = 0.0;
+  EXPECT_NE(validate(c), std::nullopt);
+  c.walk_settle_s = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_NE(validate(c), std::nullopt);
 }
+TEST(Config, WalkSettleDefault) { EXPECT_EQ(default_config().walk_settle_s, 0.5); }
 
 TEST(Config, RejectsNanGain) {
   auto c = default_config(); c.stand_kp[4] = std::numeric_limits<double>::quiet_NaN();

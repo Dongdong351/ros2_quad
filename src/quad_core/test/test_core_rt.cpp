@@ -241,6 +241,9 @@ TEST(CoreRt, TickDoesNotThrowOnGarbageInput) {
     }
     TickInput in = plant.next_input(tick);
     in.command = command;
+    // Script 1 stops walking before asking for Stand, so Return (which waits for walk_settle_s of zero velocity)
+    // starts at t = 470 and the burst lands in it.
+    if (script == 1 && t >= 100) in.command.vx = 0;
     if (mail && tick == mail->request_tick + policy.delay_ticks) in.policy = std::exchange(mail, std::nullopt);
     spoiled = false;
     for (JointFeedback& j : in.joints)

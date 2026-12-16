@@ -45,6 +45,7 @@ class Core {
   SafetyMonitor monitor_;
   CommandFilter filter_;
   std::array<double, 3> velocity_{};   // filtered velocity command
+  uint32_t still_ticks_{};             // consecutive Walk ticks with velocity_ exactly zero (saturates)
   JointArray stand_pose_{};
   std::array<Vec3, kNumLegs> ready_feet_{};
 

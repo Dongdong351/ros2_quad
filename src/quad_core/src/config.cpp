@@ -59,7 +59,7 @@ std::optional<std::string> validate(const Config& c) {
       {"ready_max_velocity", c.ready_max_velocity}, {"ready_max_acceleration", c.ready_max_acceleration},
       {"align_max_velocity", c.align_max_velocity}, {"align_max_acceleration", c.align_max_acceleration},
       {"gain_ramp_s", c.gain_ramp_s}, {"rise_s", c.rise_s}, {"sit_s", c.sit_s}, {"join_s", c.join_s},
-      {"return_s", c.return_s},
+      {"return_s", c.return_s}, {"walk_settle_s", c.walk_settle_s},
       {"command.vx_max", c.command.vx_max}, {"command.vy_max", c.command.vy_max},
       {"command.wz_max", c.command.wz_max}, {"command.vx_accel", c.command.vx_accel},
       {"command.vy_accel", c.command.vy_accel}, {"command.wz_accel", c.command.wz_accel},

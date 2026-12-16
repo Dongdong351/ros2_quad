@@ -21,6 +21,7 @@ quad_controller:
     sit_s: 3.0
     join_s: 1.0
     return_s: 2.0
+    walk_settle_s: 0.5               # s of zero velocity command in WALK before RETURN
     command:
       vx_max: 0.4                    # m/s
       vy_max: 0.4                    # m/s

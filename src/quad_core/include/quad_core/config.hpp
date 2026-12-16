@@ -30,6 +30,9 @@ struct Config {
   double ready_max_velocity{0.1}, ready_max_acceleration{1.0};
   double align_max_velocity{0.5}, align_max_acceleration{0.5};
   double gain_ramp_s{0.5}, rise_s{3.0}, sit_s{3.0}, join_s{1.0}, return_s{2.0};
+  // Walk is left for Return only after the filtered velocity command has been exactly zero this long, so the
+  // policy brings the feet down first (blending to the stand pose from mid-stride tipped the robot over).
+  double walk_settle_s{0.5};
   CommandLimits command; SafetyLimits safety; PolicyConfig policy;
 };
 Config default_config();

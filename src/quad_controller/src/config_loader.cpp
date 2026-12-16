@@ -75,6 +75,7 @@ quad_core::Config load_config(const rclcpp::node_interfaces::NodeParametersInter
   read(p, "sit_s", c.sit_s);
   read(p, "join_s", c.join_s);
   read(p, "return_s", c.return_s);
+  read(p, "walk_settle_s", c.walk_settle_s);
   read(p, "command.vx_max", c.command.vx_max);
   read(p, "command.vy_max", c.command.vy_max);
   read(p, "command.wz_max", c.command.wz_max);

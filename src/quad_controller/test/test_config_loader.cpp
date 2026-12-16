@@ -38,7 +38,7 @@ class ConfigLoader : public ::testing::Test {
 };
 
 // A new Config field must be added to load_config, quad_core.yaml and the comparison below.
-static_assert(sizeof(Config) == 1880, "Config changed: update load_config, quad_core.yaml and expect_same_config");
+static_assert(sizeof(Config) == 1888, "Config changed: update load_config, quad_core.yaml and expect_same_config");
 
 void expect_same_vec(const quad_core::Vec3& a, const quad_core::Vec3& b) { EXPECT_EQ(a, b); }
 
@@ -68,6 +68,7 @@ void expect_same_config(const Config& a, const Config& b) {
   EXPECT_EQ(a.sit_s, b.sit_s);
   EXPECT_EQ(a.join_s, b.join_s);
   EXPECT_EQ(a.return_s, b.return_s);
+  EXPECT_EQ(a.walk_settle_s, b.walk_settle_s);
   EXPECT_EQ(a.command.vx_max, b.command.vx_max);
   EXPECT_EQ(a.command.vy_max, b.command.vy_max);
   EXPECT_EQ(a.command.wz_max, b.command.wz_max);
@@ -110,8 +111,9 @@ TEST_F(ConfigLoader, UndeclaredParametersFallBackToDefaults) {
 TEST_F(ConfigLoader, OverridesScalarAndArrayFields) {
   const std::vector<double> kp = {101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112};
   const Config c = load(node({{"join_s", 2.0}, {"stand_kp", kp}, {"command.vx_max", 0.3},
-                              {"safety.loop_overrun_limit", 7}}));
+                              {"safety.loop_overrun_limit", 7}, {"walk_settle_s", 0.8}}));
   EXPECT_EQ(c.join_s, 2.0);
+  EXPECT_EQ(c.walk_settle_s, 0.8);
   for (int i = 0; i < quad_core::kNumJoints; ++i) EXPECT_EQ(c.stand_kp[i], kp[i]);
   EXPECT_EQ(c.command.vx_max, 0.3);
   EXPECT_EQ(c.safety.loop_overrun_limit, 7u);
@@ -119,6 +121,7 @@ TEST_F(ConfigLoader, OverridesScalarAndArrayFields) {
   Config expected = default_config();   // nothing else moved
   expected.join_s = c.join_s; expected.stand_kp = c.stand_kp; expected.command.vx_max = c.command.vx_max;
   expected.safety.loop_overrun_limit = c.safety.loop_overrun_limit;
+  expected.walk_settle_s = c.walk_settle_s;
   expect_same_config(c, expected);
 }
 
@@ -149,6 +152,6 @@ TEST_F(ConfigLoader, QuadCoreYamlEqualsDefaultConfig) {
   // and the file has one entry per loaded Config field.
   std::vector<std::string> names = n->list_parameters({}, 0).names;
   for (const auto& builtin : node({})->list_parameters({}, 0).names) std::erase(names, builtin);
-  EXPECT_EQ(names.size(), 33u);
+  EXPECT_EQ(names.size(), 34u);
   for (const auto& name : names) expect_rejected(node({{name, "wrong type"}}), name);
 }

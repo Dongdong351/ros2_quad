@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Walk a running quad simulation (sim.launch.py with policy_package): stand up into WALK, hold with a zero command,
-walk forward at 0.3 m/s, stop, return to STAND and sit down.
+walk forward at 0.3 m/s, stop, return to STAND, walk again and ask for STAND without stopping, and sit down.
 
 Prints one line per step with the measured numbers, then OK. Exits 1 with the reason on the first failure.
 """
@@ -18,6 +18,9 @@ VX = 0.3               # m/s, forward command of step 3
 MIN_FORWARD_M = 1.5    # along the heading at the start of step 3
 MIN_RATE = 20          # messages per second on each topic, as check_stand.py (100 in 5 s)
 CMD_PERIOD_S = 0.1     # /cmd_vel at 10 Hz
+# s (sim) from MODE_STAND at VX to STAND: slowing down 0.3 / (0.66 * 2) = 0.23 + walk_settle_s 0.5 + return_s 2.0
+# = 2.73 s, plus margin.
+STOP_LIMIT_S = 4.0
 # States from MODE_WALK to WALK, in this order. With the goal WALK, STAND lasts one tick (2 ms) and /quad_state at
 # 50 Hz almost never shows it, so it is allowed in its place but not required; quad_core's tests cover Stand -> AlignJoin.
 WALK_ORDER = [S.STATE_PASSIVE, S.STATE_STAND_UP, S.STATE_STAND, S.STATE_ALIGN_JOIN, S.STATE_WALK]
@@ -133,11 +136,46 @@ class WalkCheck(Check):
         print(f"5 OK: RETURN -> STAND in {seconds:.2f} s (sim)", flush=True)
 
     def step6(self):
-        seconds = self.go(M.MODE_PASSIVE, "6 MODE_PASSIVE", S.STATE_SIT_DOWN, S.STATE_PASSIVE, 30.0)
-        print(f"6 OK: SIT_DOWN -> PASSIVE in {seconds:.2f} s (sim)", flush=True)
+        """MODE_STAND while walking at VX, with /cmd_vel still coming: WALK slows to a stop, then RETURN -> STAND."""
+        self.go(M.MODE_WALK, "6 MODE_WALK", S.STATE_ALIGN_JOIN, S.STATE_WALK, 30.0)
+        self.hold_walk("6", 3.0, VX)
+        if abs(self.states[-1].velocity_command[0] - VX) > 1e-4:
+            fail(f"6: velocity_command x {self.states[-1].velocity_command[0]:.4f} before MODE_STAND, expected {VX}")
+        self.clear_log()
+        self.request(M.MODE_STAND, "6 MODE_STAND")
+        start = time.monotonic()
+        sent = 0
+        while not self.in_state(S.STATE_STAND, S.STATE_ERROR) and time.monotonic() - start < 3 * STOP_LIMIT_S:
+            if time.monotonic() - start >= sent * CMD_PERIOD_S:
+                msg = Twist()
+                msg.linear.x = VX
+                self.cmd.publish(msg)
+                sent += 1
+            rclpy.spin_once(self.node, timeout_sec=0.01)
+        seen = list(dict.fromkeys(m.state for m in self.states))
+        bad = next((m for m in self.states if m.fault_code != 0), None)
+        if bad or not self.in_state(S.STATE_STAND):
+            m = bad or self.state
+            fail(f"6: state {STATE_NAMES.get(m.state)}, fault {m.fault_code} ({m.last_stop_detail}), states "
+                 f"{[STATE_NAMES.get(s) for s in seen]}")
+        if seen not in ([S.STATE_WALK, S.STATE_RETURN, S.STATE_STAND], [S.STATE_RETURN, S.STATE_STAND]):
+            fail(f"6: states {[STATE_NAMES.get(s) for s in seen]}, expected WALK -> RETURN -> STAND")
+        if any(not z < GRAVITY_Z_MAX for z in self.imu):
+            fail(f"6: gravity z not always below {GRAVITY_Z_MAX} (max {max(map(nan_inf, self.imu)):.4f}, NaN fails too)")
+        first = self.stamp(self.states[0])
+        returned = self.stamp(next(m for m in self.states if m.state == S.STATE_RETURN)) - first
+        seconds = self.stamp(self.state) - first
+        if not seconds <= STOP_LIMIT_S:
+            fail(f"6: STAND {seconds:.2f} s (sim) after MODE_STAND, limit {STOP_LIMIT_S} s")
+        print(f"6 OK: MODE_STAND at {VX} m/s ({sent} /cmd_vel sent after it): WALK -> RETURN after {returned:.2f} s, "
+              f"STAND after {seconds:.2f} s (sim), fault 0, gravity z max {max(self.imu):.4f}", flush=True)
 
     def step7(self):
-        print(f"7: policy_deadline_miss_count {self.state.policy_deadline_miss_count}, loop_overrun_count "
+        seconds = self.go(M.MODE_PASSIVE, "7 MODE_PASSIVE", S.STATE_SIT_DOWN, S.STATE_PASSIVE, 30.0)
+        print(f"7 OK: SIT_DOWN -> PASSIVE in {seconds:.2f} s (sim)", flush=True)
+
+    def step8(self):
+        print(f"8: policy_deadline_miss_count {self.state.policy_deadline_miss_count}, loop_overrun_count "
               f"{self.state.loop_overrun_count}", flush=True)
 
 
@@ -151,6 +189,7 @@ def main():
     check.step5()
     check.step6()
     check.step7()
+    check.step8()
     print("OK", flush=True)
 
 

@@ -68,8 +68,10 @@ TickOutput Core::tick(const TickInput& input) {
     transition(input);
   }
 
-  // The filter runs every tick and passes the user's command only in Walk.
-  velocity_ = filter_.update(user, state_ == State::Walk, config_.dt);
+  // The filter runs every tick and passes the user's command only in Walk with the goal Walk; otherwise it ramps to 0.
+  velocity_ = filter_.update(user, state_ == State::Walk && goal_ == Mode::Walk, config_.dt);
+  const bool still = state_ == State::Walk && velocity_ == std::array<double, 3>{};
+  still_ticks_ = still ? still_ticks_ + (still_ticks_ < UINT32_MAX) : 0;
 
   // 3. Policy result. 4. Motion. 5. Output synthesis: clamp to the joint limits; anything non-finite becomes damping.
   const bool joining = aligning() && elapsed_ >= segments_[0].ticks;   // this tick's motion is in phase ②
@@ -136,7 +138,9 @@ void Core::transition(const TickInput& input) {
       }
       break;
     case State::Walk:
-      if (goal_ != Mode::Walk) enter(State::Return, input);
+      // Leaving mid-stride and blending to the stand pose can tip the robot over: the policy first walks the
+      // velocity command down to zero and keeps stepping in place for walk_settle_s.
+      if (goal_ != Mode::Walk && still_ticks_ >= ticks(config_.walk_settle_s, config_.dt)) enter(State::Return, input);
       break;
     case State::Return:
       if (done()) enter(State::Stand, input);
