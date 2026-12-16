@@ -1,0 +1,6 @@
+<library path="quad_sim">
+  <class name="quad_sim/MitToEffortController" type="quad_sim::MitToEffortController"
+         base_class_type="controller_interface::ChainableControllerInterface">
+    <description>Turns MIT-mode references (position, velocity, effort, kp, kd) into joint effort commands for simulation.</description>
+  </class>
+</library>
