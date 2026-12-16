@@ -7,7 +7,7 @@ add_compile_options(-Wall -Wextra -Wpedantic)
 find_package(ament_cmake REQUIRED)
 find_package(Eigen3 REQUIRED)
 
-add_library(quad_core STATIC src/config.cpp src/kinematics.cpp)
+add_library(quad_core STATIC src/config.cpp src/kinematics.cpp src/trajectory.cpp)
 # Linked into the quad_controller plugin (a shared library).
 set_target_properties(quad_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(quad_core PUBLIC
@@ -24,6 +24,8 @@ if(BUILD_TESTING)
   target_link_libraries(test_config quad_core)
   ament_add_gtest(test_kinematics test/test_kinematics.cpp)
   target_link_libraries(test_kinematics quad_core)
+  ament_add_gtest(test_trajectory test/test_trajectory.cpp)
+  target_link_libraries(test_trajectory quad_core)
 endif()
 
 ament_export_targets(export_quad_core HAS_LIBRARY_TARGET)
