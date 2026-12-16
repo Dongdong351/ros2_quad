@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 
 #include "quad_core/config.hpp"
@@ -15,11 +16,12 @@ class SafetyMonitor {
  public:
   explicit SafetyMonitor(const Config& config);
   Detection check(const TickInput& input, State state);
-  void reset();   // 루프 초과 연속 횟수를 지운다
+  void reset();   // 루프 초과와 관절 속도 초과의 연속 횟수를 지운다
 
  private:
   Config config_;
   uint32_t overrun_count_{};
+  std::array<uint32_t, kNumJoints> velocity_over_{};   // consecutive ticks over joint_velocity_limit
 };
 
 }  // namespace quad_core

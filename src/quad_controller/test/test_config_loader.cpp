@@ -38,7 +38,7 @@ class ConfigLoader : public ::testing::Test {
 };
 
 // A new Config field must be added to load_config, quad_core.yaml and the comparison below.
-static_assert(sizeof(Config) == 1888, "Config changed: update load_config, quad_core.yaml and expect_same_config");
+static_assert(sizeof(Config) == 1896, "Config changed: update load_config, quad_core.yaml and expect_same_config");
 
 void expect_same_vec(const quad_core::Vec3& a, const quad_core::Vec3& b) { EXPECT_EQ(a, b); }
 
@@ -83,6 +83,7 @@ void expect_same_config(const Config& a, const Config& b) {
   EXPECT_EQ(a.safety.tilt_gravity_z_max, b.safety.tilt_gravity_z_max);
   EXPECT_EQ(a.safety.policy_late_limit, b.safety.policy_late_limit);
   EXPECT_EQ(a.safety.loop_overrun_limit, b.safety.loop_overrun_limit);
+  EXPECT_EQ(a.safety.joint_velocity_limit_ticks, b.safety.joint_velocity_limit_ticks);
   EXPECT_EQ(a.safety.clear_velocity_threshold, b.safety.clear_velocity_threshold);
   EXPECT_EQ(a.policy.enabled, b.policy.enabled);
   EXPECT_EQ(a.policy.period_ticks, b.policy.period_ticks);
@@ -111,16 +112,19 @@ TEST_F(ConfigLoader, UndeclaredParametersFallBackToDefaults) {
 TEST_F(ConfigLoader, OverridesScalarAndArrayFields) {
   const std::vector<double> kp = {101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112};
   const Config c = load(node({{"join_s", 2.0}, {"stand_kp", kp}, {"command.vx_max", 0.3},
-                              {"safety.loop_overrun_limit", 7}, {"walk_settle_s", 0.8}}));
+                              {"safety.loop_overrun_limit", 7}, {"walk_settle_s", 0.8},
+                              {"safety.joint_velocity_limit_ticks", 4}}));
   EXPECT_EQ(c.join_s, 2.0);
   EXPECT_EQ(c.walk_settle_s, 0.8);
   for (int i = 0; i < quad_core::kNumJoints; ++i) EXPECT_EQ(c.stand_kp[i], kp[i]);
   EXPECT_EQ(c.command.vx_max, 0.3);
   EXPECT_EQ(c.safety.loop_overrun_limit, 7u);
+  EXPECT_EQ(c.safety.joint_velocity_limit_ticks, 4u);
 
   Config expected = default_config();   // nothing else moved
   expected.join_s = c.join_s; expected.stand_kp = c.stand_kp; expected.command.vx_max = c.command.vx_max;
   expected.safety.loop_overrun_limit = c.safety.loop_overrun_limit;
+  expected.safety.joint_velocity_limit_ticks = c.safety.joint_velocity_limit_ticks;
   expected.walk_settle_s = c.walk_settle_s;
   expect_same_config(c, expected);
 }
@@ -152,7 +156,7 @@ TEST_F(ConfigLoader, QuadCoreYamlEqualsDefaultConfig) {
   // and the file has one entry per loaded Config field.
   std::vector<std::string> names = n->list_parameters({}, 0).names;
   for (const auto& builtin : node({})->list_parameters({}, 0).names) std::erase(names, builtin);
-  EXPECT_EQ(names.size(), 34u);
+  EXPECT_EQ(names.size(), 35u);
   for (const auto& name : names) expect_rejected(node({{name, "wrong type"}}), name);
 }
 

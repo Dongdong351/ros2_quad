@@ -62,27 +62,61 @@ TEST(SafetyMonitor, DetectsJointLimit) {   // 5행
   auto in = healthy_input(c, 0); in.joints[9].q = c.joint_lower[9] - 0.15;
   expect_in_all_states(in, [](State) { return Detection{Fault::JointLimit, 9}; });
 }
-TEST(SafetyMonitor, DetectsJointVelocity) {   // 6행
+TEST(SafetyMonitor, DetectsJointVelocity) {   // 6행: 한계를 넘은 채 joint_velocity_limit_ticks틱 연속
   const Config c = default_config();
   auto in = healthy_input(c, 0); in.joints[6].dq = -c.joint_velocity_limit[6];
   expect_in_all_states(in, [](State) { return Detection{}; });
   in.joints[6].dq = -c.joint_velocity_limit[6] - 0.01;
-  expect_in_all_states(in, [](State) { return Detection{Fault::JointVelocity, 6}; });
+  for (State s : kAllStates) {
+    SafetyMonitor m(c);
+    for (uint32_t i = 1; i < c.safety.joint_velocity_limit_ticks; ++i) expect_detection(m.check(in, s), Fault::None, -1, s);
+    expect_detection(m.check(in, s), Fault::JointVelocity, 6, s);
+  }
 }
 TEST(SafetyMonitor, SaturatedMotorFeedbackIsJointVelocity) {
-  // RS03 (hip roll) reports at most ±20 rad/s, RS04 ±15: a hip running away reads exactly that, so its limit lies
-  // below. The knee is the exception: normal walking reaches 14.6 rad/s there, so its limit is the range itself and
-  // a saturated knee reading of 15.0 is no fault (config.cpp shortcut).
+  // RS03 (hip roll) reports at most ±20 rad/s, RS04 ±15: a joint running away reads exactly that, held.
+  const Config c = default_config();
   for (int i = 0; i < kNumJoints; ++i) {
     for (const double sign : {1.0, -1.0}) {
-      const int kind = i % kJointsPerLeg;
-      auto in = healthy_input(default_config(), 0);
-      in.joints[i].dq = sign * (kind == 0 ? 20.0 : 15.0);
-      SafetyMonitor m(default_config());
-      const Detection expected = kind == 2 ? Detection{} : Detection{Fault::JointVelocity, i};
-      expect_detection(m.check(in, State::Walk), expected.fault, expected.joint, State::Walk);
+      auto in = healthy_input(c, 0);
+      in.joints[i].dq = sign * (i % kJointsPerLeg == 0 ? 20.0 : 15.0);
+      SafetyMonitor m(c);
+      Detection d;
+      for (uint32_t n = 0; n < c.safety.joint_velocity_limit_ticks; ++n) d = m.check(in, State::Walk);
+      expect_detection(d, Fault::JointVelocity, i, State::Walk);
     }
   }
+}
+TEST(SafetyMonitor, JointVelocityNeedsConsecutiveTicks) {
+  const Config c = default_config();
+  ASSERT_EQ(c.safety.joint_velocity_limit_ticks, 10u);
+  SafetyMonitor m(c);
+  auto fast = healthy_input(c, 0); fast.joints[10].dq = 16.0;
+  const auto healthy = healthy_input(c, 0);
+  for (int i = 0; i < 9; ++i) expect_detection(m.check(fast, State::Walk), Fault::None, -1);
+  expect_detection(m.check(healthy, State::Walk), Fault::None, -1);   // a gap restarts the count
+  for (int i = 0; i < 9; ++i) expect_detection(m.check(fast, State::Walk), Fault::None, -1);
+  expect_detection(m.check(fast, State::Walk), Fault::JointVelocity, 10);
+  expect_detection(m.check(fast, State::Walk), Fault::JointVelocity, 10);   // still over: still a fault
+  m.reset();
+  expect_detection(m.check(fast, State::Walk), Fault::None, -1);   // reset() clears the count
+}
+TEST(SafetyMonitor, JointVelocityCountsPerJoint) {
+  // Two joints taking turns over the limit never add up.
+  const Config c = default_config();
+  SafetyMonitor m(c);
+  auto a = healthy_input(c, 0); a.joints[1].dq = 16.0;
+  auto b = healthy_input(c, 0); b.joints[5].dq = -16.0;
+  for (int i = 0; i < 40; ++i) expect_detection(m.check(i % 2 ? a : b, State::Walk), Fault::None, -1);
+}
+TEST(SafetyMonitor, JointVelocityCountsWhileOtherFaultsReturn) {
+  const Config c = default_config();
+  SafetyMonitor m(c);
+  auto in = healthy_input(c, 0); in.joints[0].fault = 1; in.joints[3].dq = 25.0;
+  for (uint32_t i = 0; i < c.safety.joint_velocity_limit_ticks; ++i)
+    expect_detection(m.check(in, State::Walk), Fault::MotorFault, 0);
+  in.joints[0].fault = 0;
+  expect_detection(m.check(in, State::Walk), Fault::JointVelocity, 3);
 }
 TEST(SafetyMonitor, DetectsImuStale) {   // 7행
   const Config c = default_config();

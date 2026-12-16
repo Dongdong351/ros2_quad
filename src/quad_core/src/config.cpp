@@ -18,11 +18,9 @@ Config default_config() {
   for (int leg = 0; leg < kNumLegs; ++leg) {
     for (int j = 0; j < kJointsPerLeg; ++j) {
       const int i = leg * kJointsPerLeg + j;
-      // Hips: below the motor feedback range (RS03 ±20, RS04 ±15 rad/s), which saturated feedback never passes.
-      // shortcut: the knee keeps 15 because normal gait reaches 14.6-15.0 rad/s there, so no value below the range
-      // separates it from a fault; on the robot knee feedback saturates at ±15 and this never trips (JointLimit
-      // catches a runaway). Decide on an N-consecutive-ticks rule or the torque cap before M6.
-      c.joint_velocity_limit[i] = j == 0 ? 19.0 : j == 1 ? 14.5 : 15.0;
+      // Below the motor feedback range (RS03 ±20, RS04 ±15 rad/s) so that saturated feedback counts as over.
+      // shortcut: joint_velocity_limit_ticks = 10 is tuned in MuJoCo only; check it on the robot at M6/M7.
+      c.joint_velocity_limit[i] = j == 0 ? 19.0 : 14.5;
       c.stand_kp[i] = j == 0 ? 150.0 : 200.0;
       c.stand_kd[i] = j == 0 ? 12.0 : 20.0;
     }
@@ -72,6 +70,7 @@ std::optional<std::string> validate(const Config& c) {
       {"safety.imu_stale_s", c.safety.imu_stale_s},
       {"safety.policy_late_limit", double(c.safety.policy_late_limit)},
       {"safety.loop_overrun_limit", double(c.safety.loop_overrun_limit)},
+      {"safety.joint_velocity_limit_ticks", double(c.safety.joint_velocity_limit_ticks)},
       {"safety.clear_velocity_threshold", c.safety.clear_velocity_threshold}};
   for (const auto& [name, value] : must_be_positive)
     if (!positive(value)) return std::string(name) + " must be positive";

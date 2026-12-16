@@ -91,6 +91,7 @@ quad_core::Config load_config(const rclcpp::node_interfaces::NodeParametersInter
   read(p, "safety.tilt_gravity_z_max", c.safety.tilt_gravity_z_max);
   read(p, "safety.policy_late_limit", c.safety.policy_late_limit);
   read(p, "safety.loop_overrun_limit", c.safety.loop_overrun_limit);
+  read(p, "safety.joint_velocity_limit_ticks", c.safety.joint_velocity_limit_ticks);
   read(p, "safety.clear_velocity_threshold", c.safety.clear_velocity_threshold);
   return c;
 }

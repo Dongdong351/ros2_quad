@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Walk a running quad simulation (sim.launch.py with policy_package): stand up into WALK, hold with a zero command,
 walk forward at 0.3 m/s, walk at the largest combined command, stop, return to STAND, walk again starting with a
-combined command and ask for STAND without stopping, and sit down.
+combined command and ask for STAND without stopping, walk again at once from that STAND with the combined command,
+stand, and sit down.
 
 Prints one line per step with the measured numbers, then OK. Exits 1 with the reason on the first failure.
 """
@@ -23,7 +24,7 @@ CMD_PERIOD_S = 0.1     # /cmd_vel at 10 Hz
 # = 2.73 s, plus margin.
 STOP_LIMIT_S = 4.0
 MAX_CMD = (0.4, 0.4, 0.5235987756)   # vx, vy m/s, wz rad/s: the command limits (quad_core.yaml, policy spec)
-ENTRY_CMD = (0.3, 0.2, 0.4)           # sent from MODE_WALK on, so the walk starts with it (once tripped a 14.5 knee limit)
+ENTRY_CMD = (0.3, 0.2, 0.4)           # sent from MODE_WALK on, so the walk starts with it (tripped the one-tick knee rule)
 KINDS = ("hip_roll", "hip_pitch", "knee_pitch")
 # States from MODE_WALK to WALK, in this order. With the goal WALK, STAND lasts one tick (2 ms) and /quad_state at
 # 50 Hz almost never shows it, so it is allowed in its place but not required; quad_core's tests cover Stand -> AlignJoin.
@@ -158,20 +159,24 @@ class WalkCheck(Check):
         seconds = self.go(M.MODE_STAND, "6 MODE_STAND", S.STATE_RETURN, S.STATE_STAND, 10.0)
         print(f"6 OK: RETURN -> STAND in {seconds:.2f} s (sim)", flush=True)
 
-    def step7(self):
-        """WALK again with ENTRY_CMD on /cmd_vel from the request on, then MODE_STAND while walking at VX, with
-        /cmd_vel still coming: WALK slows to a stop, then RETURN -> STAND."""
+    def walk_with_entry_cmd(self, label):
+        """MODE_WALK from STAND with ENTRY_CMD on /cmd_vel from the request on, then 3 s at it."""
         self.clear_log()
-        self.request(M.MODE_WALK, "7 MODE_WALK")
+        self.request(M.MODE_WALK, f"{label} MODE_WALK")
         start = time.monotonic()
         while not self.in_state(S.STATE_WALK, S.STATE_ERROR) and time.monotonic() - start < 30.0:
             if time.monotonic() - self.last_cmd >= CMD_PERIOD_S:
                 self.publish(ENTRY_CMD)
             rclpy.spin_once(self.node, timeout_sec=0.01)
         if not self.in_state(S.STATE_WALK) or S.STATE_ALIGN_JOIN not in [m.state for m in self.states]:
-            fail(f"7: no ALIGN_JOIN -> WALK within 30 s, state {STATE_NAMES.get(self.state.state)}, fault "
+            fail(f"{label}: no ALIGN_JOIN -> WALK within 30 s, state {STATE_NAMES.get(self.state.state)}, fault "
                  f"{self.state.fault_code} ({self.state.last_stop_detail})")
-        self.combined("7a", 3.0, ENTRY_CMD)
+        self.combined(label, 3.0, ENTRY_CMD)
+
+    def step7(self):
+        """WALK again with ENTRY_CMD, then MODE_STAND while walking at VX, with /cmd_vel still coming: WALK slows to
+        a stop, then RETURN -> STAND."""
+        self.walk_with_entry_cmd("7a")
         self.hold_walk("7", 3.0, (VX, 0.0, 0.0))
         if abs(self.states[-1].velocity_command[0] - VX) > 1e-4:
             fail(f"7: velocity_command x {self.states[-1].velocity_command[0]:.4f} before MODE_STAND, expected {VX}")
@@ -203,6 +208,10 @@ class WalkCheck(Check):
             fail(f"7: STAND {seconds:.2f} s (sim) after MODE_STAND, limit {STOP_LIMIT_S} s")
         print(f"7 OK: MODE_STAND at {VX} m/s ({sent} /cmd_vel sent after it): WALK -> RETURN after {returned:.2f} s, "
               f"STAND after {seconds:.2f} s (sim), fault 0, gravity z max {max(self.imu):.4f}", flush=True)
+        # Right after RETURN the legs still move; this entry once tripped the single-tick knee limit 6/6.
+        self.walk_with_entry_cmd("7b")
+        seconds = self.go(M.MODE_STAND, "7b MODE_STAND", S.STATE_RETURN, S.STATE_STAND, 10.0)
+        print(f"7b OK: RETURN -> STAND in {seconds:.2f} s (sim)", flush=True)
 
     def step8(self):
         seconds = self.go(M.MODE_PASSIVE, "8 MODE_PASSIVE", S.STATE_SIT_DOWN, S.STATE_PASSIVE, 30.0)

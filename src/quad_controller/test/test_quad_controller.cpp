@@ -216,14 +216,14 @@ TEST_F(QuadControllerTest, InterfacesReachCoreAndEveryCommandLandsOnItsJoint) {
 
 TEST_F(QuadControllerTest, FaultOnOneJointNamesThatJoint) {
   start();
-  struct Case { int joint; const char* interface; double value; uint16_t fault; const char* detail; };
+  struct Case { int joint; const char* interface; double value; uint16_t fault; const char* detail; int ticks = 1; };
   const std::vector<Case> cases = {
       {7, "fault", 3, QuadState::FAULT_MOTOR_FAULT, "MOTOR_FAULT RL_hip_pitch"},
       {4, "mode", 0, QuadState::FAULT_MOTOR_NOT_RUNNING, "MOTOR_NOT_RUNNING FR_hip_pitch"},
       {10, "age", 11, QuadState::FAULT_JOINT_FEEDBACK_LOST, "JOINT_FEEDBACK_LOST RR_hip_pitch"},
       {2, "position", std::nan(""), QuadState::FAULT_INPUT_INVALID, "INPUT_INVALID FL_knee_pitch"},
       {5, "velocity", std::nan(""), QuadState::FAULT_INPUT_INVALID, "INPUT_INVALID FR_knee_pitch"},
-      {9, "velocity", -25.0, QuadState::FAULT_JOINT_VELOCITY, "JOINT_VELOCITY RR_hip_roll"},
+      {9, "velocity", -25.0, QuadState::FAULT_JOINT_VELOCITY, "JOINT_VELOCITY RR_hip_roll", 10},
   };
   ASSERT_TRUE(activate());
   for (const Case& c : cases) {
@@ -234,6 +234,7 @@ TEST_F(QuadControllerTest, FaultOnOneJointNamesThatJoint) {
     ASSERT_GT(command(0, "kp"), 0.0) << where;
     const double good = state_.at(kNames[c.joint] + "/" + c.interface)->get_optional().value();
     set(kNames[c.joint] + "/" + c.interface, c.value);
+    if (c.ticks > 1) update(c.ticks - 1);   // joint_velocity_limit_ticks
     const QuadState error = state_after_update();
     EXPECT_EQ(error.state, QuadState::STATE_ERROR) << where;
     EXPECT_EQ(error.fault_code, c.fault) << where;

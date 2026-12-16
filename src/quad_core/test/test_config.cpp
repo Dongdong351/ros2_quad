@@ -57,3 +57,12 @@ TEST(Config, RejectsGainsAboveMotorRange) {   // RobStride: kp 0–5000, kd 0–
   c.policy.kp[7] = 5000; c.policy.kd[7] = std::nextafter(100.0, 1e9);
   EXPECT_NE(validate(c), std::nullopt);
 }
+TEST(Config, JointVelocityLimitTicks) {
+  auto c = default_config();
+  EXPECT_EQ(c.safety.joint_velocity_limit_ticks, 10u);
+  EXPECT_EQ(c.joint_velocity_limit[0], 19.0);
+  EXPECT_EQ(c.joint_velocity_limit[1], 14.5);
+  EXPECT_EQ(c.joint_velocity_limit[2], 14.5);
+  c.safety.joint_velocity_limit_ticks = 0;
+  EXPECT_NE(validate(c), std::nullopt);
+}

@@ -12,6 +12,11 @@ Detection SafetyMonitor::check(const TickInput& input, State state) {
   // Counted before any return so that "consecutive" holds on every tick. Saturates at the limit.
   if (!input.loop_overrun) overrun_count_ = 0;
   else if (overrun_count_ < s.loop_overrun_limit) ++overrun_count_;
+  for (int i = 0; i < kNumJoints; ++i) {
+    uint32_t& n = velocity_over_[i];
+    if (std::abs(input.joints[i].dq) <= config_.joint_velocity_limit[i]) n = 0;   // NaN counts as over
+    else if (n < s.joint_velocity_limit_ticks) ++n;
+  }
 
   // Comparisons are written so that NaN fails them.
   const auto& j = input.joints;
@@ -27,7 +32,7 @@ Detection SafetyMonitor::check(const TickInput& input, State state) {
     if (!(config_.joint_lower[i] - s.joint_limit_margin <= j[i].q && j[i].q <= config_.joint_upper[i] + s.joint_limit_margin))
       return {Fault::JointLimit, i};
   for (int i = 0; i < kNumJoints; ++i)
-    if (!(std::abs(j[i].dq) <= config_.joint_velocity_limit[i])) return {Fault::JointVelocity, i};
+    if (velocity_over_[i] >= s.joint_velocity_limit_ticks) return {Fault::JointVelocity, i};
 
   const ImuSample& imu = input.imu;
   const bool imu_fresh = imu.age_s <= s.imu_stale_s;
@@ -43,6 +48,9 @@ Detection SafetyMonitor::check(const TickInput& input, State state) {
   return {};
 }
 
-void SafetyMonitor::reset() { overrun_count_ = 0; }
+void SafetyMonitor::reset() {
+  overrun_count_ = 0;
+  velocity_over_.fill(0);
+}
 
 }  // namespace quad_core
