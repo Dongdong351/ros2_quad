@@ -1,0 +1,209 @@
+#include "quad_core/core.hpp"
+#include "quad_core/kinematics.hpp"
+#include "quad_core/trajectory.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+#include <string>
+
+namespace quad_core {
+
+namespace {
+Vec3 leg_q(const JointArray& q, int leg) {
+  return {q[leg * kJointsPerLeg], q[leg * kJointsPerLeg + 1], q[leg * kJointsPerLeg + 2]};
+}
+void set_leg(JointArray& q, int leg, const Vec3& v) {
+  for (int j = 0; j < kJointsPerLeg; ++j) q[leg * kJointsPerLeg + j] = v[j];
+}
+// Whole ticks of dt. A positive time lasts at least one tick; zero skips the phase.
+uint32_t ticks(double seconds, double dt) {
+  return seconds > 0 ? std::max<uint32_t>(1, static_cast<uint32_t>(std::lround(seconds / dt))) : 0;
+}
+}  // namespace
+
+Core::Core(const Config& config) : config_(config), monitor_(config) {
+  if (const auto error = validate(config)) throw std::invalid_argument("quad_core config: " + *error);
+  for (int leg = 0; leg < kNumLegs; ++leg) {
+    ready_feet_[leg] = foot_position(config.legs[leg], leg_q(config.ready_pose, leg));
+    const auto q = leg_ik(config.legs[leg], ready_feet_[leg] + Vec3(0, 0, -config.stand_drop));
+    if (!q) throw std::invalid_argument("quad_core config: no stand pose for leg " + std::to_string(leg));
+    set_leg(stand_pose_, leg, *q);
+  }
+  // Clamping a stand pose outside the limits at the output would silently bend the posture.
+  for (int i = 0; i < kNumJoints; ++i)
+    if (!(config.joint_lower[i] <= stand_pose_[i] && stand_pose_[i] <= config.joint_upper[i]))
+      throw std::invalid_argument("quad_core config: stand pose outside joint limits at joint " + std::to_string(i));
+  last_q_ = config.ready_pose;
+}
+
+TickOutput Core::tick(const TickInput& input) {
+  // 1. Safety. 2. Transition: a fault or a soft stop wins over any other transition in the same tick.
+  const Detection detection = monitor_.check(input, state_);
+  const UserCommand& user = input.command;
+  const bool new_goal = user.goal_sequence != last_sequence_;
+  last_sequence_ = user.goal_sequence;   // read in every state, so requests in Error are dropped
+  if (detection.fault != Fault::None) {
+    enter_error(detection.fault, detection.joint);
+  } else if (user.damping_request) {
+    enter_error(Fault::OperatorStop, -1);
+  } else if (state_ == State::Error) {
+    bool settled = user.clear_request;
+    for (const JointFeedback& joint : input.joints)
+      settled = settled && std::abs(joint.dq) <= config_.safety.clear_velocity_threshold;
+    if (settled) {
+      fault_ = Fault::None;
+      fault_joint_ = -1;
+      enter(State::Passive, input);
+    }
+  } else {
+    if (new_goal) goal_ = user.goal;
+    transition(input);
+  }
+
+  // 3. Motion. 4. Output synthesis: clamp to the joint limits; anything non-finite becomes damping.
+  Command command;
+  Fault failed = motion(input, command);
+  for (int i = 0; i < kNumJoints && failed == Fault::None; ++i) {
+    command.q[i] = std::clamp(command.q[i], config_.joint_lower[i], config_.joint_upper[i]);
+    if (!std::isfinite(command.q[i]) || !std::isfinite(command.kp[i]) || !std::isfinite(command.kd[i]))
+      failed = Fault::InputInvalid;
+  }
+  if (failed != Fault::None) {
+    enter_error(failed, -1);
+    damping(input, command);
+  }
+
+  TickOutput output;
+  for (int i = 0; i < kNumJoints; ++i) {
+    output.joints[i].q = command.q[i];
+    output.joints[i].kp = command.kp[i];
+    output.joints[i].kd = command.kd[i];
+  }
+  last_q_ = command.q;
+  Status& status = output.status;
+  status.state = state_;
+  status.goal = goal_;
+  status.fault = fault_;
+  status.last_stop = last_stop_;
+  status.fault_joint = fault_joint_;
+  status.progress = total_ > 0 ? double(elapsed_) / total_ : 0.0;
+  return output;
+}
+
+void Core::transition(const TickInput& input) {
+  // Transition states are only interrupted by Error; when one ends, the goal at that time decides.
+  switch (state_) {
+    case State::Passive:
+      if (goal_ == Mode::Stand || goal_ == Mode::Walk) enter(State::StandUp, input);
+      break;
+    case State::StandUp:
+      if (done()) enter(State::Stand, input);
+      break;
+    case State::Stand:
+      if (goal_ == Mode::Passive) enter(State::SitDown, input);
+      break;
+    case State::SitDown:
+      if (done()) enter(State::Passive, input);
+      break;
+    default:
+      break;
+  }
+}
+
+void Core::enter(State state, const TickInput& input) {
+  const Config& c = config_;
+  state_ = state;
+  elapsed_ = 0;
+  segments_ = {};
+  if (state == State::StandUp) {
+    // Leaving Passive: start from this tick's measured angles. The slowest joint sets the time to the ready pose.
+    double to_ready = 0;
+    for (int i = 0; i < kNumJoints; ++i) {
+      start_q_[i] = std::clamp(input.joints[i].q, c.joint_lower[i], c.joint_upper[i]);
+      to_ready = std::max(to_ready, min_jerk_duration(c.ready_pose[i] - start_q_[i], c.ready_max_velocity,
+                                                      c.ready_max_acceleration));
+    }
+    segments_ = {{{Phase::GainUp, ticks(c.gain_ramp_s, c.dt)},
+                  {Phase::ToReady, ticks(to_ready, c.dt)},
+                  {Phase::Rise, ticks(c.rise_s, c.dt)}}};
+  } else if (state == State::SitDown) {
+    segments_ = {{{Phase::Sit, ticks(c.sit_s, c.dt)}, {Phase::GainDown, ticks(c.gain_ramp_s, c.dt)}}};
+  }
+  total_ = 0;
+  for (const Segment& segment : segments_) total_ += segment.ticks;
+}
+
+void Core::enter_error(Fault fault, int joint) {
+  goal_ = Mode::Passive;   // a new request is needed to stand up again after clearing
+  if (state_ == State::Error) return;   // keep the fault that caused it
+  state_ = State::Error;
+  fault_ = last_stop_ = fault;
+  fault_joint_ = joint;
+  elapsed_ = total_ = 0;
+}
+
+Fault Core::motion(const TickInput& input, Command& command) {
+  if (state_ == State::Stand) {
+    command = {stand_pose_, config_.stand_kp, config_.stand_kd};
+    return Fault::None;
+  }
+  if (elapsed_ < total_) {   // a transition state; transition() has left it once done()
+    uint32_t t = elapsed_++;
+    for (const Segment& segment : segments_) {
+      if (t < segment.ticks) return phase_motion(segment.phase, double(t + 1) / segment.ticks, command);
+      t -= segment.ticks;
+    }
+  }
+  damping(input, command);   // Passive, Error
+  return Fault::None;
+}
+
+Fault Core::phase_motion(Phase phase, double s, Command& command) const {
+  const Config& c = config_;
+  command.kp = c.stand_kp;
+  command.kd = c.stand_kd;
+  switch (phase) {
+    case Phase::GainUp:
+      command.q = start_q_;
+      for (int i = 0; i < kNumJoints; ++i) {
+        command.kp[i] = lerp(0, c.stand_kp[i], s);
+        command.kd[i] = lerp(c.damping_kd[i], c.stand_kd[i], s);
+      }
+      break;
+    case Phase::ToReady:
+      for (int i = 0; i < kNumJoints; ++i) command.q[i] = lerp(start_q_[i], c.ready_pose[i], min_jerk(s));
+      break;
+    case Phase::Rise:
+    case Phase::Sit: {
+      // The foot moves vertically in the body frame between the ready height and stand_drop below it.
+      const double down = phase == Phase::Rise ? min_jerk(s) : 1 - min_jerk(s);
+      for (int leg = 0; leg < kNumLegs; ++leg) {
+        const auto q = leg_ik(c.legs[leg], ready_feet_[leg] + Vec3(0, 0, -c.stand_drop * down));
+        if (!q) return Fault::IkFailed;
+        set_leg(command.q, leg, *q);
+      }
+      break;
+    }
+    case Phase::GainDown:
+      command.q = c.ready_pose;
+      for (int i = 0; i < kNumJoints; ++i) {
+        command.kp[i] = lerp(c.stand_kp[i], 0, s);
+        command.kd[i] = lerp(c.stand_kd[i], c.damping_kd[i], s);
+      }
+      break;
+  }
+  return Fault::None;
+}
+
+void Core::damping(const TickInput& input, Command& command) const {
+  // The target angle does not matter at kp = 0, but it must be finite.
+  for (int i = 0; i < kNumJoints; ++i) {
+    const double q = std::isfinite(input.joints[i].q) ? input.joints[i].q : last_q_[i];
+    command.q[i] = std::clamp(q, config_.joint_lower[i], config_.joint_upper[i]);
+    command.kp[i] = 0;
+    command.kd[i] = config_.damping_kd[i];
+  }
+}
+
+}  // namespace quad_core
