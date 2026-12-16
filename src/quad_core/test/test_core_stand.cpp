@@ -532,3 +532,78 @@ TEST(CoreStand, ConstructorRejectsBadConfig) {
   EXPECT_THROW(Core{c}, std::invalid_argument);
   EXPECT_NO_THROW(Core{default_config()});
 }
+
+// 작업 10 검토 보강: 단계 시간은 한계에서 올림한 틱 수이고, 나누어떨어지는 시간은 정확하다.
+TEST(CoreStand, ToReadyRespectsReadyMaxVelocity) {
+  Rig rig;
+  const Config& c = rig.config;
+  // 힙 롤만 0.08002 rad 이동: 최소 시간 750.19틱. 반올림하면 750틱이라 최고 속도가 한계를 넘는다.
+  constexpr double kDelta = 0.08002;
+  for (int leg = 0; leg < kNumLegs; ++leg) {
+    const int roll = leg * kJointsPerLeg;
+    rig.plant.q[roll] = c.ready_pose[roll] - std::copysign(kDelta, c.ready_pose[roll]);
+  }
+  const size_t ramp = std::lround(c.gain_ramp_s / c.dt), rise = std::lround(c.rise_s / c.dt);
+  const size_t to_ready = std::ceil(min_jerk_duration(kDelta, c.ready_max_velocity, c.ready_max_acceleration) / c.dt);
+  ASSERT_EQ(to_ready, 751u);
+  rig.request(Mode::Stand);
+  const auto trace = rig.run_until(State::Stand);
+  ASSERT_EQ(state_sequence(trace), (std::vector<State>{State::StandUp, State::Stand}));
+  EXPECT_EQ(trace.size() - 1, ramp + to_ready + rise);
+  double peak = 0;   // 준비 자세 이동 단계와 그 직전 틱(출발점)
+  for (size_t k = ramp; k < ramp + to_ready; ++k)
+    for (int i = 0; i < kNumJoints; ++i) peak = std::max(peak, std::abs(trace[k].joints[i].q - trace[k - 1].joints[i].q));
+  EXPECT_LE(peak, c.ready_max_velocity * c.dt);
+  EXPECT_GT(peak, 0.99 * c.ready_max_velocity * c.dt);   // 한계에 붙어 있다(더 느리지도 않다)
+  for (int i = 0; i < kNumJoints; ++i) EXPECT_EQ(trace[ramp + to_ready - 1].joints[i].q, c.ready_pose[i]) << i;
+}
+
+TEST(CoreStand, GainRampLengthsAreExact) {
+  Config noisy = default_config();
+  noisy.dt = 0.01;
+  noisy.gain_ramp_s = 0.07;   // 0.07 / 0.01 = 7.000000000000001: 나눗셈 오차로 틱을 더하면 안 된다
+  for (const auto& [c, ramp] : {std::pair{default_config(), size_t(250)}, std::pair{noisy, size_t(7)}}) {
+    Rig rig(c);
+    rig.request(Mode::Stand);
+    const auto up = rig.run_until(State::Stand);
+    ASSERT_EQ(up.back().status.state, State::Stand);
+    rig.request(Mode::Passive);
+    const auto down = rig.run_until(State::Passive);
+    ASSERT_EQ(down.back().status.state, State::Passive);
+    // 기립: kp가 처음 기립 게인에 닿는 틱이 게인 올리기의 마지막 틱이다.
+    size_t up_ramp = 0;
+    while (up_ramp < up.size() && up[up_ramp].joints[0].kp != c.stand_kp[0]) ++up_ramp;
+    EXPECT_EQ(up_ramp + 1, ramp) << "dt " << c.dt;
+    size_t down_ramp = 0;   // 착석: 게인 내리기의 모든 틱은 kp < 기립 게인
+    for (const auto& out : down)
+      if (out.status.state == State::SitDown && out.joints[0].kp < c.stand_kp[0]) ++down_ramp;
+    EXPECT_EQ(down_ramp, ramp) << "dt " << c.dt;
+  }
+}
+
+TEST(CoreStand, SecondStandUpSkipsZeroTimePhase) {
+  Rig rig;
+  const Config& c = rig.config;
+  const size_t ramp = std::lround(c.gain_ramp_s / c.dt), rise = std::lround(c.rise_s / c.dt);
+  rig.request(Mode::Stand);
+  const size_t first = rig.run_until(State::Stand).size() - 1;
+  EXPECT_GT(first, ramp + rise);   // 엎드림에서는 준비 자세 이동이 있다
+  rig.request(Mode::Passive);
+  ASSERT_EQ(rig.run_until(State::Passive).back().status.state, State::Passive);
+  for (int i = 0; i < kNumJoints; ++i) ASSERT_EQ(rig.plant.q[i], c.ready_pose[i]) << i;   // 착석 끝 = 준비 자세
+  rig.request(Mode::Stand);
+  const auto second = rig.run_until(State::Stand);
+  EXPECT_EQ(second.size() - 1, ramp + rise);   // 준비 자세 이동 0틱은 건너뛴다
+  // 게인 올리기 바로 다음 틱이 기립 단계의 첫 틱이다: 발이 내려가기 시작한다.
+  EXPECT_NE(second[ramp].joints[1].q, c.ready_pose[1]);
+  EXPECT_NEAR(second[ramp].joints[1].q, c.ready_pose[1], 1e-4);
+}
+
+// 준비 자세를 IK가 그대로 돌려주지 않으면 기립 첫 틱이 튄다.
+TEST(CoreStand, ConstructorRejectsReadyPoseIkCannotReproduce) {
+  Config c = default_config();
+  c.legs[0].knee_sign = -1;   // FL 무릎의 다른 해: 준비 자세의 무릎 1.70 대신 다른 각을 낸다
+  c.joint_lower[2] = -3.5;
+  c.joint_upper[2] = 3.5;
+  EXPECT_THROW(Core{c}, std::invalid_argument);
+}

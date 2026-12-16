@@ -16,9 +16,12 @@ Vec3 leg_q(const JointArray& q, int leg) {
 void set_leg(JointArray& q, int leg, const Vec3& v) {
   for (int j = 0; j < kJointsPerLeg; ++j) q[leg * kJointsPerLeg + j] = v[j];
 }
-// Whole ticks of dt. A positive time lasts at least one tick; zero skips the phase.
+// Whole ticks of dt, rounded up so that a time derived from a limit never ends early. A whole multiple
+// stays exact (division noise must not add a tick). A positive time lasts at least one tick; zero skips the phase.
 uint32_t ticks(double seconds, double dt) {
-  return seconds > 0 ? std::max<uint32_t>(1, static_cast<uint32_t>(std::lround(seconds / dt))) : 0;
+  if (!(seconds > 0)) return 0;
+  const double n = seconds / dt, whole = std::round(n);
+  return std::max<uint32_t>(1, static_cast<uint32_t>(std::abs(n - whole) <= 1e-9 * whole ? whole : std::ceil(n)));
 }
 }  // namespace
 
@@ -26,6 +29,10 @@ Core::Core(const Config& config) : config_(config), monitor_(config) {
   if (const auto error = validate(config)) throw std::invalid_argument("quad_core config: " + *error);
   for (int leg = 0; leg < kNumLegs; ++leg) {
     ready_feet_[leg] = foot_position(config.legs[leg], leg_q(config.ready_pose, leg));
+    // The rise starts from the IK solution of the ready feet; any other solution would jump on its first tick.
+    const auto ready = leg_ik(config.legs[leg], ready_feet_[leg]);
+    if (!ready || !(((*ready) - leg_q(config.ready_pose, leg)).cwiseAbs().maxCoeff() <= 1e-6))
+      throw std::invalid_argument("quad_core config: IK does not reproduce the ready pose of leg " + std::to_string(leg));
     const auto q = leg_ik(config.legs[leg], ready_feet_[leg] + Vec3(0, 0, -config.stand_drop));
     if (!q) throw std::invalid_argument("quad_core config: no stand pose for leg " + std::to_string(leg));
     set_leg(stand_pose_, leg, *q);
@@ -144,18 +151,21 @@ void Core::enter_error(Fault fault, int joint) {
 }
 
 Fault Core::motion(const TickInput& input, Command& command) {
+  if (state_ == State::Passive || state_ == State::Error) {
+    damping(input, command);
+    return Fault::None;
+  }
   if (state_ == State::Stand) {
     command = {stand_pose_, config_.stand_kp, config_.stand_kd};
     return Fault::None;
   }
-  if (elapsed_ < total_) {   // a transition state; transition() has left it once done()
-    uint32_t t = elapsed_++;
-    for (const Segment& segment : segments_) {
-      if (t < segment.ticks) return phase_motion(segment.phase, double(t + 1) / segment.ticks, command);
-      t -= segment.ticks;
-    }
+  // A transition state; transition() leaves it once done(), so a segment is always found.
+  uint32_t t = elapsed_++;
+  for (const Segment& segment : segments_) {
+    if (t < segment.ticks) return phase_motion(segment.phase, double(t + 1) / segment.ticks, command);
+    t -= segment.ticks;
   }
-  damping(input, command);   // Passive, Error
+  damping(input, command);   // unreachable
   return Fault::None;
 }
 
