@@ -33,6 +33,8 @@ if(BUILD_TESTING)
   target_link_libraries(test_safety_monitor quad_core)
   ament_add_gtest(test_core_stand test/test_core_stand.cpp)
   target_link_libraries(test_core_stand quad_core)
+  ament_add_gtest(test_core_policy test/test_core_policy.cpp)
+  target_link_libraries(test_core_policy quad_core)
 endif()
 
 ament_export_targets(export_quad_core HAS_LIBRARY_TARGET)

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
+#include <optional>
 
 #include "quad_core/config.hpp"
 
@@ -38,6 +40,29 @@ struct FakePlant {
 
   Config config;
   JointArray q{}, dq{};
+};
+
+// 가짜 정책: 기본은 q_target = 기준 자세, 게인 = 설정값, valid = true. 시험이 Rig로 배달한다:
+// 요청 틱 k의 결과는 틱 k + delay_ticks의 입력에 실린다. silent면 답하지 않는다.
+struct FakePolicy {
+  explicit FakePolicy(const Config& config)
+      : q_target(config.policy.default_pose), kp(config.policy.kp), kd(config.policy.kd) {}
+  std::optional<PolicyOutput> answer(const PolicyRequest& request) const {
+    if (silent) return std::nullopt;
+    PolicyOutput out;
+    out.request_tick = request.tick;
+    out.q_target = q_target;
+    out.kp = kp;
+    out.kd = kd;
+    out.valid = true;
+    if (produce_nan) out.q_target[4] = std::numeric_limits<double>::quiet_NaN();
+    return out;
+  }
+
+  JointArray q_target{}, kp{}, kd{};
+  bool produce_nan{};
+  int delay_ticks{1};
+  bool silent{};
 };
 
 }  // namespace quad_core

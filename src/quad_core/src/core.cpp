@@ -25,7 +25,7 @@ uint32_t ticks(double seconds, double dt) {
 }
 }  // namespace
 
-Core::Core(const Config& config) : config_(config), monitor_(config) {
+Core::Core(const Config& config) : config_(config), monitor_(config), filter_(config.command) {
   if (const auto error = validate(config)) throw std::invalid_argument("quad_core config: " + *error);
   for (int leg = 0; leg < kNumLegs; ++leg) {
     ready_feet_[leg] = foot_position(config.legs[leg], leg_q(config.ready_pose, leg));
@@ -68,9 +68,14 @@ TickOutput Core::tick(const TickInput& input) {
     transition(input);
   }
 
-  // 3. Motion. 4. Output synthesis: clamp to the joint limits; anything non-finite becomes damping.
+  // The filter runs every tick and passes the user's command only in Walk.
+  velocity_ = filter_.update(user, state_ == State::Walk, config_.dt);
+
+  // 3. Policy result. 4. Motion. 5. Output synthesis: clamp to the joint limits; anything non-finite becomes damping.
+  const bool joining = aligning() && elapsed_ >= segments_[0].ticks;   // this tick's motion is in phase ②
   Command command;
-  Fault failed = motion(input, command);
+  Fault failed = apply_policy(input);
+  if (failed == Fault::None) failed = motion(input, command);
   for (int i = 0; i < kNumJoints && failed == Fault::None; ++i) {
     command.q[i] = std::clamp(command.q[i], config_.joint_lower[i], config_.joint_upper[i]);
     if (!std::isfinite(command.q[i]) || !std::isfinite(command.kp[i]) || !std::isfinite(command.kd[i]))
@@ -94,7 +99,15 @@ TickOutput Core::tick(const TickInput& input) {
   status.fault = fault_;
   status.last_stop = last_stop_;
   status.fault_joint = fault_joint_;
-  status.progress = total_ > 0 ? double(elapsed_) / total_ : 0.0;
+  status.progress = total_ > 0 ? progress_from_ + (1 - progress_from_) * elapsed_ / total_ : 0.0;
+  status.velocity_command = velocity_;
+  status.policy_deadline_miss_count = misses_;
+  status.applied_policy_tick = applied_.request_tick;
+
+  // 6. Policy request, built from this tick's input. A tick that ended in Error asks for nothing.
+  if ((state_ == State::Walk || (joining && state_ == State::AlignJoin)) &&
+      input.tick % static_cast<uint64_t>(config_.policy.period_ticks) == 0)
+    request_policy(input, output);
   return output;
 }
 
@@ -109,6 +122,24 @@ void Core::transition(const TickInput& input) {
       break;
     case State::Stand:
       if (goal_ == Mode::Passive) enter(State::SitDown, input);
+      else if (goal_ == Mode::Walk && config_.policy.enabled && input.imu.age_s <= config_.safety.imu_stale_s)
+        enter(State::AlignJoin, input);
+      break;
+    case State::AlignJoin:
+      // Only the pose move (phase ①) can be turned back; once phase ② has begun the join runs to the end.
+      if (!aligning()) {
+        if (done()) enter(State::Stand, input);
+      } else if (goal_ != Mode::Walk && elapsed_ < segments_[0].ticks) {
+        abort_align();
+      } else if (done()) {
+        enter(State::Walk, input);
+      }
+      break;
+    case State::Walk:
+      if (goal_ != Mode::Walk) enter(State::Return, input);
+      break;
+    case State::Return:
+      if (done()) enter(State::Stand, input);
       break;
     case State::SitDown:
       if (done()) enter(State::Passive, input);
@@ -122,20 +153,32 @@ void Core::enter(State state, const TickInput& input) {
   const Config& c = config_;
   state_ = state;
   elapsed_ = 0;
+  progress_from_ = 0;
   segments_ = {};
+  if (state != State::Walk) {   // Walk keeps the request made while joining
+    requested_ = false;
+    pending_.reset();
+  }
   if (state == State::StandUp) {
-    // Leaving Passive: start from this tick's measured angles. The slowest joint sets the time to the ready pose.
-    double to_ready = 0;
-    for (int i = 0; i < kNumJoints; ++i) {
-      start_q_[i] = std::clamp(input.joints[i].q, c.joint_lower[i], c.joint_upper[i]);
-      to_ready = std::max(to_ready, min_jerk_duration(c.ready_pose[i] - start_q_[i], c.ready_max_velocity,
-                                                      c.ready_max_acceleration));
-    }
+    // Leaving Passive: start from this tick's measured angles.
+    for (int i = 0; i < kNumJoints; ++i) start_q_[i] = std::clamp(input.joints[i].q, c.joint_lower[i], c.joint_upper[i]);
+    move_goal_ = c.ready_pose;
     segments_ = {{{Phase::GainUp, ticks(c.gain_ramp_s, c.dt)},
-                  {Phase::ToReady, ticks(to_ready, c.dt)},
+                  {Phase::Move, move_ticks(c.ready_max_velocity, c.ready_max_acceleration)},
                   {Phase::Rise, ticks(c.rise_s, c.dt)}}};
   } else if (state == State::SitDown) {
     segments_ = {{{Phase::Sit, ticks(c.sit_s, c.dt)}, {Phase::GainDown, ticks(c.gain_ramp_s, c.dt)}}};
+  } else if (state == State::AlignJoin) {
+    start_q_ = last_q_;
+    move_goal_ = c.policy.default_pose;
+    segments_ = {{{Phase::Move, move_ticks(c.align_max_velocity, c.align_max_acceleration)},
+                  {Phase::Join, ticks(c.join_s, c.dt) + 1}}};
+    has_applied_ = false;
+    first_request_ = true;
+    consecutive_misses_ = 0;
+  } else if (state == State::Return) {
+    start_q_ = last_q_;
+    segments_ = {{{Phase::Return, ticks(c.return_s, c.dt)}}};
   }
   total_ = 0;
   for (const Segment& segment : segments_) total_ += segment.ticks;
@@ -143,11 +186,74 @@ void Core::enter(State state, const TickInput& input) {
 
 void Core::enter_error(Fault fault, int joint) {
   goal_ = Mode::Passive;   // a new request is needed to stand up again after clearing
+  requested_ = false;
+  pending_.reset();
   if (state_ == State::Error) return;   // keep the fault that caused it
   state_ = State::Error;
   fault_ = last_stop_ = fault;
   fault_joint_ = joint;
   elapsed_ = total_ = 0;
+  progress_from_ = 0;
+}
+
+void Core::abort_align() {
+  // Back to the stand pose from the last target, still reported as AlignJoin; progress goes on from where it was.
+  progress_from_ = double(elapsed_) / total_;
+  start_q_ = last_q_;
+  move_goal_ = stand_pose_;
+  const uint32_t back = move_ticks(config_.align_max_velocity, config_.align_max_acceleration);
+  segments_ = {{{Phase::Move, std::max<uint32_t>(1, back)}}};
+  elapsed_ = 0;
+  total_ = segments_[0].ticks;
+}
+
+uint32_t Core::move_ticks(double max_velocity, double max_acceleration) const {
+  double seconds = 0;   // the slowest joint sets the time
+  for (int i = 0; i < kNumJoints; ++i)
+    seconds = std::max(seconds, min_jerk_duration(move_goal_[i] - start_q_[i], max_velocity, max_acceleration));
+  return ticks(seconds, config_.dt);
+}
+
+Fault Core::apply_policy(const TickInput& input) {
+  if (!requested_) return Fault::None;
+  // Only the result for the outstanding request is kept; any other (stale, from an earlier walk) is ignored.
+  if (input.policy && input.policy->request_tick == request_tick_) pending_ = input.policy;
+  if (input.tick < request_tick_ + static_cast<uint64_t>(config_.policy.apply_delay_ticks)) return Fault::None;
+  requested_ = false;   // from here on a late result no longer matches and is dropped
+  if (!pending_) {
+    ++misses_;
+    return ++consecutive_misses_ >= config_.safety.policy_late_limit ? Fault::PolicyLate : Fault::None;
+  }
+  const PolicyOutput& result = *pending_;
+  const auto gain = [](double g) { return g >= 0 && std::isfinite(g); };
+  bool valid = result.valid;
+  for (int i = 0; i < kNumJoints; ++i)
+    valid = valid && std::isfinite(result.q_target[i]) && std::isfinite(result.action_raw[i]) && gain(result.kp[i]) &&
+            gain(result.kd[i]);
+  if (valid) {
+    applied_ = result;
+    has_applied_ = true;
+    consecutive_misses_ = 0;
+  }
+  pending_.reset();
+  return valid ? Fault::None : Fault::PolicyInvalid;
+}
+
+void Core::request_policy(const TickInput& input, TickOutput& output) {
+  PolicyRequest& request = output.policy_request.emplace();
+  request.tick = input.tick;
+  request.reset = first_request_;
+  request.angular_velocity = input.imu.angular_velocity;
+  // Normalised: the safety check accepts norms 0.9–1.1, which would otherwise scale the gravity direction.
+  request.projected_gravity = projected_gravity(input.imu.orientation.normalized());
+  request.velocity_command = velocity_;
+  for (int i = 0; i < kNumJoints; ++i) {
+    request.q[i] = input.joints[i].q;
+    request.dq[i] = input.joints[i].dq;
+  }
+  first_request_ = false;
+  requested_ = true;
+  request_tick_ = input.tick;
 }
 
 Fault Core::motion(const TickInput& input, Command& command) {
@@ -159,11 +265,28 @@ Fault Core::motion(const TickInput& input, Command& command) {
     command = {stand_pose_, config_.stand_kp, config_.stand_kd};
     return Fault::None;
   }
+  if (state_ == State::Walk) {   // the last applied result, held until the next one
+    command = {applied_.q_target, applied_.kp, applied_.kd};
+    return Fault::None;
+  }
   // A transition state; transition() leaves it once done(), so a segment is always found.
-  uint32_t t = elapsed_++;
+  uint32_t t = elapsed_;
   for (const Segment& segment : segments_) {
-    if (t < segment.ticks) return phase_motion(segment.phase, double(t + 1) / segment.ticks, command);
-    t -= segment.ticks;
+    if (t >= segment.ticks) {
+      t -= segment.ticks;
+      continue;
+    }
+    if (segment.phase == Phase::Join) {
+      // Hold the reference pose until the first result is applied; on that tick the blend starts at s = 0.
+      if (!has_applied_) {
+        command = {config_.policy.default_pose, config_.stand_kp, config_.stand_kd};
+        return Fault::None;
+      }
+      ++elapsed_;
+      return phase_motion(segment.phase, double(t) / (segment.ticks - 1), command);
+    }
+    ++elapsed_;
+    return phase_motion(segment.phase, double(t + 1) / segment.ticks, command);
   }
   damping(input, command);   // unreachable
   return Fault::None;
@@ -181,8 +304,8 @@ Fault Core::phase_motion(Phase phase, double s, Command& command) const {
         command.kd[i] = lerp(c.damping_kd[i], c.stand_kd[i], s);
       }
       break;
-    case Phase::ToReady:
-      for (int i = 0; i < kNumJoints; ++i) command.q[i] = lerp(start_q_[i], c.ready_pose[i], min_jerk(s));
+    case Phase::Move:
+      for (int i = 0; i < kNumJoints; ++i) command.q[i] = lerp(start_q_[i], move_goal_[i], min_jerk(s));
       break;
     case Phase::Rise:
     case Phase::Sit: {
@@ -200,6 +323,22 @@ Fault Core::phase_motion(Phase phase, double s, Command& command) const {
       for (int i = 0; i < kNumJoints; ++i) {
         command.kp[i] = lerp(c.stand_kp[i], 0, s);
         command.kd[i] = lerp(c.stand_kd[i], c.damping_kd[i], s);
+      }
+      break;
+    case Phase::Join:   // (1 − s)·reference pose + s·policy target; gains stand → policy
+      for (int i = 0; i < kNumJoints; ++i) {
+        const double b = min_jerk(s);
+        command.q[i] = lerp(c.policy.default_pose[i], applied_.q_target[i], b);
+        command.kp[i] = blend_kp(c.stand_kp[i], applied_.kp[i], b);
+        command.kd[i] = lerp(c.stand_kd[i], applied_.kd[i], b);
+      }
+      break;
+    case Phase::Return:   // from the target and policy gains on entry to the stand pose and stand gains
+      for (int i = 0; i < kNumJoints; ++i) {
+        const double b = min_jerk(s);
+        command.q[i] = lerp(start_q_[i], stand_pose_[i], b);
+        command.kp[i] = blend_kp(applied_.kp[i], c.stand_kp[i], b);
+        command.kd[i] = lerp(applied_.kd[i], c.stand_kd[i], b);
       }
       break;
   }

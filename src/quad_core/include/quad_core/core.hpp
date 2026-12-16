@@ -2,13 +2,16 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 
+#include "quad_core/command_filter.hpp"
 #include "quad_core/config.hpp"
 #include "quad_core/safety_monitor.hpp"
 
 namespace quad_core {
 
-// The controller state machine. One tick: safety check → transition → motion → output synthesis.
+// The controller state machine. One tick: safety check → transition → policy result → motion → output synthesis
+// → policy request.
 // The constructor throws std::invalid_argument (not real-time). tick() is real-time safe:
 // no allocation, no exceptions, no locks, no clocks.
 class Core {
@@ -19,20 +22,29 @@ class Core {
 
  private:
   // A transition state is a fixed list of phases; time inside it is counted in ticks of config.dt.
-  enum class Phase : uint8_t { GainUp, ToReady, Rise, Sit, GainDown };
+  // Move: joint-space min_jerk from start_q_ to move_goal_ with stand gains.
+  // Join: join_s / dt + 1 ticks, s = 0 … 1, after the first policy result is applied.
+  enum class Phase : uint8_t { GainUp, Move, Rise, Sit, GainDown, Join, Return };
   struct Segment { Phase phase{}; uint32_t ticks{}; };
   struct Command { JointArray q{}, kp{}, kd{}; };
 
   void transition(const TickInput& input);
   void enter(State state, const TickInput& input);
   void enter_error(Fault fault, int joint);
+  void abort_align();
+  uint32_t move_ticks(double max_velocity, double max_acceleration) const;   // start_q_ → move_goal_
+  Fault apply_policy(const TickInput& input);   // Fault::None, PolicyLate or PolicyInvalid
+  void request_policy(const TickInput& input, TickOutput& output);
   Fault motion(const TickInput& input, Command& command);   // Fault::None, or why it failed
   Fault phase_motion(Phase phase, double s, Command& command) const;
   void damping(const TickInput& input, Command& command) const;
   bool done() const { return elapsed_ == total_; }
+  bool aligning() const { return state_ == State::AlignJoin && segments_[1].phase == Phase::Join; }   // not aborted
 
   Config config_;
   SafetyMonitor monitor_;
+  CommandFilter filter_;
+  std::array<double, 3> velocity_{};   // filtered velocity command
   JointArray stand_pose_{};
   std::array<Vec3, kNumLegs> ready_feet_{};
 
@@ -45,7 +57,17 @@ class Core {
   std::array<Segment, 3> segments_{};
   uint32_t elapsed_{}, total_{};   // ticks output in this state, ticks the state lasts (0: no end)
   JointArray start_q_{};           // where the state's trajectory starts
+  JointArray move_goal_{};         // where a Move phase ends
+  double progress_from_{};         // progress already reported when an align is aborted, so it never falls
   JointArray last_q_{};            // last commanded target, always finite
+
+  // Policy. At most one request is outstanding: validate() ensures apply_delay_ticks < period_ticks.
+  bool requested_{}, first_request_{};
+  uint64_t request_tick_{};
+  std::optional<PolicyOutput> pending_;   // result for the outstanding request, kept until its apply tick
+  PolicyOutput applied_{};                // last applied result: Walk follows it, Return starts from its gains
+  bool has_applied_{};                    // since entering AlignJoin
+  uint32_t misses_{}, consecutive_misses_{};
 };
 
 }  // namespace quad_core
