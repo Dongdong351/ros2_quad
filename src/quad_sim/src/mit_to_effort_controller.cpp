@@ -99,6 +99,10 @@ CallbackReturn MitToEffortController::on_activate(const rclcpp_lifecycle::State 
     return CallbackReturn::ERROR;
   }
   // Zero gains and targets: no torque until an upstream controller writes references.
+  // shortcut: so deactivating quad_controller in simulation ends in zero torque, not its damping:
+  // controller_manager deactivates and re-activates mit_sim outside chained mode, which lands here
+  // (seen 2026-12-17: effort exactly 0, body 0.39 -> 0.10 m, peak |dq| 14.2 rad/s). Keep the last
+  // kd here if a simulated deactivation must damp.
   for (const auto & ref : ordered_exported_reference_interfaces_) {
     if (!ref->set_value(0.0, true)) {
       return CallbackReturn::ERROR;

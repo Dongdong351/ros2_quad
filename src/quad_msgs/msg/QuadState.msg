@@ -8,7 +8,7 @@ uint8 STATE_RETURN=5
 uint8 STATE_SIT_DOWN=6
 uint8 STATE_ERROR=7
 uint8 state
-uint8 goal_mode                 # 마지막으로 받아들인 요청
+uint8 goal_mode                 # 마지막으로 받아들인 요청(SetLocomotionMode의 MODE_*). Error에 들어가면 MODE_PASSIVE
 uint16 FAULT_NONE=0
 uint16 FAULT_JOINT_FEEDBACK_LOST=1
 uint16 FAULT_MOTOR_FAULT=2
@@ -25,9 +25,9 @@ uint16 FAULT_OPERATOR_STOP=12
 uint16 FAULT_IK_FAILED=13
 uint16 fault_code               # 현재 고장. 0이면 없음 (11.4절의 코드)
 uint16 last_stop_code           # 마지막 정지 사유. Error를 벗어나도 남는다
-string last_stop_detail         # 예: "IMU 시간 초과", "FL_knee_pitch 피드백 끊김"
+string last_stop_detail         # FAULT_* 이름(한 관절의 고장이면 관절 이름도). 예: "MOTOR_FAULT FL_knee_pitch", "TILT", "OPERATOR_STOP"
 bool motor_overheat_warning     # 한 관절이라도 경고 온도 이상
 float32 max_motor_temperature   # °C
-float32[3] velocity_command     # 정책이 실제로 본 명령 [vx, vy, wz]
+float32[3] velocity_command     # 필터를 거친 명령 [vx, vy, wz]. 정책의 0.15 m/s 데드존(vx, vy)을 적용하기 전 값
 uint32 loop_overrun_count
 uint32 policy_deadline_miss_count

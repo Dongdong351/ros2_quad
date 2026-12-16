@@ -148,6 +148,54 @@ Stand에서 `MODE_DAMPING`을 보냈다. 요청 후 0.017 s 만에 `ERROR`(서�
 | 15 | 정책 규격 파일의 `model_file`은 실행 때 주는 정책 패키지 디렉터리(`policy_package`) 기준이다. `apply_delay_ticks`는 1 이상 정책 주기 미만이어야 하며, 범위 밖이면 설정이 실패한다 |
 | 16 | MuJoCo의 몸체 위치는 `/sim/odom`(`nav_msgs/Odometry`, 선속도는 세계 좌표)으로 낸다. 설계 9절의 `/odom`은 AI layer 몫이라 이름을 달리했다 |
 | 17 | 설정이 틀리면 `Core`가 만들어지지 않고 `quad_controller` 설정이 실패한다: 기립 자세가 관절 한계 밖일 때, IK가 준비 자세를 다시 만들어 내지 못할 때, 기립 자세의 IK 해가 없을 때 |
-| 18 | MuJoCo 모델은 `sim2sim-mujoco`의 MJCF를 쓰지 않고 학습 패키지의 URDF·메시에서 새로 만들었다. 모터 값(armature, 마찰)은 `training_env.yaml`에서 가져왔다. 정책 대조 자료도 `rust/`의 `moe.json`이 아니라 c14 패키지에서 새로 만들었다. 기존 코드를 쓰지 않는다는 동완의 결정 때문이다 |
+| 18 | MuJoCo 모델은 `sim2sim-mujoco`의 MJCF를 쓰지 않고 학습 패키지의 URDF·메시에서 새로 만들었다. 모터 값(armature, 마찰)은 `training_env.yaml`에서 가져왔다. 정책 대조 자료도 `rust/`의 `moe.json`이 아니라 c14 패키지에서 새로 만들었다. 기존 코드를 재사용하지 않는다는 프로젝트 결정 때문이다(남아 있을 수 있는 숨은 버그를 가져오지 않으려고) |
 | 19 | 다리 치수는 ROS 파라미터로 내놓지 않는다. URDF와 짝인 코드 값이다 |
 | 20 | 정책 실행기에 넘긴 reset 요청은 처리되기 전에 새 요청에 덮여도 사라지지 않는다(새 요청이 이어받는다) |
+| 21 | 11.5절 전이표의 "Walk → 목표가 Stand 또는 Passive → Return"을 바꿨다. 목표가 Walk가 아니게 되면 Walk에 머물러 정책이 계속 걷고, 속도 명령 필터의 목표를 0으로 둔다. 필터를 거친 속도 명령이 정확히 0인 상태가 `walk_settle_s`(새 설정, 기본 0.5 s) 동안 이어진 다음 틱에 Return으로 간다. 0인 시간은 Walk 안에서 늘 세므로, 이미 그만큼 서 있던 로봇은 다음 틱에 Return으로 간다. Return 전에 목표가 다시 Walk가 되면 그대로 걷는다. 소프트 정지와 고장은 그대로 즉시 Error다. 이유: 바로 Return으로 가면 발이 떠 있는 채 2초 동안 기립 자세로 섞여 넘어진다(아래 "최종 검토 수정"). 대가: 보행 종료가 감속 시간 + 0.5 s만큼 늦다(0.3 m/s에서 약 0.73 s, 옆 0.3 m/s에서 약 0.95 s) |
+| 22 | 관절 속도 한계(11.4절 `JOINT_VELOCITY`)를 모터 통신 범위 20/15 rad/s가 아니라 19/14.5/14.5 rad/s로 둔다. 모터 피드백이 ±20(RS03)·±15(RS04)에서 잘리므로 범위와 같은 한계로는 고장이 걸릴 수 없다 |
+| 23 | 정책 규격의 `command_limits`는 설정의 `command.vx_max`·`vy_max`·`wz_max`를 덮어쓰지 않는다. 둘 중 작은 값을 쓴다. 첫 실기체 보행에서 `quad_core.yaml`로 낮춘 한계가 지켜지게 하려고 |
+| 24 | 시뮬레이션에서 `quad_controller`를 비활성화하면 댐핑이 아니라 토크 0이 된다. `controller_manager`가 `mit_sim`을 체인 모드 밖에서 다시 활성화하고, `mit_sim`의 `on_activate`가 기준값을 0으로 만들기 때문이다(아래 "시뮬레이션에서 `quad_controller` 비활성화"). 실기체의 하드웨어 인터페이스에서는 `on_deactivate`가 쓴 댐핑이 남아야 한다(M6에서 확인) |
+
+## 최종 검토 수정 (2026-12-17)
+
+전체 검토(de89200)의 C1, I1, I2, I3과 작은 항목을 고쳤다. 재실행에 쓴 트리: 이 문서를 담은 커밋. 코드는 50eba44와 같고, 이 커밋은 문서와 주석(`QuadState.msg`, `mit_to_effort_controller.cpp`)만 바꾼다. 빌드는 `build/`·`install/`을 지우고 `-DCMAKE_BUILD_TYPE=RelWithDebInfo`로 전체를 새로 빌드한 뒤, 같은 인자로 증분 빌드했다. 9개 패키지 모두 `CMakeCache.txt`의 빌드 형식이 `RelWithDebInfo`다. 아래 측정은 모두 headless, 매번 새 launch다.
+
+### C1: 걷는 중 STAND·PASSIVE 요청
+고치기 전에는 목표가 바뀐 다음 틱에 Return으로 가서, 걸음 위상에 따라 발이 떠 있는 채 2초 동안 기립 자세로 섞였다. 고친 뒤에는 위 설계 표 21번처럼 멈춘 뒤 0.5 s를 기다린다.
+
+| 측정 | 고치기 전 (de89200) | 고친 뒤 |
+|---|---|---|
+| launch, 옆 0.3 m/s로 3.00~3.66 s 걷다가 `/cmd_vel`을 계속 보내며 `MODE_STAND`(시도마다 0.047 s씩 늦춰 위상을 바꿈) | 15회 중 7회 TILT로 Error, 넘어지지 않은 시도의 중력 z 최대 −0.958 | 12회 중 0회. 모두 WALK → RETURN → STAND, 중력 z 최대 −0.999, RETURN은 요청 뒤 0.94~0.96 s |
+| 같은 조건, `MODE_PASSIVE` | — | 3회 중 0회. WALK → RETURN → SIT_DOWN → PASSIVE |
+| 별도 하네스(제품 `quad_core::Core`·`quad_policy::Policy`와 MuJoCo, 틱마다 물리 2스텝, 토크는 틱 동안 유지). 명령 여섯 개 × 위상 21개(걷기 4 s + 0~240틱 뒤 요청, 명령은 계속) | 명령 0: 0/21, vx 0.2: 4/21, vx 0.3: 4/21, vx 0.4: 7/21, vy 0.3: 10/21, wz 0.3: 4/21이 TILT. 나머지의 중력 z 최대 −0.904 | 모두 0/21, 126회 모두 STAND에 닿음. 요청에서 STAND까지 2.00(명령 0)/2.65/2.73/2.80/2.95/2.60 s, 중력 z 최대 −0.998 |
+
+하네스는 저장소에 넣지 않은 일회용 프로그램이고, MuJoCo는 venv의 4.1.0 라이브러리다(시뮬레이션 launch와 같은 MJCF). `check_walk.py`에 6단계를 더했다: 다시 WALK로 들어가 0.3 m/s로 3초 걷고, `/cmd_vel`을 계속 보내면서 `MODE_STAND`를 보낸다. WALK → RETURN → STAND, fault 0, 모든 IMU 표본의 중력 z < −0.9, 요청 뒤 4.0 s(시뮬레이션) 안에 STAND를 요구한다. 기준 4.0 s = 감속 0.23 + 0.5 + Return 2.0 = 2.73 s에 여유를 더한 값. 기존 6·7단계는 7·8단계가 됐다.
+
+### I1, I2
+- 관절 속도 한계 19/14.5/14.5 rad/s(설계 표 22번). 지금까지 잰 최고 관절 속도는 모두 이 아래다: 보행 10.2(작업 20), Stand에서 소프트 정지 5.6(작업 16), 보행 중 소프트 정지 5.3(아래). 아래 비활성화 시험의 토크 0 낙하는 14.2 rad/s로 한계에 가깝다.
+- 속도 명령 한계는 설정과 정책 규격 중 작은 값(설계 표 23번). 지금 두 값이 같아서(0.4/0.4/0.5236) 동작은 바뀌지 않는다.
+
+### 결과 (최종 판)
+| 항목 | 값 |
+|---|---|
+| `colcon test`(9개 패키지, `QUAD_POLICY_PACKAGE` 줌) | 173 tests, 0 errors, 0 failures, 0 skipped |
+| `check_stand.py` | 1/1 OK. 기립 9.82 s, 처짐 0.116 rad, 처짐을 뺀 오차 0.003 rad, 몸체 높이 0.392~0.395 m, 소프트 정지 0.013 s, 다시 기립 9.80 s, 착석 3.50 s, 루프 초과 0 |
+| `check_walk.py` | 3/3 OK. 1단계 12.36~12.38 s, 3단계 앞 2.619 m(평균 0.262 m/s), 옆 +0.225~+0.226 m, 요 +2.4°, 6단계 RETURN까지 0.72~0.74 s, STAND까지 2.72~2.74 s, 중력 z 최대 −0.9988~−0.9989, 기한 초과 0, 루프 초과 0, 0, 1 |
+| `mock.launch.py` + `check_interfaces.py` | OK |
+| `check_mjcf.py` | OK |
+
+### 시뮬레이션에서 `quad_controller` 비활성화
+STAND에서 `/controller_manager/switch_controller`로 `quad_controller`만 비활성화했다. 로그는 `Deactivated controllers: [ quad_controller mit_sim ]`, `Activated controllers: [ mit_sim ]`이고, 뒤의 `list_controllers`에서 `mit_sim`은 active지만 `is_chained`가 false다. 그 뒤 3초 동안 `/joint_states` 1477개 표본의 effort가 모두 정확히 0이었고, 몸체가 0.393 m에서 0.101 m로 떨어졌다(최고 관절 속도 14.2 rad/s). `quad_controller`의 `on_deactivate`가 쓴 댐핑은 `mit_sim`의 `on_activate`가 기준값을 0으로 만들며 지워진다. `mit_to_effort_controller.cpp`에 `shortcut:` 주석으로 남겼다.
+
+### 다른 방향 보행과 보행 중 소프트 정지 (일회 측정)
+WALK에서 명령마다 8초 걷고(사이에 2초 명령 0), 명령이 다 오른 뒤의 6초로 평균 몸체 속도(몸체 기준)를 냈다.
+
+| 명령 | 넘어짐·고장 | 중력 z 최대 | 평균 vx, vy (m/s) | 요 속도 (rad/s) | 몸체 높이 (m) |
+|---|---|---|---|---|---|
+| vx −0.3 | 없음 | −0.9964 | −0.255, +0.021 | +0.008 | 0.406~0.420 |
+| vy +0.3 | 없음 | −0.9987 | +0.014, +0.284 | −0.020 | 0.409~0.423 |
+| vy −0.3 | 없음 | −0.9983 | +0.014, −0.264 | −0.026 | 0.412~0.422 |
+| wz +0.3 | 없음 | −0.9983 | +0.014, +0.015 | +0.304 | 0.412~0.424 |
+| wz −0.3 | 없음 | −0.9978 | +0.009, +0.008 | −0.298 | 0.407~0.417 |
+
+0.3 m/s로 걷는 중 `MODE_DAMPING`: `ERROR`(fault 12), Error 뒤 1.24 s에 모든 관절 \|dq\| ≤ 0.1 rad/s(0.1 s 유지). 최고 관절 속도 롤/피치/무릎 1.81/5.26/3.57 rad/s(한계 19/14.5/14.5의 37% 이하, 가장 큰 것은 FL 힙 피치). 관절 한계를 넘은 최대량 0.035 rad(FL 무릎, 여유 0.1 안). 몸체 0.413 → 0.086 m.
