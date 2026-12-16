@@ -20,7 +20,7 @@ sudo apt install -y ros-jazzy-ros2-control ros-jazzy-ros2-controllers ros-jazzy-
 ```bash
 python3 -m venv ~/.venvs/quad_policy
 ~/.venvs/quad_policy/bin/pip install torch==2.12.1 --index-url https://download.pytorch.org/whl/cpu
-~/.venvs/quad_policy/bin/pip install mujoco
+~/.venvs/quad_policy/bin/pip install mujoco==4.1.0
 ~/.venvs/quad_policy/bin/python -c "import torch; print(torch.__version__); print(torch.utils.cmake_prefix_path)"
 ```
 

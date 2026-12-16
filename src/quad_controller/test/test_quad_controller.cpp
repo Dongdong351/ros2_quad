@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <cmath>
 #include <functional>
 #include <map>
@@ -13,6 +15,8 @@
 #include "hardware_interface/loaned_command_interface.hpp"
 #include "hardware_interface/loaned_state_interface.hpp"
 #include "quad_controller/quad_controller.hpp"
+#include "quad_core/kinematics.hpp"
+#include "quad_policy/policy.hpp"
 #include "rclcpp/rclcpp.hpp"
 
 // QuadController with fake hardware interfaces, as the controller manager drives it: init, configure, assign the
@@ -46,13 +50,16 @@ class QuadControllerTest : public ::testing::Test {
   static void SetUpTestSuite() { rclcpp::init(0, nullptr); }
   static void TearDownTestSuite() { rclcpp::shutdown(); }
 
-  void SetUp() override {
+  // Configures with these parameters on top of the distinct gains and assigns fake interfaces.
+  void start(const std::vector<rclcpp::Parameter>& extra = {}) {
+    std::vector<rclcpp::Parameter> overrides = {
+        {"stand_kp", kStandKp}, {"stand_kd", kStandKd}, {"damping_kd", kDampingKd}, {"state_publish_rate", 500.0}};
+    overrides.insert(overrides.end(), extra.begin(), extra.end());
     controller_interface::ControllerInterfaceParams params;
     params.controller_name = "quad_controller";
     params.update_rate = 500;
     params.controller_manager_update_rate = 500;
-    params.node_options = controller_->define_custom_node_options().parameter_overrides(
-        {{"stand_kp", kStandKp}, {"stand_kd", kStandKd}, {"damping_kd", kDampingKd}, {"state_publish_rate", 500.0}});
+    params.node_options = controller_->define_custom_node_options().parameter_overrides(overrides);
     ASSERT_EQ(controller_->init(params), controller_interface::return_type::OK);
     ASSERT_EQ(controller_->configure().label(), "inactive");
 
@@ -90,6 +97,7 @@ class QuadControllerTest : public ::testing::Test {
   }
 
   void TearDown() override {
+    if (!probe_) return;
     executor_.remove_node(probe_);
     executor_.remove_node(controller_->get_node()->get_node_base_interface());
   }
@@ -170,6 +178,7 @@ class QuadControllerTest : public ::testing::Test {
 }  // namespace
 
 TEST_F(QuadControllerTest, InterfacesReachCoreAndEveryCommandLandsOnItsJoint) {
+  start();
   std::string message;
   EXPECT_FALSE(request(Req::MODE_STAND, &message)) << "refused while inactive";
   EXPECT_EQ(message, "제어기가 활성 상태가 아닙니다");
@@ -196,7 +205,8 @@ TEST_F(QuadControllerTest, InterfacesReachCoreAndEveryCommandLandsOnItsJoint) {
     EXPECT_EQ(command(i, "effort"), 0.0) << kNames[i];
   }
 
-  // Upside down while standing up: the IMU quaternion's x and w reach Core in the right places.
+  // Upside down while standing up. Tilt sees only x² + y² against w² + z², so this catches an x/w mix-up but not a
+  // w/z or x/y swap; ImuReachesThePolicyInPlace checks every component.
   set("imu/orientation.w", 0);
   set("imu/orientation.x", 1);
   const QuadState tilt = state_after_update();
@@ -205,6 +215,7 @@ TEST_F(QuadControllerTest, InterfacesReachCoreAndEveryCommandLandsOnItsJoint) {
 }
 
 TEST_F(QuadControllerTest, FaultOnOneJointNamesThatJoint) {
+  start();
   struct Case { int joint; const char* interface; double value; uint16_t fault; const char* detail; };
   const std::vector<Case> cases = {
       {7, "fault", 3, QuadState::FAULT_MOTOR_FAULT, "MOTOR_FAULT RL_hip_pitch"},
@@ -240,6 +251,7 @@ TEST_F(QuadControllerTest, FaultOnOneJointNamesThatJoint) {
 }
 
 TEST_F(QuadControllerTest, WalkNeedsAPolicyAndReactivationStartsOver) {
+  start();
   ASSERT_TRUE(activate());
   std::string message;
   EXPECT_FALSE(request(Req::MODE_WALK, &message));
@@ -272,4 +284,92 @@ TEST_F(QuadControllerTest, WalkNeedsAPolicyAndReactivationStartsOver) {
   EXPECT_EQ(state.state, QuadState::STATE_PASSIVE);
   EXPECT_EQ(state.goal_mode, Req::MODE_PASSIVE);
   expect_damping("reactivated");
+}
+
+// Every IMU component reaches Core in place: the first policy step of the join sees the robot still at the policy's
+// reference pose (the align move ends there and the plant follows exactly), so its whole observation is known.
+// The test runs the same policy on that observation and compares action_raw; a swapped component changes it.
+TEST_F(QuadControllerTest, ImuReachesThePolicyInPlace) {
+  const char* package = std::getenv("QUAD_POLICY_PACKAGE");
+  if (!package) GTEST_SKIP() << "QUAD_POLICY_PACKAGE not set";
+  start({{"policy.spec_file", std::string(QUAD_POLICY_YAML)}, {"policy.package_dir", std::string(package)},
+         {"policy.mode", "inline"}});
+  // Asymmetric: roll 0.08, pitch -0.05, yaw 0.6, so w, x, y, z all differ; angular velocity distinct per axis.
+  const Eigen::Quaterniond orientation(Eigen::AngleAxisd(0.6, Eigen::Vector3d::UnitZ()) *
+                                       Eigen::AngleAxisd(-0.05, Eigen::Vector3d::UnitY()) *
+                                       Eigen::AngleAxisd(0.08, Eigen::Vector3d::UnitX()));
+  const std::array<double, 3> angular_velocity = {0.31, -0.17, 0.52};
+  set("imu/orientation.x", orientation.x());
+  set("imu/orientation.y", orientation.y());
+  set("imu/orientation.z", orientation.z());
+  set("imu/orientation.w", orientation.w());
+  for (int k = 0; k < 3; ++k) set(std::string("imu/angular_velocity.") + "xyz"[k], angular_velocity[k]);
+  ASSERT_TRUE(activate());
+  ASSERT_TRUE(request(Req::MODE_WALK));
+
+  std::string error;
+  auto policy = quad_policy::load_policy(QUAD_POLICY_YAML, package, &error);
+  ASSERT_TRUE(policy) << error;
+  const auto& pose = policy->spec().default_pose;
+  // The plant follows the commanded position exactly; fast until the align move reaches the reference pose.
+  const auto follow = [&] {
+    for (int i = 0; i < kJoints; ++i) set(kNames[i] + "/position", command(i, "position"));
+  };
+  const auto at_pose = [&] {
+    for (int i = 0; i < kJoints; ++i)
+      if (command(i, "position") != pose[i]) return false;
+    return true;
+  };
+  bool reached = false;
+  for (int n = 0; n < 6000 && !reached; ++n) {
+    update();
+    follow();
+    reached = at_pose();
+  }
+  ASSERT_TRUE(reached) << "the align move never reached the policy's reference pose";
+  // Tick by tick now, so the debug message of the first applied result is published.
+  debug_.clear();
+  const auto applied = [this] {
+    for (const auto& m : debug_)
+      if (m.policy_request_tick != 0) return true;
+    return false;
+  };
+  for (int n = 0; n < 30 && !applied(); ++n) {
+    drain();
+    update();
+    follow();
+  }
+  ASSERT_TRUE(spin_until(applied)) << "no policy result applied";
+  const QuadDebug first = *std::find_if(debug_.begin(), debug_.end(), [](const QuadDebug& m) {
+    return m.policy_request_tick != 0;
+  });
+
+  const auto action = [&](const Eigen::Quaterniond& q, const std::array<double, 3>& w) {
+    quad_policy::Sample sample;
+    const quad_core::Vec3 g = quad_core::projected_gravity(q.normalized());
+    for (int k = 0; k < 3; ++k) {
+      sample.projected_gravity[k] = g[k];
+      sample.angular_velocity[k] = w[k];
+    }
+    for (int i = 0; i < kJoints; ++i) sample.q[i] = pose[i];
+    policy->reset();
+    return policy->step(sample).action_raw;
+  };
+  const auto distance = [&](const std::array<double, 12>& a) {
+    double d = 0;
+    for (int i = 0; i < kJoints; ++i) d = std::max(d, std::abs(a[i] - double(first.action_raw[i])));
+    return d;
+  };
+  const auto& w = angular_velocity;
+  const Eigen::Quaterniond q = orientation;
+  EXPECT_LT(distance(action(q, w)), 1e-4);
+  // Each swap must move the result clearly, or this test could not see it.
+  const std::vector<std::pair<std::string, std::array<double, 12>>> swaps = {
+      {"orientation w/z", action(Eigen::Quaterniond(q.z(), q.x(), q.y(), q.w()), w)},
+      {"orientation x/y", action(Eigen::Quaterniond(q.w(), q.y(), q.x(), q.z()), w)},
+      {"orientation w/x", action(Eigen::Quaterniond(q.x(), q.w(), q.y(), q.z()), w)},
+      {"angular velocity x/y", action(q, {w[1], w[0], w[2]})},
+      {"angular velocity y/z", action(q, {w[0], w[2], w[1]})},
+  };
+  for (const auto& [name, a] : swaps) EXPECT_GT(distance(a), 1e-3) << name;
 }

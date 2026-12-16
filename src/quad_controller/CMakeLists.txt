@@ -52,6 +52,8 @@ if(BUILD_TESTING)
   find_package(ament_cmake_ros REQUIRED)
   ament_add_ros_isolated_gtest(test_quad_controller test/test_quad_controller.cpp)
   target_link_libraries(test_quad_controller quad_controller)
+  target_compile_definitions(test_quad_controller PRIVATE
+    QUAD_POLICY_YAML="${CMAKE_CURRENT_SOURCE_DIR}/../quad_bringup/config/policy/moe_c14_20968.yaml")
   ament_add_gtest(test_policy_runner test/test_policy_runner.cpp)
   target_link_libraries(test_policy_runner quad_controller)
   target_compile_definitions(test_policy_runner PRIVATE

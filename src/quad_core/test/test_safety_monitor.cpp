@@ -70,14 +70,17 @@ TEST(SafetyMonitor, DetectsJointVelocity) {   // 6행
   expect_in_all_states(in, [](State) { return Detection{Fault::JointVelocity, 6}; });
 }
 TEST(SafetyMonitor, SaturatedMotorFeedbackIsJointVelocity) {
-  // RS03 (hip roll) reports at most ±20 rad/s, RS04 ±15: a joint running away reads exactly that, so the limit must
-  // lie below it.
+  // RS03 (hip roll) reports at most ±20 rad/s, RS04 ±15: a hip running away reads exactly that, so its limit lies
+  // below. The knee is the exception: normal walking reaches 14.6 rad/s there, so its limit is the range itself and
+  // a saturated knee reading of 15.0 is no fault (config.cpp shortcut).
   for (int i = 0; i < kNumJoints; ++i) {
     for (const double sign : {1.0, -1.0}) {
+      const int kind = i % kJointsPerLeg;
       auto in = healthy_input(default_config(), 0);
-      in.joints[i].dq = sign * (i % kJointsPerLeg == 0 ? 20.0 : 15.0);
+      in.joints[i].dq = sign * (kind == 0 ? 20.0 : 15.0);
       SafetyMonitor m(default_config());
-      expect_detection(m.check(in, State::Walk), Fault::JointVelocity, i, State::Walk);
+      const Detection expected = kind == 2 ? Detection{} : Detection{Fault::JointVelocity, i};
+      expect_detection(m.check(in, State::Walk), expected.fault, expected.joint, State::Walk);
     }
   }
 }
