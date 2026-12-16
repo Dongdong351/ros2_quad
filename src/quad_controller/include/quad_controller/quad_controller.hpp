@@ -11,6 +11,7 @@
 
 #include "controller_interface/controller_interface.hpp"
 #include "geometry_msgs/msg/twist.hpp"
+#include "quad_controller/policy_runner.hpp"
 #include "quad_core/core.hpp"
 #include "quad_msgs/msg/quad_debug.hpp"
 #include "quad_msgs/msg/quad_state.hpp"
@@ -25,7 +26,8 @@ namespace quad_controller {
 inline bool is_loop_overrun(int64_t period_ns, double dt) { return period_ns > std::llround(1.5e9 * dt) + 1000; }
 
 // Runs quad_core::Core once per controller manager update and connects it to /cmd_vel, /set_locomotion_mode,
-// /quad_state and /quad_debug (DESIGN.md 9, 13). No policy yet: Walk requests are refused.
+// /quad_state and /quad_debug (DESIGN.md 9, 13). With policy.spec_file set it runs the walking policy through a
+// PolicyRunner (DESIGN.md 12.2); without it Walk requests are refused.
 class QuadController : public controller_interface::ControllerInterface {
  public:
   controller_interface::CallbackReturn on_init() override;
@@ -59,6 +61,10 @@ class QuadController : public controller_interface::ControllerInterface {
   uint32_t loop_overrun_count_{};
   int last_stop_joint_{-1};      // joint of the fault that set last_stop
   quad_core::JointArray last_q_{};   // last commanded position, for on_deactivate
+
+  std::unique_ptr<PolicyRunner> policy_;   // null without a policy
+  std::optional<quad_core::PolicyOutput> taken_;   // the last result taken from policy_
+  quad_core::JointArray applied_action_raw_{};   // action_raw of the result Core applied last
 
   // Written by ROS callbacks, read by update(). Goal and sequence share one word so update() never sees half a request:
   // bits 0-7 the Mode, bits 8-63 the sequence.

@@ -1,13 +1,37 @@
 """quad robot in MuJoCo (mujoco_ros2_control), starting from keyframe `ready`. Source ros2/wsl_env.sh first on WSL.
 
-ros2 launch quad_bringup sim.launch.py [headless:=true]
+ros2 launch quad_bringup sim.launch.py [headless:=true] [policy_package:=<policy package directory>]
 """
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
+
+
+def spawner(context):
+    quad_core = PathJoinSubstitution([FindPackageShare("quad_bringup"), "config", "quad_core.yaml"]).perform(context)
+    args = [
+        "--controller", "joint_state_broadcaster",
+        "--controller", "imu_sensor_broadcaster",
+        "--controller-ros-args", "-r /imu_sensor_broadcaster/imu:=/imu/data",
+        "--controller", "mit_sim",
+        "--controller", "quad_controller", "--param-file", quad_core,
+        # "=": a separate value starting with -p would be read as the spawner's own -p (--param-file).
+        "--controller-ros-args=-p command_prefix:=mit_sim/ -p has_motor_status:=false",
+    ]
+    package = LaunchConfiguration("policy_package").perform(context)
+    if package:
+        # The spawner splits these arguments at whitespace.
+        if any(c.isspace() for c in package):
+            raise ValueError(f"policy_package must not contain whitespace: {package!r}")
+        spec = PathJoinSubstitution(
+            [FindPackageShare("quad_bringup"), "config", "policy", "moe_c14_20968.yaml"]).perform(context)
+        args.append(f"--controller-ros-args=-p policy.spec_file:={spec} -p policy.package_dir:={package}")
+    # One spawner activates the controllers one by one in this order: mit_sim before quad_controller, which
+    # writes mit_sim's references.
+    return [Node(package="controller_manager", executable="spawner", arguments=args, output="both")]
 
 
 def generate_launch_description():
@@ -20,10 +44,11 @@ def generate_launch_description():
         value_type=str,
     )
     controllers = PathJoinSubstitution([FindPackageShare("quad_bringup"), "config", "controllers.yaml"])
-    quad_core = PathJoinSubstitution([FindPackageShare("quad_bringup"), "config", "quad_core.yaml"])
 
     return LaunchDescription([
         DeclareLaunchArgument("headless", default_value="false", description="Run MuJoCo without its window"),
+        DeclareLaunchArgument("policy_package", default_value="",
+                              description="Policy package directory (policy.pt); empty runs without a policy"),
         Node(
             package="robot_state_publisher",
             executable="robot_state_publisher",
@@ -38,20 +63,5 @@ def generate_launch_description():
             parameters=[controllers, {"use_sim_time": True}],
             output="both",
         ),
-        # One spawner activates the controllers one by one in this order: mit_sim before quad_controller, which
-        # writes mit_sim's references.
-        Node(
-            package="controller_manager",
-            executable="spawner",
-            arguments=[
-                "--controller", "joint_state_broadcaster",
-                "--controller", "imu_sensor_broadcaster",
-                "--controller-ros-args", "-r /imu_sensor_broadcaster/imu:=/imu/data",
-                "--controller", "mit_sim",
-                "--controller", "quad_controller", "--param-file", quad_core,
-                # "=": a separate value starting with -p would be read as the spawner's own -p (--param-file).
-                "--controller-ros-args=-p command_prefix:=mit_sim/ -p has_motor_status:=false",
-            ],
-            output="both",
-        ),
+        OpaqueFunction(function=spawner),
     ])

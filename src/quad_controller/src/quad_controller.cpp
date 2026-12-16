@@ -8,6 +8,7 @@
 
 #include "pluginlib/class_list_macros.hpp"
 #include "quad_controller/config_loader.hpp"
+#include "quad_policy/policy.hpp"
 
 namespace quad_controller {
 
@@ -56,6 +57,11 @@ CallbackReturn QuadController::on_init() {
     auto_declare<std::string>("command_prefix", "");   // "mit_sim/" in simulation
     auto_declare<bool>("has_motor_status", true);      // false in simulation
     if (!get_node()->has_parameter("state_publish_rate")) get_node()->declare_parameter("state_publish_rate", 50.0);
+    auto_declare<std::string>("policy.spec_file", "");     // empty: no policy
+    auto_declare<std::string>("policy.package_dir", "");   // directory of the spec's model_file
+    auto_declare<std::string>("policy.mode", "threaded");  // or "inline"
+    // shortcut: 3 is the simulation value, set it from the measured inference times on the Jetson (M4/M7).
+    auto_declare<int>("policy.apply_delay_ticks", 3);
   } catch (const std::exception& e) {
     RCLCPP_ERROR(get_node()->get_logger(), "parameter declaration failed: %s", e.what());
     return CallbackReturn::ERROR;
@@ -101,11 +107,39 @@ CallbackReturn QuadController::on_configure(const rclcpp_lifecycle::State&) {
     if (joints_.size() != kNumJoints)
       throw std::invalid_argument("'joints' must have 12 names, got " + std::to_string(joints_.size()));
     if (!(rate > 0 && std::isfinite(rate))) throw std::invalid_argument("'state_publish_rate' must be positive");
+    const std::string spec_file = node->get_parameter("policy.spec_file").as_string();
+    const std::string package_dir = node->get_parameter("policy.package_dir").as_string();
+    const std::string mode = node->get_parameter("policy.mode").as_string();
+    const int64_t delay = node->get_parameter("policy.apply_delay_ticks").as_int();
+    if (mode != "inline" && mode != "threaded")
+      throw std::invalid_argument("'policy.mode' must be 'inline' or 'threaded', got '" + mode + "'");
     config_ = load_config(node->get_node_parameters_interface());
+    std::unique_ptr<quad_policy::Policy> policy;
+    if (!spec_file.empty()) {
+      std::string error;
+      policy = quad_policy::load_policy(spec_file, package_dir, &error);
+      if (!policy) throw std::invalid_argument("policy: " + error);
+      const quad_policy::Spec& spec = policy->spec();
+      config_.policy.enabled = true;
+      config_.policy.period_ticks = spec.policy_period_ticks;
+      config_.policy.default_pose = spec.default_pose;
+      config_.policy.kp = spec.kp;
+      config_.policy.kd = spec.kd;
+      config_.command.vx_max = spec.command_limits[0];
+      config_.command.vy_max = spec.command_limits[1];
+      config_.command.wz_max = spec.command_limits[2];
+    }
+    if (delay < 1 || delay >= config_.policy.period_ticks)
+      throw std::invalid_argument("'policy.apply_delay_ticks' must be in 1.." +
+                                  std::to_string(config_.policy.period_ticks - 1) + ", got " + std::to_string(delay));
+    config_.policy.apply_delay_ticks = static_cast<int>(delay);
     if (std::abs(config_.dt * get_update_rate() - 1) > 1e-9)
       throw std::invalid_argument("dt " + std::to_string(config_.dt) + " does not match the update rate " +
                                   std::to_string(get_update_rate()) + " Hz");
     core_.emplace(config_);   // validates the config and checks the stand pose
+    policy_ = policy ? std::make_unique<PolicyRunner>(std::move(policy), mode == "inline" ? PolicyRunner::Mode::Inline
+                                                                                         : PolicyRunner::Mode::Threaded)
+                     : nullptr;
   } catch (const std::exception& e) {
     RCLCPP_ERROR(node->get_logger(), "configuration failed: %s", e.what());
     return CallbackReturn::FAILURE;
@@ -167,8 +201,10 @@ CallbackReturn QuadController::on_activate(const rclcpp_lifecycle::State&) {
   for (const auto& interface : state_interfaces_)
     if (!is_double(interface)) return CallbackReturn::ERROR;
   // A fresh Core in Passive, and nothing left over from before: an old goal would make the robot stand up by itself.
+  // The tick restarts at 0, so the runner must not deliver a result from before either.
   try {
     core_.emplace(config_);
+    if (policy_) policy_->start();
   } catch (const std::exception& e) {
     RCLCPP_ERROR(get_node()->get_logger(), "%s", e.what());
     return CallbackReturn::ERROR;
@@ -177,6 +213,8 @@ CallbackReturn QuadController::on_activate(const rclcpp_lifecycle::State&) {
   loop_overrun_count_ = 0;
   last_stop_joint_ = -1;
   last_q_ = config_.ready_pose;   // Core's own starting target
+  taken_.reset();
+  applied_action_raw_ = {};
   state_.store(quad_core::State::Passive);
   reset_requests();
   active_.store(true);   // last: no request may arrive before the reset above
@@ -185,6 +223,12 @@ CallbackReturn QuadController::on_activate(const rclcpp_lifecycle::State&) {
 
 CallbackReturn QuadController::on_deactivate(const rclcpp_lifecycle::State&) {
   active_.store(false);
+  if (policy_) {
+    policy_->stop();
+    const PolicyRunner::Stats stats = policy_->stats();
+    RCLCPP_INFO(get_node()->get_logger(), "policy steps %lu, last %.3f ms, max %.3f ms (0 in inline mode)",
+                static_cast<unsigned long>(stats.count), stats.last_ms, stats.max_ms);
+  }
   // Damping: kp 0, so the position only has to be finite.
   const std::size_t per_joint = has_motor_status_ ? kStates.size() : 3;
   bool ok = true;
@@ -283,7 +327,13 @@ return_type QuadController::update(const rclcpp::Time& time, const rclcpp::Durat
         std::abs(static_cast<double>(time.nanoseconds()) - static_cast<double>(velocity->received_ns)) * 1e-9;
   }   // else velocity_age_s stays 1e9
 
+  if (policy_) input.policy = policy_->take_result();
+  if (input.policy) taken_ = input.policy;
   const quad_core::TickOutput output = core_->tick(input);
+  if (policy_ && output.policy_request) policy_->submit(*output.policy_request);
+  // Core applies a result only at its apply tick (and only if valid); the debug message shows that one, not the
+  // newest taken.
+  if (taken_ && taken_->request_tick == output.status.applied_policy_tick) applied_action_raw_ = taken_->action_raw;
   for (int i = 0; i < kNumJoints; ++i) {
     const auto& joint = output.joints[i];
     const std::array<double, 5> values = {joint.q, joint.dq, joint.tau_ff, joint.kp, joint.kd};
@@ -337,7 +387,8 @@ void QuadController::publish(const rclcpp::Time& time, const quad_core::TickInpu
       msg.kp[i] = joint.kp;
       msg.kd[i] = joint.kd;
       msg.feedback_age_ticks[i] = input.joints[i].age_ticks;
-    }   // action_raw stays 0 without a policy
+      msg.action_raw[i] = static_cast<float>(applied_action_raw_[i]);   // 0 without a policy
+    }
     msg.policy_request_tick = status.applied_policy_tick;
     debug_pub_->unlockAndPublish();
   }

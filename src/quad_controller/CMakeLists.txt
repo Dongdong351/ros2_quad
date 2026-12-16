@@ -11,11 +11,13 @@ find_package(hardware_interface REQUIRED)
 find_package(pluginlib REQUIRED)
 find_package(quad_core REQUIRED)
 find_package(quad_msgs REQUIRED)
+# quad_policy finds Torch again: build with -DCMAKE_PREFIX_PATH=<torch cmake path> (ros2/README.md).
+find_package(quad_policy REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_lifecycle REQUIRED)
 find_package(realtime_tools REQUIRED)
 
-add_library(quad_controller SHARED src/quad_controller.cpp src/config_loader.cpp)
+add_library(quad_controller SHARED src/quad_controller.cpp src/config_loader.cpp src/policy_runner.cpp)
 target_include_directories(quad_controller PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include/${PROJECT_NAME}>)
@@ -24,11 +26,14 @@ target_link_libraries(quad_controller PUBLIC
   hardware_interface::hardware_interface
   pluginlib::pluginlib
   quad_core::quad_core
+  quad_policy::quad_policy
   rclcpp::rclcpp
   rclcpp_lifecycle::rclcpp_lifecycle
   realtime_tools::realtime_tools
   ${geometry_msgs_TARGETS}
   ${quad_msgs_TARGETS})
+# Installed by copy, the plugin still finds libtorch (ros2_control_node runs without LD_LIBRARY_PATH for it).
+set_target_properties(quad_controller PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
 pluginlib_export_plugin_description_file(controller_interface quad_controller_plugins.xml)
 
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
@@ -43,6 +48,10 @@ if(BUILD_TESTING)
     QUAD_CORE_YAML="${CMAKE_CURRENT_SOURCE_DIR}/../quad_bringup/config/quad_core.yaml")
   ament_add_gtest(test_loop_overrun test/test_loop_overrun.cpp)
   target_link_libraries(test_loop_overrun quad_controller)
+  ament_add_gtest(test_policy_runner test/test_policy_runner.cpp)
+  target_link_libraries(test_policy_runner quad_controller)
+  target_compile_definitions(test_policy_runner PRIVATE
+    QUAD_POLICY_YAML="${CMAKE_CURRENT_SOURCE_DIR}/../quad_bringup/config/policy/moe_c14_20968.yaml")
 endif()
 
 ament_package()
