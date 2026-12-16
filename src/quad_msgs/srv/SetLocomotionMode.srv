@@ -1,0 +1,9 @@
+uint8 MODE_PASSIVE = 0      # 앉아서 힘 빼기
+uint8 MODE_STAND   = 1      # 서 있기
+uint8 MODE_WALK    = 2      # 정책 보행 (조그·자율주행 가능 상태)
+uint8 MODE_DAMPING = 3      # 소프트 정지. 즉시 댐핑
+uint8 MODE_CLEAR   = 4      # Error 해제 요청
+uint8 mode
+---
+bool accepted
+string message
