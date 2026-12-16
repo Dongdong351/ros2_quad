@@ -8,6 +8,17 @@
 
 namespace quad_core {
 
+// c14 정책 규격의 기준 자세와 게인(작업 17)
+inline Config policy_config(int apply_delay_ticks = 1) {
+  Config c = default_config();
+  c.policy.enabled = true;
+  c.policy.apply_delay_ticks = apply_delay_ticks;
+  c.policy.default_pose = {0.0, -0.8, 0.4, 0.0, 0.8, -0.4, 0.0, -0.8, 0.4, 0.0, 0.8, -0.4};
+  c.policy.kp = {60, 85, 80, 60, 85, 80, 60, 85, 80, 60, 85, 80};
+  c.policy.kd = {3.5, 2.2, 2.2, 3.5, 2.2, 2.2, 3.5, 2.2, 2.2, 3.5, 2.2, 2.2};
+  return c;
+}
+
 // 관절은 준비 자세, 속도 0, 모드 2, 나이 0. IMU는 수평, 나이 0.
 inline TickInput healthy_input(const Config& config, uint64_t tick) {
   TickInput input;

@@ -21,16 +21,6 @@ constexpr uint64_t kNever = std::numeric_limits<uint64_t>::max();
 constexpr std::array<double, 3> kZero{};
 using Edit = std::function<void(TickInput&)>;
 
-// c14 정책 규격의 기준 자세와 게인(작업 17)
-Config policy_config(int apply_delay_ticks = 1) {
-  Config c = default_config();
-  c.policy.enabled = true;
-  c.policy.apply_delay_ticks = apply_delay_ticks;
-  c.policy.default_pose = {0.0, -0.8, 0.4, 0.0, 0.8, -0.4, 0.0, -0.8, 0.4, 0.0, 0.8, -0.4};
-  c.policy.kp = {60, 85, 80, 60, 85, 80, 60, 85, 80, 60, 85, 80};
-  c.policy.kd = {3.5, 2.2, 2.2, 3.5, 2.2, 2.2, 3.5, 2.2, 2.2, 3.5, 2.2, 2.2};
-  return c;
-}
 JointArray lying_pose(const Config& c) {
   JointArray q = c.ready_pose;
   for (int leg = 0; leg < kNumLegs; ++leg) q[leg * kJointsPerLeg] = 0;
