@@ -1,0 +1,2074 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This URDF was automatically created by SolidWorks to URDF Exporter! Originally created by Stephen Brawner (brawner@gmail.com) 
+     Commit Version: 1.6.0-4-g7f85cfe  Build Version: 1.6.7995.38578
+     For more information, please see http://wiki.ros.org/sw_urdf_exporter -->
+<robot
+  name="dog_description">
+  <link
+    name="base_link">
+  </link>
+  <joint
+    name="base_joint"
+    type="fixed">
+    <origin
+      xyz="0 0 0"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="base" />
+    <axis
+      xyz="0 0 0" />
+  </joint>
+  <link
+    name="base">
+    <inertial>
+      <origin
+        xyz="-0.020778 0.0045994 -0.0066687"
+        rpy="0 0 0" />
+      <mass
+        value="32.02" />
+      <inertia
+        ixx="0.19843"
+        ixy="0.0077564"
+        ixz="0.0047293"
+        iyy="0.39708"
+        iyz="-3.6697E-05"
+        izz="0.56852" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/base.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.69804 0.69804 0.69804 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_00.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_01.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_02.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_03.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_04.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_05.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_06.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_07.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_08.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_09.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_10.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_11.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_12.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_13.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_14.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_15.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_16.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_17.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_18.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_19.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_20.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_21.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_22.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_23.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_24.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_25.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_26.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_27.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_28.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_29.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_30.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_31.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_32.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_33.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_34.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_35.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_36.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_37.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_38.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_39.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_40.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_41.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_42.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_43.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_44.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01 -2.5E-05 0.057"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/base_link_45.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link
+    name="head">
+    <inertial>
+      <origin
+        xyz="-0.0057101 5.5336E-05 0.0020584"
+        rpy="0 0 0" />
+      <mass
+        value="1.4597" />
+      <inertia
+        ixx="0.0069226"
+        ixy="-6.1863E-06"
+        ixz="0.0027437"
+        iyy="0.010176"
+        iyz="7.4626E-06"
+        izz="0.0094493" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/head.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.69804 0.69804 0.69804 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/head_00.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/head_01.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/head_02.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/head_03.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/head_04.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/head_05.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/head_06.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/head_07.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/head_08.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/head_09.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/head_10.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/head_11.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="head"
+    type="fixed">
+    <origin
+      xyz="0.3782 0 0.01785"
+      rpy="0 0 0" />
+    <parent
+      link="base" />
+    <child
+      link="head" />
+    <axis
+      xyz="0 0 0" />
+  </joint>
+  <link
+    name="lidar">
+    <inertial>
+      <origin
+        xyz="0.01199 -3.7492E-17 -0.030229"
+        rpy="0 0 0" />
+      <mass
+        value="0.21268" />
+      <inertia
+        ixx="7.3672E-10"
+        ixy="3.4685E-25"
+        ixz="5.1828E-24"
+        iyy="8.8108E-10"
+        iyz="3.8711E-25"
+        izz="3.9932E-10" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/lidar.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.79216 0.81961 0.93333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/lidar_00.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="lidar"
+    type="fixed">
+    <origin
+      xyz="0.11446 0 0.028336"
+      rpy="0 1.2217 0" />
+    <parent
+      link="head" />
+    <child
+      link="lidar" />
+    <axis
+      xyz="0 0 0" />
+  </joint>
+  <link
+    name="camera">
+    <inertial>
+      <origin
+        xyz="-0.013293 0.0014082 -2.3276E-05"
+        rpy="0 0 0" />
+      <mass
+        value="0.036474" />
+      <inertia
+        ixx="2.3404E-05"
+        ixy="2.1068E-07"
+        ixz="1.0154E-08"
+        iyy="3.5065E-06"
+        iyz="1.7432E-09"
+        izz="2.3613E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/camera.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/camera_00.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="camera"
+    type="fixed">
+    <origin
+      xyz="0.136790394765402 0 -0.0723499901618076"
+      rpy="0 0 0" />
+    <parent
+      link="head" />
+    <child
+      link="camera" />
+    <axis
+      xyz="0 0 0" />
+  </joint>
+  <link
+    name="FL_hip_roll">
+    <inertial>
+      <origin
+        xyz="0.00035882 0.011142 0.078454"
+        rpy="0 0 0" />
+      <mass
+        value="1.57" />
+      <inertia
+        ixx="0.00031502"
+        ixy="-3.3786E-07"
+        ixz="3.634E-07"
+        iyy="0.00059098"
+        iyz="-3.4311E-07"
+        izz="0.00031418" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/FL_hip_roll.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.79216 0.81961 0.93333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FL_hip_roll_00.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="FL_hip_roll"
+    type="revolute">
+    <origin
+      xyz="0.2605 0.1 0"
+      rpy="0 1.5708 0" />
+    <parent
+      link="base" />
+    <child
+      link="FL_hip_roll" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="-0.43633"
+      upper="0.5236"
+      effort="60"
+      velocity="20" />
+    <dynamics
+      damping="1"
+      friction="0.5" />
+  </joint>
+  <link
+    name="FL_hip_pitch">
+    <inertial>
+      <origin
+        xyz="-0.0085228 -0.055435 -0.076346"
+        rpy="0 0 0" />
+      <mass
+        value="2.52" />
+      <inertia
+        ixx="0.0061354"
+        ixy="-0.00042245"
+        ixz="-6.2359E-06"
+        iyy="0.0010202"
+        iyz="-3.6964E-05"
+        izz="0.0070896" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/FL_hip_pitch.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.69804 0.69804 0.69804 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FL_hip_pitch_00.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FL_hip_pitch_01.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FL_hip_pitch_02.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FL_hip_pitch_03.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FL_hip_pitch_04.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FL_hip_pitch_05.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="FL_hip_pitch"
+    type="revolute">
+    <origin
+      xyz="0 0.0195 0.078"
+      rpy="1.5708 -1.5708 0" />
+    <parent
+      link="FL_hip_roll" />
+    <child
+      link="FL_hip_pitch" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-2.0944"
+      upper="1.3963"
+      effort="120"
+      velocity="15" />
+    <dynamics
+      damping="1"
+      friction="0.5" />
+  </joint>
+  <link
+    name="FL_knee_pitch">
+    <inertial>
+      <origin
+        xyz="0.08624 0.080586 -2.1916E-07"
+        rpy="0 0 0" />
+      <mass
+        value="0.37691" />
+      <inertia
+        ixx="0.00082871"
+        ixy="-0.00096668"
+        ixz="3.7438E-09"
+        iyy="0.0012762"
+        iyz="1.4308E-09"
+        izz="0.0020777" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/FL_knee_pitch.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.69804 0.69804 0.69804 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FL_knee_pitch_00.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FL_knee_pitch_01.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FL_knee_pitch_02.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FL_knee_pitch_03.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FL_knee_pitch_04.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FL_knee_pitch_05.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="FL_knee_pitch"
+    type="revolute">
+    <origin
+      xyz="0 -0.24 -0.0845"
+      rpy="-3.1416 0 0" />
+    <parent
+      link="FL_hip_pitch" />
+    <child
+      link="FL_knee_pitch" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="0"
+      upper="1.7453"
+      effort="120"
+      velocity="15" />
+    <dynamics
+      damping="1"
+      friction="0.5" />
+  </joint>
+  <link
+    name="FL_foot">
+    <inertial>
+      <origin
+        xyz="0.0015908 2.8458E-09 -0.0036158"
+        rpy="0 0 0" />
+      <mass
+        value="0.097178" />
+      <inertia
+        ixx="1.4155E-05"
+        ixy="1.0725E-11"
+        ixz="-4.3433E-06"
+        iyy="1.8568E-05"
+        iyz="-2.8648E-12"
+        izz="2.167E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/FL_foot.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.69804 0.69804 0.69804 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FL_foot_00.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="FL_foot"
+    type="fixed">
+    <origin
+      xyz="0.164634208339245 0.158829934045139 0"
+      rpy="1.57079632679489 0 0" />
+    <parent
+      link="FL_knee_pitch" />
+    <child
+      link="FL_foot" />
+    <axis
+      xyz="0 0 0" />
+  </joint>
+  <link
+    name="FR_hip_roll">
+    <inertial>
+      <origin
+        xyz="1.1768E-05 -0.011142 0.077389"
+        rpy="0 0 0" />
+      <mass
+        value="1.57" />
+      <inertia
+        ixx="0.00031743"
+        ixy="1.2107E-07"
+        ixz="3.2565E-06"
+        iyy="0.00059098"
+        iyz="-3.3664E-07"
+        izz="0.00031176" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/FR_hip_roll.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.79216 0.81961 0.93333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FR_hip_roll_00.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="FR_hip_roll"
+    type="revolute">
+    <origin
+      xyz="0.2605 -0.100000000000001 0"
+      rpy="0 1.5707963267949 0" />
+    <parent
+      link="base" />
+    <child
+      link="FR_hip_roll" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="-0.5236"
+      upper="0.43633"
+      effort="60"
+      velocity="20" />
+    <dynamics
+      damping="1"
+      friction="0.5" />
+  </joint>
+  <link
+    name="FR_hip_pitch">
+    <inertial>
+      <origin
+        xyz="-0.008209236809597325 -0.05543060397473541 0.076348"
+        rpy="0 0 0" />
+      <mass
+        value="2.52" />
+      <inertia
+        ixx="0.006135808323092726"
+        ixy="-0.000426643423970854"
+        ixz="5.533234174245389e-06"
+        iyy="0.001020191676907273"
+        iyz="3.693921100650314e-05"
+        izz="0.0070901" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0.05235987755982989" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/FR_hip_pitch.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.69804 0.69804 0.69804 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0.05235987755982989" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FR_hip_pitch_00.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0.05235987755982989" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FR_hip_pitch_01.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0.05235987755982989" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FR_hip_pitch_02.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0.05235987755982989" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FR_hip_pitch_03.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0.05235987755982989" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FR_hip_pitch_04.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0.05235987755982989" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FR_hip_pitch_05.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="FR_hip_pitch"
+    type="revolute">
+    <origin
+      xyz="0 -0.0195000000000028 0.0779999999999978"
+      rpy="1.57079632679489 -1.5707963267949 0" />
+    <parent
+      link="FR_hip_roll" />
+    <child
+      link="FR_hip_pitch" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="-1.3963"
+      upper="2.0944"
+      effort="120"
+      velocity="15" />
+    <dynamics
+      damping="1"
+      friction="0.5" />
+  </joint>
+  <link
+    name="FR_knee_pitch">
+    <inertial>
+      <origin
+        xyz="0.08624035801185533 0.08058588020370926 -2.1704e-07"
+        rpy="0 0 0" />
+      <mass
+        value="0.37691" />
+      <inertia
+        ixx="0.0008287088758164823"
+        ixy="-0.0009666792997533253"
+        ixz="3.747672371153516e-09"
+        iyy="0.001276171124183518"
+        iyz="1.429921640682658e-09"
+        izz="0.0020777" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0.01256062949830652 -0.0003289116589022606 0"
+        rpy="0 0 -0.05235987755982989" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/FR_knee_pitch.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.69804 0.69804 0.69804 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0.01256062949830652 -0.0003289116589022606 0"
+        rpy="0 0 -0.05235987755982989" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FR_knee_pitch_00.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01256062949830652 -0.0003289116589022606 0"
+        rpy="0 0 -0.05235987755982989" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FR_knee_pitch_01.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01256062949830652 -0.0003289116589022606 0"
+        rpy="0 0 -0.05235987755982989" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FR_knee_pitch_02.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01256062949830652 -0.0003289116589022606 0"
+        rpy="0 0 -0.05235987755982989" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FR_knee_pitch_03.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01256062949830652 -0.0003289116589022606 0"
+        rpy="0 0 -0.05235987755982989" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FR_knee_pitch_04.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0.01256062949830652 -0.0003289116589022606 0"
+        rpy="0 0 -0.05235987755982989" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FR_knee_pitch_05.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="FR_knee_pitch"
+    type="revolute">
+    <origin
+      xyz="0 -0.239999999999995 0.0844999999999986"
+      rpy="-3.14159265358979 0 0" />
+    <parent
+      link="FR_hip_pitch" />
+    <child
+      link="FR_knee_pitch" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-1.7453"
+      upper="0"
+      effort="120"
+      velocity="15" />
+    <dynamics
+      damping="1"
+      friction="0.5" />
+  </joint>
+  <link
+    name="FR_foot">
+    <inertial>
+      <origin
+        xyz="0.001590816426892609 2.0981e-09 -0.003615798427170496"
+        rpy="0 0 0" />
+      <mass
+        value="0.097178" />
+      <inertia
+        ixx="1.415541836701867e-05"
+        ixy="9.299223495206712e-12"
+        ixz="-4.343315104055238e-06"
+        iyy="1.8568E-05"
+        iyz="-3.370134898812727e-12"
+        izz="2.166958163298133e-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 -0.05235987755982989 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/FR_foot.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.69804 0.69804 0.69804 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 -0.05235987755982989 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/FR_foot_00.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="FR_foot"
+    type="fixed">
+    <origin
+      xyz="0.164634208344493 0.158829934039703 0"
+      rpy="1.57079632679489 0 0" />
+    <parent
+      link="FR_knee_pitch" />
+    <child
+      link="FR_foot" />
+    <axis
+      xyz="0 0 0" />
+  </joint>
+  <link
+    name="RL_hip_roll">
+    <inertial>
+      <origin
+        xyz="-0.00036343 0.011142 -0.07746"
+        rpy="0 0 0" />
+      <mass
+        value="1.57" />
+      <inertia
+        ixx="0.0003221"
+        ixy="4.1854E-08"
+        ixz="-2.6635E-06"
+        iyy="0.00059098"
+        iyz="-1.7951E-07"
+        izz="0.0003071" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/RL_hip_roll.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.79216 0.81961 0.93333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RL_hip_roll_00.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="RL_hip_roll"
+    type="revolute">
+    <origin
+      xyz="-0.2605 0.0999999999999995 0"
+      rpy="0 1.5707963267949 0" />
+    <parent
+      link="base" />
+    <child
+      link="RL_hip_roll" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-0.5236"
+      upper="0.43633"
+      effort="60"
+      velocity="20" />
+    <dynamics
+      damping="1"
+      friction="0.5" />
+  </joint>
+  <link
+    name="RL_hip_pitch">
+    <inertial>
+      <origin
+        xyz="-0.0085228 -0.055435 -0.076346"
+        rpy="0 0 0" />
+      <mass
+        value="2.52" />
+      <inertia
+        ixx="0.0061354"
+        ixy="-0.00042245"
+        ixz="-6.2359E-06"
+        iyy="0.0010202"
+        iyz="-3.6964E-05"
+        izz="0.0070896" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/RL_hip_pitch.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.69804 0.69804 0.69804 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RL_hip_pitch_00.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RL_hip_pitch_01.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RL_hip_pitch_02.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RL_hip_pitch_03.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RL_hip_pitch_04.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RL_hip_pitch_05.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="RL_hip_pitch"
+    type="revolute">
+    <origin
+      xyz="0 0.0195000000000002 -0.0779999999999999"
+      rpy="1.57079632679489 -1.5707963267949 0" />
+    <parent
+      link="RL_hip_roll" />
+    <child
+      link="RL_hip_pitch" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-2.0944"
+      upper="1.3963"
+      effort="120"
+      velocity="15" />
+    <dynamics
+      damping="1"
+      friction="0.5" />
+  </joint>
+  <link
+    name="RL_knee_pitch">
+    <inertial>
+      <origin
+        xyz="0.08624 0.080586 -2.1916E-07"
+        rpy="0 0 0" />
+      <mass
+        value="0.37691" />
+      <inertia
+        ixx="0.00082871"
+        ixy="-0.00096668"
+        ixz="3.7438E-09"
+        iyy="0.0012762"
+        iyz="1.4308E-09"
+        izz="0.0020777" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/RL_knee_pitch.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.69804 0.69804 0.69804 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RL_knee_pitch_00.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RL_knee_pitch_01.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RL_knee_pitch_02.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RL_knee_pitch_03.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RL_knee_pitch_04.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RL_knee_pitch_05.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="RL_knee_pitch"
+    type="revolute">
+    <origin
+      xyz="0 -0.239999999999996 -0.0844999999999982"
+      rpy="-3.14159265358979 0 0" />
+    <parent
+      link="RL_hip_pitch" />
+    <child
+      link="RL_knee_pitch" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="0"
+      upper="1.7453"
+      effort="120"
+      velocity="15" />
+    <dynamics
+      damping="1"
+      friction="0.5" />
+  </joint>
+  <link
+    name="RL_foot">
+    <inertial>
+      <origin
+        xyz="0.0015908 2.8458E-09 -0.0036158"
+        rpy="0 0 0" />
+      <mass
+        value="0.097178" />
+      <inertia
+        ixx="1.4155E-05"
+        ixy="1.0725E-11"
+        ixz="-4.3433E-06"
+        iyy="1.8568E-05"
+        iyz="-2.8648E-12"
+        izz="2.167E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/RL_foot.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.69804 0.69804 0.69804 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RL_foot_00.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="RL_foot"
+    type="fixed">
+    <origin
+      xyz="0.164634208343251 0.158829934040984 0"
+      rpy="1.57079632679489 0 0" />
+    <parent
+      link="RL_knee_pitch" />
+    <child
+      link="RL_foot" />
+    <axis
+      xyz="0 0 0" />
+  </joint>
+  <link
+    name="RR_hip_roll">
+    <inertial>
+      <origin
+        xyz="0.00035882 -0.011142 -0.078454"
+        rpy="0 0 0" />
+      <mass
+        value="1.57" />
+      <inertia
+        ixx="0.00031502"
+        ixy="3.3786E-07"
+        ixz="-3.634E-07"
+        iyy="0.00059098"
+        iyz="-3.4311E-07"
+        izz="0.00031418" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/RR_hip_roll.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.79216 0.81961 0.93333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RR_hip_roll_00.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="RR_hip_roll"
+    type="revolute">
+    <origin
+      xyz="-0.2605 -0.1 0"
+      rpy="0 1.5707963267949 0" />
+    <parent
+      link="base" />
+    <child
+      link="RR_hip_roll" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-0.43633"
+      upper="0.5236"
+      effort="60"
+      velocity="20" />
+    <dynamics
+      damping="1"
+      friction="0.5" />
+  </joint>
+  <link
+    name="RR_hip_pitch">
+    <inertial>
+      <origin
+        xyz="-0.0082089 -0.055431 0.076348"
+        rpy="0 0 0" />
+      <mass
+        value="2.52" />
+      <inertia
+        ixx="0.0061358"
+        ixy="-0.00042664"
+        ixz="5.5332E-06"
+        iyy="0.0010202"
+        iyz="3.6939E-05"
+        izz="0.0070901" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/RR_hip_pitch.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.69804 0.69804 0.69804 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RR_hip_pitch_00.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RR_hip_pitch_01.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RR_hip_pitch_02.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RR_hip_pitch_03.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RR_hip_pitch_04.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RR_hip_pitch_05.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="RR_hip_pitch"
+    type="revolute">
+    <origin
+      xyz="0 -0.0194999999999999 -0.078"
+      rpy="1.57079632679489 -1.5707963267949 0" />
+    <parent
+      link="RR_hip_roll" />
+    <child
+      link="RR_hip_pitch" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="-1.3963"
+      upper="2.0944"
+      effort="120"
+      velocity="15" />
+    <dynamics
+      damping="1"
+      friction="0.5" />
+  </joint>
+  <link
+    name="RR_knee_pitch">
+    <inertial>
+      <origin
+        xyz="0.08624 0.080586 -2.1916E-07"
+        rpy="0 0 0" />
+      <mass
+        value="0.37691" />
+      <inertia
+        ixx="0.00082871"
+        ixy="-0.00096668"
+        ixz="3.7438E-09"
+        iyy="0.0012762"
+        iyz="1.4308E-09"
+        izz="0.0020777" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/RR_knee_pitch.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.69804 0.69804 0.69804 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RR_knee_pitch_00.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RR_knee_pitch_01.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RR_knee_pitch_02.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RR_knee_pitch_03.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RR_knee_pitch_04.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RR_knee_pitch_05.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="RR_knee_pitch"
+    type="revolute">
+    <origin
+      xyz="0 -0.24 0.0845000000000012"
+      rpy="-3.14159265358979 0 0" />
+    <parent
+      link="RR_hip_pitch" />
+    <child
+      link="RR_knee_pitch" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-1.7453"
+      upper="0"
+      effort="120"
+      velocity="15" />
+    <dynamics
+      damping="1"
+      friction="0.5" />
+  </joint>
+  <link
+    name="RR_foot">
+    <inertial>
+      <origin
+        xyz="0.0015908 2.8458E-09 -0.0036158"
+        rpy="0 0 0" />
+      <mass
+        value="0.097178" />
+      <inertia
+        ixx="1.4155E-05"
+        ixy="1.0725E-11"
+        ixz="-4.3433E-06"
+        iyy="1.8568E-05"
+        iyz="-2.8648E-12"
+        izz="2.167E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/RR_foot.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.69804 0.69804 0.69804 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/collision/RR_foot_00.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="RR_foot"
+    type="fixed">
+    <origin
+      xyz="0.164634208344493 0.158829934039703 0"
+      rpy="1.57079632679489 0 0" />
+    <parent
+      link="RR_knee_pitch" />
+    <child
+      link="RR_foot" />
+    <axis
+      xyz="0 0 0" />
+  </joint>
+  <link
+    name="imu">
+    <inertial>
+      <origin
+        xyz="0 -1.1906E-06 0.0052859"
+        rpy="0 0 0" />
+      <mass
+        value="0.02576" />
+      <inertia
+        ixx="5.8331E-06"
+        ixy="-7.1213E-23"
+        ixz="-1.3256E-23"
+        iyy="4.8376E-06"
+        iyz="9.3974E-11"
+        izz="1.0083E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="1.5707 0 0" />
+      <geometry>
+        <mesh
+          filename="package://quad_description/meshes/imu.STL" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.75294 0.75294 0.75294 1" />
+      </material>
+    </visual>
+  </link>
+  <joint
+    name="imu"
+    type="fixed">
+    <origin
+      xyz="0.01 -2.5E-05 0.057"
+      rpy="0 0 0" />
+    <parent
+      link="base" />
+    <child
+      link="imu" />
+    <axis
+      xyz="0 0 0" />
+  </joint>
+</robot>
