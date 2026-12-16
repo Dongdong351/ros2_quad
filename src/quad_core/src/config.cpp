@@ -1,4 +1,5 @@
 #include "quad_core/config.hpp"
+#include "quad_core/kinematics.hpp"
 
 #include <cmath>
 #include <initializer_list>
@@ -8,6 +9,7 @@ namespace quad_core {
 
 Config default_config() {
   Config c;
+  c.legs = default_geometry();
   c.joint_lower = {-0.43633, -2.0944, 0,       -0.5236, -1.3963, -1.7453,
                    -0.5236,  -2.0944, 0,       -0.43633, -1.3963, -1.7453};
   c.joint_upper = {0.5236,  1.3963, 1.7453,  0.43633, 2.0944, 0,
