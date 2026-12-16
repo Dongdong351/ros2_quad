@@ -18,6 +18,12 @@ target_link_libraries(quad_core PUBLIC Eigen3::Eigen)
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
 install(TARGETS quad_core EXPORT export_quad_core ARCHIVE DESTINATION lib)
 
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_config test/test_config.cpp)
+  target_link_libraries(test_config quad_core)
+endif()
+
 ament_export_targets(export_quad_core HAS_LIBRARY_TARGET)
 ament_export_dependencies(Eigen3)
 ament_package()

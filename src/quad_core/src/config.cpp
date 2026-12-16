@@ -1,1 +1,79 @@
 #include "quad_core/config.hpp"
+
+#include <cmath>
+#include <initializer_list>
+#include <utility>
+
+namespace quad_core {
+
+Config default_config() {
+  Config c;
+  c.joint_lower = {-0.43633, -2.0944, 0,       -0.5236, -1.3963, -1.7453,
+                   -0.5236,  -2.0944, 0,       -0.43633, -1.3963, -1.7453};
+  c.joint_upper = {0.5236,  1.3963, 1.7453,  0.43633, 2.0944, 0,
+                   0.43633, 1.3963, 1.7453,  0.5236,  2.0944, 0};
+  c.ready_pose = {-0.1, -1.24, 1.70,  0.1, 1.24, -1.70,  0.1, -1.24, 1.70,  -0.1, 1.24, -1.70};
+  for (int leg = 0; leg < kNumLegs; ++leg) {
+    for (int j = 0; j < kJointsPerLeg; ++j) {
+      const int i = leg * kJointsPerLeg + j;
+      c.joint_velocity_limit[i] = j == 0 ? 20.0 : 15.0;
+      c.stand_kp[i] = j == 0 ? 150.0 : 200.0;
+      c.stand_kd[i] = j == 0 ? 12.0 : 20.0;
+    }
+  }
+  c.damping_kd.fill(5.0);   // shortcut: placeholder damping, tuned in task 16
+  return c;
+}
+
+std::optional<std::string> validate(const Config& c) {
+  // Comparisons are written so that NaN fails them.
+  const auto positive = [](double v) { return v > 0 && std::isfinite(v); };
+  const auto inside_limits = [&c](const JointArray& q, int i) {
+    return c.joint_lower[i] <= q[i] && q[i] <= c.joint_upper[i];
+  };
+  const auto joint_error = [](int i, const char* what) {
+    return "joint " + std::to_string(i) + ": " + what;
+  };
+
+  if (!positive(c.dt)) return "dt must be positive";
+  for (int i = 0; i < kNumJoints; ++i) {
+    if (!(std::isfinite(c.joint_lower[i]) && std::isfinite(c.joint_upper[i]) && c.joint_lower[i] < c.joint_upper[i]))
+      return joint_error(i, "joint_lower must be below joint_upper");
+    if (!inside_limits(c.ready_pose, i)) return joint_error(i, "ready_pose outside joint limits");
+    if (!(positive(c.joint_velocity_limit[i]) && positive(c.stand_kp[i]) && positive(c.stand_kd[i]) &&
+          positive(c.damping_kd[i])))
+      return joint_error(i, "velocity limit and gains must be positive");
+    if (c.policy.enabled) {
+      if (!inside_limits(c.policy.default_pose, i)) return joint_error(i, "policy default_pose outside joint limits");
+      if (!(positive(c.policy.kp[i]) && positive(c.policy.kd[i]))) return joint_error(i, "policy gains must be positive");
+    }
+  }
+
+  const std::initializer_list<std::pair<const char*, double>> must_be_positive = {
+      {"stand_drop", c.stand_drop},
+      {"ready_max_velocity", c.ready_max_velocity}, {"ready_max_acceleration", c.ready_max_acceleration},
+      {"align_max_velocity", c.align_max_velocity}, {"align_max_acceleration", c.align_max_acceleration},
+      {"gain_ramp_s", c.gain_ramp_s}, {"rise_s", c.rise_s}, {"sit_s", c.sit_s}, {"join_s", c.join_s},
+      {"return_s", c.return_s},
+      {"command.vx_max", c.command.vx_max}, {"command.vy_max", c.command.vy_max},
+      {"command.wz_max", c.command.wz_max}, {"command.vx_accel", c.command.vx_accel},
+      {"command.vy_accel", c.command.vy_accel}, {"command.wz_accel", c.command.wz_accel},
+      {"command.decel_ratio", c.command.decel_ratio}, {"command.timeout_s", c.command.timeout_s},
+      {"safety.feedback_age_limit_ticks", double(c.safety.feedback_age_limit_ticks)},
+      {"safety.imu_stale_s", c.safety.imu_stale_s},
+      {"safety.policy_late_limit", double(c.safety.policy_late_limit)},
+      {"safety.loop_overrun_limit", double(c.safety.loop_overrun_limit)},
+      {"safety.clear_velocity_threshold", c.safety.clear_velocity_threshold}};
+  for (const auto& [name, value] : must_be_positive)
+    if (!positive(value)) return std::string(name) + " must be positive";
+
+  if (!(c.safety.joint_limit_margin >= 0 && std::isfinite(c.safety.joint_limit_margin)))
+    return "safety.joint_limit_margin must be non-negative";
+  if (!(-1 <= c.safety.tilt_gravity_z_max && c.safety.tilt_gravity_z_max <= 1))
+    return "safety.tilt_gravity_z_max must be within [-1, 1]";
+  if (c.policy.enabled && !(1 <= c.policy.apply_delay_ticks && c.policy.apply_delay_ticks < c.policy.period_ticks))
+    return "policy needs 1 <= apply_delay_ticks < period_ticks";
+  return std::nullopt;
+}
+
+}  // namespace quad_core
