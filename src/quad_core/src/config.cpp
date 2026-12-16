@@ -30,6 +30,8 @@ Config default_config() {
 std::optional<std::string> validate(const Config& c) {
   // Comparisons are written so that NaN fails them.
   const auto positive = [](double v) { return v > 0 && std::isfinite(v); };
+  const auto kp_ok = [&](double v) { return positive(v) && v <= kKpMax; };
+  const auto kd_ok = [&](double v) { return positive(v) && v <= kKdMax; };
   const auto inside_limits = [&c](const JointArray& q, int i) {
     return c.joint_lower[i] <= q[i] && q[i] <= c.joint_upper[i];
   };
@@ -42,12 +44,13 @@ std::optional<std::string> validate(const Config& c) {
     if (!(std::isfinite(c.joint_lower[i]) && std::isfinite(c.joint_upper[i]) && c.joint_lower[i] < c.joint_upper[i]))
       return joint_error(i, "joint_lower must be below joint_upper");
     if (!inside_limits(c.ready_pose, i)) return joint_error(i, "ready_pose outside joint limits");
-    if (!(positive(c.joint_velocity_limit[i]) && positive(c.stand_kp[i]) && positive(c.stand_kd[i]) &&
-          positive(c.damping_kd[i])))
-      return joint_error(i, "velocity limit and gains must be positive");
+    if (!positive(c.joint_velocity_limit[i])) return joint_error(i, "velocity limit must be positive");
+    if (!(kp_ok(c.stand_kp[i]) && kd_ok(c.stand_kd[i]) && kd_ok(c.damping_kd[i])))
+      return joint_error(i, "gains must be positive and within the motor range");
     if (c.policy.enabled) {
       if (!inside_limits(c.policy.default_pose, i)) return joint_error(i, "policy default_pose outside joint limits");
-      if (!(positive(c.policy.kp[i]) && positive(c.policy.kd[i]))) return joint_error(i, "policy gains must be positive");
+      if (!(kp_ok(c.policy.kp[i]) && kd_ok(c.policy.kd[i])))
+        return joint_error(i, "policy gains must be positive and within the motor range");
     }
   }
 

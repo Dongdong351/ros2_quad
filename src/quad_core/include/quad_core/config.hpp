@@ -7,6 +7,9 @@
 
 namespace quad_core {
 
+// Gain ranges the motors accept (RobStride private protocol, DESIGN.md 14.4). A larger gain is an error, never clamped.
+inline constexpr double kKpMax = 5000, kKdMax = 100;
+
 struct LegGeometry { Vec3 roll_origin{Vec3::Zero()}, roll_axis{Vec3::Zero()}, pitch_origin{Vec3::Zero()},
                      pitch_axis{Vec3::Zero()}, knee_origin{Vec3::Zero()}, knee_axis{Vec3::Zero()},
                      foot_offset{Vec3::Zero()}; int knee_sign{}; };

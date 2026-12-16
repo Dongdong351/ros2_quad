@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <limits>
 
 #include "quad_core/config.hpp"
@@ -32,5 +33,22 @@ TEST(Config, RejectsEnabledPolicyWithBadDelay) {
   c.policy.apply_delay_ticks = c.policy.period_ticks;
   EXPECT_NE(validate(c), std::nullopt);
   c.policy.apply_delay_ticks = 0;
+  EXPECT_NE(validate(c), std::nullopt);
+}
+TEST(Config, RejectsGainsAboveMotorRange) {   // RobStride: kp 0–5000, kd 0–100
+  auto c = default_config(); c.stand_kp[3] = 5000; c.stand_kd[3] = 100; c.damping_kd[3] = 100;
+  EXPECT_EQ(validate(c), std::nullopt);
+  c.stand_kp[3] = std::nextafter(5000.0, 1e9);
+  EXPECT_NE(validate(c), std::nullopt);
+  c = default_config(); c.stand_kd[3] = std::nextafter(100.0, 1e9);
+  EXPECT_NE(validate(c), std::nullopt);
+  c = default_config(); c.damping_kd[3] = std::nextafter(100.0, 1e9);
+  EXPECT_NE(validate(c), std::nullopt);
+  c = default_config();
+  c.policy.enabled = true; c.policy.default_pose = c.ready_pose; c.policy.kp.fill(5000); c.policy.kd.fill(100);
+  EXPECT_EQ(validate(c), std::nullopt);
+  c.policy.kp[7] = std::nextafter(5000.0, 1e9);
+  EXPECT_NE(validate(c), std::nullopt);
+  c.policy.kp[7] = 5000; c.policy.kd[7] = std::nextafter(100.0, 1e9);
   EXPECT_NE(validate(c), std::nullopt);
 }

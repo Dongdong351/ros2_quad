@@ -225,11 +225,12 @@ Fault Core::apply_policy(const TickInput& input) {
     return ++consecutive_misses_ >= config_.safety.policy_late_limit ? Fault::PolicyLate : Fault::None;
   }
   const PolicyOutput& result = *pending_;
-  const auto gain = [](double g) { return g >= 0 && std::isfinite(g); };
+  // Written so that NaN fails; a gain beyond the motor range means the policy output is wrong.
+  const auto gain = [](double g, double max) { return 0 <= g && g <= max; };
   bool valid = result.valid;
   for (int i = 0; i < kNumJoints; ++i)
-    valid = valid && std::isfinite(result.q_target[i]) && std::isfinite(result.action_raw[i]) && gain(result.kp[i]) &&
-            gain(result.kd[i]);
+    valid = valid && std::isfinite(result.q_target[i]) && std::isfinite(result.action_raw[i]) &&
+            gain(result.kp[i], kKpMax) && gain(result.kd[i], kKdMax);
   if (valid) {
     applied_ = result;
     has_applied_ = true;

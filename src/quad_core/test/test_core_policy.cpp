@@ -918,6 +918,9 @@ TEST(CorePolicy, InvalidResultIsPolicyInvalid) {
       {"negative kd", [](PolicyOutput& o) { o.kd[9] = -0.5; }},
       {"inf kd", [](PolicyOutput& o) { o.kd[7] = std::numeric_limits<double>::infinity(); }},
       {"NaN action_raw", [](PolicyOutput& o) { o.action_raw[0] = std::numeric_limits<double>::quiet_NaN(); }},
+      {"kp 1e300", [](PolicyOutput& o) { o.kp[5] = 1e300; }},   // 모터 범위: kp 0–5000, kd 0–100
+      {"kp above 5000", [](PolicyOutput& o) { o.kp[2] = std::nextafter(5000.0, 1e9); }},
+      {"kd above 100", [](PolicyOutput& o) { o.kd[11] = std::nextafter(100.0, 1e9); }},
   };
   for (const auto& [name, spoil] : cases) {
     Rig rig;
@@ -933,4 +936,14 @@ TEST(CorePolicy, InvalidResultIsPolicyInvalid) {
     EXPECT_EQ(out.status.fault, Fault::PolicyInvalid) << name;
     expect_damping(out, rig.config, name);
   }
+}
+
+TEST(CorePolicy, GainsAtMotorRangeAreApplied) {
+  Rig rig;
+  rig.policy.kp.fill(5000);
+  rig.policy.kd.fill(100);
+  rig.reach_walk();
+  const TickOutput out = rig.run_until(State::Walk);   // 이미 Walk: 한 틱 더
+  EXPECT_EQ(out.status.fault, Fault::None);
+  expect_gains(out, rig.policy.kp, rig.policy.kd, "walk");
 }
