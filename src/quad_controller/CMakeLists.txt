@@ -48,6 +48,10 @@ if(BUILD_TESTING)
     QUAD_CORE_YAML="${CMAKE_CURRENT_SOURCE_DIR}/../quad_bringup/config/quad_core.yaml")
   ament_add_gtest(test_loop_overrun test/test_loop_overrun.cpp)
   target_link_libraries(test_loop_overrun quad_controller)
+  # Isolated: the test uses the absolute topic and service names of a running robot.
+  find_package(ament_cmake_ros REQUIRED)
+  ament_add_ros_isolated_gtest(test_quad_controller test/test_quad_controller.cpp)
+  target_link_libraries(test_quad_controller quad_controller)
   ament_add_gtest(test_policy_runner test/test_policy_runner.cpp)
   target_link_libraries(test_policy_runner quad_controller)
   target_compile_definitions(test_policy_runner PRIVATE

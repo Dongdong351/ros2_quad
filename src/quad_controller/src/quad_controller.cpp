@@ -218,13 +218,7 @@ CallbackReturn QuadController::on_activate(const rclcpp_lifecycle::State&) {
 
 CallbackReturn QuadController::on_deactivate(const rclcpp_lifecycle::State&) {
   active_.store(false);
-  if (policy_) {
-    policy_->stop();
-    const PolicyRunner::Stats stats = policy_->stats();
-    RCLCPP_INFO(get_node()->get_logger(), "policy steps %lu, last %.3f ms, max %.3f ms (0 in inline mode)",
-                static_cast<unsigned long>(stats.count), stats.last_ms, stats.max_ms);
-  }
-  // Damping: kp 0, so the position only has to be finite.
+  // Damping first, before waiting for the policy thread: kp 0, so the position only has to be finite.
   const std::size_t per_joint = has_motor_status_ ? kStates.size() : 3;
   bool ok = true;
   for (int i = 0; i < kNumJoints; ++i) {
@@ -232,6 +226,12 @@ CallbackReturn QuadController::on_deactivate(const rclcpp_lifecycle::State&) {
     const std::array<double, 5> command = {std::isfinite(q) ? q : last_q_[i], 0.0, 0.0, 0.0, config_.damping_kd[i]};
     for (std::size_t k = 0; k < command.size(); ++k)
       ok = command_interfaces_[kCommands.size() * i + k].set_value(command[k]) && ok;
+  }
+  if (policy_) {
+    policy_->stop();
+    const PolicyRunner::Stats stats = policy_->stats();
+    RCLCPP_INFO(get_node()->get_logger(), "policy steps %lu, last %.3f ms, max %.3f ms (0 in inline mode)",
+                static_cast<unsigned long>(stats.count), stats.last_ms, stats.max_ms);
   }
   return ok ? CallbackReturn::SUCCESS : CallbackReturn::ERROR;
 }
