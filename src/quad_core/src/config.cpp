@@ -23,7 +23,7 @@ Config default_config() {
       c.stand_kd[i] = j == 0 ? 12.0 : 20.0;
     }
   }
-  c.damping_kd.fill(5.0);   // shortcut: placeholder damping, tuned in task 16
+  c.damping_kd.fill(5.0);   // MuJoCo check (task 16): no chatter, at rest 0.8 s after a soft stop; wsl-results.md
   return c;
 }
 

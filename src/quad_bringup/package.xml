@@ -19,6 +19,9 @@
   <exec_depend>joint_state_broadcaster</exec_depend>
   <exec_depend>imu_sensor_broadcaster</exec_depend>
   <exec_depend>quad_controller</exec_depend>
+  <exec_depend>quad_sim</exec_depend>
+  <exec_depend>quad_msgs</exec_depend>
+  <exec_depend>mujoco_ros2_control</exec_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>controller_manager_msgs</exec_depend>

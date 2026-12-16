@@ -7,8 +7,17 @@ controller_manager:
       type: imu_sensor_broadcaster/IMUSensorBroadcaster
     quad_controller:
       type: quad_controller/QuadController
+    mit_sim:                         # sim.launch.py only
+      type: quad_sim/MitToEffortController
 
 imu_sensor_broadcaster:
   ros__parameters:
     sensor_name: imu
     frame_id: imu
+
+# Simulation stand-in for the motors' MIT mode. Torque limits: 60/120/120 N·m (hip_roll, hip_pitch, knee_pitch).
+mit_sim:
+  ros__parameters:
+    joints: [FL_hip_roll, FL_hip_pitch, FL_knee_pitch, FR_hip_roll, FR_hip_pitch, FR_knee_pitch,
+             RL_hip_roll, RL_hip_pitch, RL_knee_pitch, RR_hip_roll, RR_hip_pitch, RR_knee_pitch]
+    torque_limits: [60.0, 120.0, 120.0, 60.0, 120.0, 120.0, 60.0, 120.0, 120.0, 60.0, 120.0, 120.0]
