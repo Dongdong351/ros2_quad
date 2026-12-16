@@ -27,7 +27,7 @@ DROOP_TOL = 0.05      # rad, |q - (q_stand - tau/kp)|: the error left after the 
 # rad, |q - q_stand|. The droop-corrected error cannot see a wrong pose (tau comes from the same q), so this and the
 # base height are the pose checks. Basis: hip roll droop settles at 0.120 rad after a 60 s hold (wsl-results.md), + 0.03.
 ABS_TOL = 0.15
-BASE_Z = (0.37, 0.42)  # m, /sim/odom base height in Stand (measured 0.391-0.394)
+BASE_Z = (0.37, 0.42)  # m, /sim/odom base height in Stand (measured 0.391-0.395)
 MIN_STATES = 100       # /quad_state messages in the 5 s window (published at 50 Hz)
 GRAVITY_Z_MAX = -0.97
 SERVICE_TIMEOUT_S = 5.0

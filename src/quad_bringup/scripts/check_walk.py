@@ -31,12 +31,18 @@ class WalkCheck(Check):
     def __init__(self):
         super().__init__("check_walk")
         self.poses = []  # (sim time, pose) from /sim/odom since the last clear_log()
+        self.received = []  # wall time each message in self.states arrived
+        self.last_cmd = None  # wall time of the last /cmd_vel published
         self.node.create_subscription(Odometry, "/sim/odom", lambda m: self.poses.append((self.stamp(m), m.pose.pose)), 50)
         self.cmd = self.node.create_publisher(Twist, "/cmd_vel", 10)
 
+    def on_state(self, msg):
+        super().on_state(msg)
+        self.received.append(time.monotonic())
+
     def clear_log(self):
         super().clear_log()
-        self.poses = []
+        self.poses, self.received = [], []
 
     def step1(self):
         if self.wait_for(lambda: self.state is not None, 10.0) is None:
@@ -65,6 +71,7 @@ class WalkCheck(Check):
                 msg = Twist()
                 msg.linear.x = vx
                 self.cmd.publish(msg)
+                self.last_cmd = time.monotonic()
                 sent += 1
             rclpy.spin_once(self.node, timeout_sec=0.01)
             bad = next((m for m in self.states if m.state != S.STATE_WALK or m.fault_code != 0), None)
@@ -110,10 +117,14 @@ class WalkCheck(Check):
 
     def step4(self):
         self.hold_walk("4", 2.0, None)
-        vx = self.state.velocity_command[0]
+        # Only /quad_state that arrived after the last /cmd_vel was published counts.
+        fresh = [m for m, t in zip(self.states, self.received) if t > self.last_cmd]
+        if not fresh:
+            fail("4: no /quad_state arrived after the last /cmd_vel")
+        vx = fresh[-1].velocity_command[0]
         if vx != 0.0:
             fail(f"4: velocity_command x {vx:.4f} 2 s after the last /cmd_vel, expected 0")
-        zero = next(m for m in self.states if m.velocity_command[0] == 0.0)
+        zero = next(m for m in fresh if m.velocity_command[0] == 0.0)
         print(f"4 OK: velocity_command x 0 at {self.stamp(zero) - self.stamp(self.states[0]):.2f} s (sim) after the "
               f"stop, still WALK, gravity z max {max(self.imu):.4f}", flush=True)
 
