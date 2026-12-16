@@ -3,7 +3,6 @@ project(quad_description)
 
 find_package(ament_cmake REQUIRED)
 
-# OPTIONAL: these directories arrive with later tasks.
-install(DIRECTORY urdf mjcf meshes DESTINATION share/${PROJECT_NAME} OPTIONAL)
+install(DIRECTORY urdf mjcf meshes DESTINATION share/${PROJECT_NAME})
 
 ament_package()

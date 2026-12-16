@@ -2,6 +2,8 @@
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="quad">
   <!-- mock | mujoco -->
   <xacro:arg name="hardware" default="mock"/>
+  <!-- hardware:=mujoco only: run the simulation without its window. -->
+  <xacro:arg name="headless" default="false"/>
   <xacro:include filename="$(find quad_description)/urdf/quad_body.urdf"/>
   <xacro:include filename="$(find quad_description)/urdf/quad.ros2_control.xacro"/>
 </robot>

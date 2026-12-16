@@ -1,0 +1,413 @@
+<mujoco model="quad">
+  <!-- Bodies, inertials, joints and meshes from urdf/quad_body.urdf. base (identity fixed joint) is merged into base_link. -->
+  <compiler angle="radian" meshdir="../meshes" inertiafromgeom="false" autolimits="true"/>
+  <option timestep="0.001" integrator="implicitfast"/>
+
+  <default>
+    <default class="quad">
+      <!-- Joint values: training_env.yaml actuators (armature, dynamic_friction -> frictionloss, viscous_friction -> damping), not the URDF <dynamics>. -->
+      <default class="hip_roll">
+        <joint armature="0.0043" frictionloss="0.27" damping="0.003"/>
+        <motor ctrlrange="-60 60"/>
+      </default>
+      <default class="hip_pitch">
+        <joint armature="0.01" frictionloss="0.53" damping="0.005"/>
+        <motor ctrlrange="-120 120"/>
+      </default>
+      <default class="knee_pitch">
+        <joint armature="0.01" frictionloss="0.53" damping="0.005"/>
+        <motor ctrlrange="-120 120"/>
+      </default>
+      <default class="visual">
+        <geom type="mesh" contype="0" conaffinity="0" group="2" mass="0"/>
+      </default>
+      <!-- Collides with the floor only (training had self-collision off). -->
+      <default class="collision">
+        <geom type="mesh" contype="1" conaffinity="0" group="3" friction="1 0.005 0.0001"/>
+      </default>
+    </default>
+  </default>
+
+  <asset>
+    <mesh name="base" file="base.STL"/>
+    <mesh name="base_link_00" file="collision/base_link_00.stl"/>
+    <mesh name="base_link_01" file="collision/base_link_01.stl"/>
+    <mesh name="base_link_02" file="collision/base_link_02.stl"/>
+    <mesh name="base_link_03" file="collision/base_link_03.stl"/>
+    <mesh name="base_link_04" file="collision/base_link_04.stl"/>
+    <mesh name="base_link_05" file="collision/base_link_05.stl"/>
+    <mesh name="base_link_06" file="collision/base_link_06.stl"/>
+    <mesh name="base_link_07" file="collision/base_link_07.stl"/>
+    <mesh name="base_link_08" file="collision/base_link_08.stl"/>
+    <mesh name="base_link_09" file="collision/base_link_09.stl"/>
+    <mesh name="base_link_10" file="collision/base_link_10.stl"/>
+    <mesh name="base_link_11" file="collision/base_link_11.stl"/>
+    <mesh name="base_link_12" file="collision/base_link_12.stl"/>
+    <mesh name="base_link_13" file="collision/base_link_13.stl"/>
+    <mesh name="base_link_14" file="collision/base_link_14.stl"/>
+    <mesh name="base_link_15" file="collision/base_link_15.stl"/>
+    <mesh name="base_link_16" file="collision/base_link_16.stl"/>
+    <mesh name="base_link_17" file="collision/base_link_17.stl"/>
+    <mesh name="base_link_18" file="collision/base_link_18.stl"/>
+    <mesh name="base_link_19" file="collision/base_link_19.stl"/>
+    <mesh name="base_link_20" file="collision/base_link_20.stl"/>
+    <mesh name="base_link_21" file="collision/base_link_21.stl"/>
+    <mesh name="base_link_22" file="collision/base_link_22.stl"/>
+    <mesh name="base_link_23" file="collision/base_link_23.stl"/>
+    <mesh name="base_link_24" file="collision/base_link_24.stl"/>
+    <mesh name="base_link_25" file="collision/base_link_25.stl"/>
+    <mesh name="base_link_26" file="collision/base_link_26.stl"/>
+    <mesh name="base_link_27" file="collision/base_link_27.stl"/>
+    <mesh name="base_link_28" file="collision/base_link_28.stl"/>
+    <mesh name="base_link_29" file="collision/base_link_29.stl"/>
+    <mesh name="base_link_30" file="collision/base_link_30.stl"/>
+    <mesh name="base_link_31" file="collision/base_link_31.stl"/>
+    <mesh name="base_link_32" file="collision/base_link_32.stl"/>
+    <mesh name="base_link_33" file="collision/base_link_33.stl"/>
+    <mesh name="base_link_34" file="collision/base_link_34.stl"/>
+    <mesh name="base_link_35" file="collision/base_link_35.stl"/>
+    <mesh name="base_link_36" file="collision/base_link_36.stl"/>
+    <mesh name="base_link_37" file="collision/base_link_37.stl"/>
+    <mesh name="base_link_38" file="collision/base_link_38.stl"/>
+    <mesh name="base_link_39" file="collision/base_link_39.stl"/>
+    <mesh name="base_link_40" file="collision/base_link_40.stl"/>
+    <mesh name="base_link_41" file="collision/base_link_41.stl"/>
+    <mesh name="base_link_42" file="collision/base_link_42.stl"/>
+    <mesh name="base_link_43" file="collision/base_link_43.stl"/>
+    <mesh name="base_link_44" file="collision/base_link_44.stl"/>
+    <mesh name="base_link_45" file="collision/base_link_45.stl"/>
+    <mesh name="head" file="head.STL"/>
+    <mesh name="head_00" file="collision/head_00.stl"/>
+    <mesh name="head_01" file="collision/head_01.stl"/>
+    <mesh name="head_02" file="collision/head_02.stl"/>
+    <mesh name="head_03" file="collision/head_03.stl"/>
+    <mesh name="head_04" file="collision/head_04.stl"/>
+    <mesh name="head_05" file="collision/head_05.stl"/>
+    <mesh name="head_06" file="collision/head_06.stl"/>
+    <mesh name="head_07" file="collision/head_07.stl"/>
+    <mesh name="head_08" file="collision/head_08.stl"/>
+    <mesh name="head_09" file="collision/head_09.stl"/>
+    <mesh name="head_10" file="collision/head_10.stl"/>
+    <mesh name="head_11" file="collision/head_11.stl"/>
+    <mesh name="lidar" file="lidar.STL"/>
+    <mesh name="lidar_00" file="collision/lidar_00.stl"/>
+    <mesh name="camera" file="camera.STL"/>
+    <mesh name="camera_00" file="collision/camera_00.stl"/>
+    <mesh name="imu" file="imu.STL" scale="0.001 0.001 0.001"/>
+    <mesh name="FL_hip_roll" file="FL_hip_roll.STL"/>
+    <mesh name="FL_hip_roll_00" file="collision/FL_hip_roll_00.stl"/>
+    <mesh name="FL_hip_pitch" file="FL_hip_pitch.STL"/>
+    <mesh name="FL_hip_pitch_00" file="collision/FL_hip_pitch_00.stl"/>
+    <mesh name="FL_hip_pitch_01" file="collision/FL_hip_pitch_01.stl"/>
+    <mesh name="FL_hip_pitch_02" file="collision/FL_hip_pitch_02.stl"/>
+    <mesh name="FL_hip_pitch_03" file="collision/FL_hip_pitch_03.stl"/>
+    <mesh name="FL_hip_pitch_04" file="collision/FL_hip_pitch_04.stl"/>
+    <mesh name="FL_hip_pitch_05" file="collision/FL_hip_pitch_05.stl"/>
+    <mesh name="FL_knee_pitch" file="FL_knee_pitch.STL"/>
+    <mesh name="FL_knee_pitch_00" file="collision/FL_knee_pitch_00.stl"/>
+    <mesh name="FL_knee_pitch_01" file="collision/FL_knee_pitch_01.stl"/>
+    <mesh name="FL_knee_pitch_02" file="collision/FL_knee_pitch_02.stl"/>
+    <mesh name="FL_knee_pitch_03" file="collision/FL_knee_pitch_03.stl"/>
+    <mesh name="FL_knee_pitch_04" file="collision/FL_knee_pitch_04.stl"/>
+    <mesh name="FL_knee_pitch_05" file="collision/FL_knee_pitch_05.stl"/>
+    <mesh name="FL_foot" file="FL_foot.STL"/>
+    <mesh name="FL_foot_00" file="collision/FL_foot_00.stl"/>
+    <mesh name="FR_hip_roll" file="FR_hip_roll.STL"/>
+    <mesh name="FR_hip_roll_00" file="collision/FR_hip_roll_00.stl"/>
+    <mesh name="FR_hip_pitch" file="FR_hip_pitch.STL"/>
+    <mesh name="FR_hip_pitch_00" file="collision/FR_hip_pitch_00.stl"/>
+    <mesh name="FR_hip_pitch_01" file="collision/FR_hip_pitch_01.stl"/>
+    <mesh name="FR_hip_pitch_02" file="collision/FR_hip_pitch_02.stl"/>
+    <mesh name="FR_hip_pitch_03" file="collision/FR_hip_pitch_03.stl"/>
+    <mesh name="FR_hip_pitch_04" file="collision/FR_hip_pitch_04.stl"/>
+    <mesh name="FR_hip_pitch_05" file="collision/FR_hip_pitch_05.stl"/>
+    <mesh name="FR_knee_pitch" file="FR_knee_pitch.STL"/>
+    <mesh name="FR_knee_pitch_00" file="collision/FR_knee_pitch_00.stl"/>
+    <mesh name="FR_knee_pitch_01" file="collision/FR_knee_pitch_01.stl"/>
+    <mesh name="FR_knee_pitch_02" file="collision/FR_knee_pitch_02.stl"/>
+    <mesh name="FR_knee_pitch_03" file="collision/FR_knee_pitch_03.stl"/>
+    <mesh name="FR_knee_pitch_04" file="collision/FR_knee_pitch_04.stl"/>
+    <mesh name="FR_knee_pitch_05" file="collision/FR_knee_pitch_05.stl"/>
+    <mesh name="FR_foot" file="FR_foot.STL"/>
+    <mesh name="FR_foot_00" file="collision/FR_foot_00.stl"/>
+    <mesh name="RL_hip_roll" file="RL_hip_roll.STL"/>
+    <mesh name="RL_hip_roll_00" file="collision/RL_hip_roll_00.stl"/>
+    <mesh name="RL_hip_pitch" file="RL_hip_pitch.STL"/>
+    <mesh name="RL_hip_pitch_00" file="collision/RL_hip_pitch_00.stl"/>
+    <mesh name="RL_hip_pitch_01" file="collision/RL_hip_pitch_01.stl"/>
+    <mesh name="RL_hip_pitch_02" file="collision/RL_hip_pitch_02.stl"/>
+    <mesh name="RL_hip_pitch_03" file="collision/RL_hip_pitch_03.stl"/>
+    <mesh name="RL_hip_pitch_04" file="collision/RL_hip_pitch_04.stl"/>
+    <mesh name="RL_hip_pitch_05" file="collision/RL_hip_pitch_05.stl"/>
+    <mesh name="RL_knee_pitch" file="RL_knee_pitch.STL"/>
+    <mesh name="RL_knee_pitch_00" file="collision/RL_knee_pitch_00.stl"/>
+    <mesh name="RL_knee_pitch_01" file="collision/RL_knee_pitch_01.stl"/>
+    <mesh name="RL_knee_pitch_02" file="collision/RL_knee_pitch_02.stl"/>
+    <mesh name="RL_knee_pitch_03" file="collision/RL_knee_pitch_03.stl"/>
+    <mesh name="RL_knee_pitch_04" file="collision/RL_knee_pitch_04.stl"/>
+    <mesh name="RL_knee_pitch_05" file="collision/RL_knee_pitch_05.stl"/>
+    <mesh name="RL_foot" file="RL_foot.STL"/>
+    <mesh name="RL_foot_00" file="collision/RL_foot_00.stl"/>
+    <mesh name="RR_hip_roll" file="RR_hip_roll.STL"/>
+    <mesh name="RR_hip_roll_00" file="collision/RR_hip_roll_00.stl"/>
+    <mesh name="RR_hip_pitch" file="RR_hip_pitch.STL"/>
+    <mesh name="RR_hip_pitch_00" file="collision/RR_hip_pitch_00.stl"/>
+    <mesh name="RR_hip_pitch_01" file="collision/RR_hip_pitch_01.stl"/>
+    <mesh name="RR_hip_pitch_02" file="collision/RR_hip_pitch_02.stl"/>
+    <mesh name="RR_hip_pitch_03" file="collision/RR_hip_pitch_03.stl"/>
+    <mesh name="RR_hip_pitch_04" file="collision/RR_hip_pitch_04.stl"/>
+    <mesh name="RR_hip_pitch_05" file="collision/RR_hip_pitch_05.stl"/>
+    <mesh name="RR_knee_pitch" file="RR_knee_pitch.STL"/>
+    <mesh name="RR_knee_pitch_00" file="collision/RR_knee_pitch_00.stl"/>
+    <mesh name="RR_knee_pitch_01" file="collision/RR_knee_pitch_01.stl"/>
+    <mesh name="RR_knee_pitch_02" file="collision/RR_knee_pitch_02.stl"/>
+    <mesh name="RR_knee_pitch_03" file="collision/RR_knee_pitch_03.stl"/>
+    <mesh name="RR_knee_pitch_04" file="collision/RR_knee_pitch_04.stl"/>
+    <mesh name="RR_knee_pitch_05" file="collision/RR_knee_pitch_05.stl"/>
+    <mesh name="RR_foot" file="RR_foot.STL"/>
+    <mesh name="RR_foot_00" file="collision/RR_foot_00.stl"/>
+  </asset>
+
+  <worldbody>
+    <body name="base_link" pos="0 0 0.16965" childclass="quad">
+      <freejoint name="floating_base_joint"/>
+      <inertial pos="-0.020778 0.0045994 -0.0066687" mass="32.02" fullinertia="0.19843 0.39708 0.56852 0.0077564 0.0047293 -3.6697e-05"/>
+      <geom class="visual" mesh="base" pos="0.01 -2.5e-05 0.057" rgba="0.69804 0.69804 0.69804 1"/>
+      <geom class="collision" mesh="base_link_00" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_01" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_02" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_03" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_04" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_05" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_06" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_07" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_08" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_09" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_10" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_11" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_12" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_13" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_14" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_15" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_16" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_17" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_18" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_19" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_20" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_21" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_22" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_23" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_24" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_25" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_26" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_27" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_28" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_29" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_30" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_31" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_32" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_33" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_34" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_35" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_36" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_37" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_38" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_39" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_40" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_41" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_42" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_43" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_44" pos="0.01 -2.5e-05 0.057"/>
+      <geom class="collision" mesh="base_link_45" pos="0.01 -2.5e-05 0.057"/>
+      <body name="head" pos="0.3782 0 0.01785">
+        <inertial pos="-0.0057101 5.5336e-05 0.0020584" mass="1.4597" fullinertia="0.0069226 0.010176 0.0094493 -6.1863e-06 0.0027437 7.4626e-06"/>
+        <geom class="visual" mesh="head" rgba="0.69804 0.69804 0.69804 1"/>
+        <geom class="collision" mesh="head_00"/>
+        <geom class="collision" mesh="head_01"/>
+        <geom class="collision" mesh="head_02"/>
+        <geom class="collision" mesh="head_03"/>
+        <geom class="collision" mesh="head_04"/>
+        <geom class="collision" mesh="head_05"/>
+        <geom class="collision" mesh="head_06"/>
+        <geom class="collision" mesh="head_07"/>
+        <geom class="collision" mesh="head_08"/>
+        <geom class="collision" mesh="head_09"/>
+        <geom class="collision" mesh="head_10"/>
+        <geom class="collision" mesh="head_11"/>
+        <body name="lidar" pos="0.11446 0 0.028336" quat="0.819160784465 0 0.573563953883 0">
+          <inertial pos="0.01199 -3.7492e-17 -0.030229" mass="0.21268" fullinertia="7.3672e-10 8.8108e-10 3.9932e-10 3.4685e-25 5.1828e-24 3.8711e-25"/>
+          <geom class="visual" mesh="lidar" rgba="0.79216 0.81961 0.93333 1"/>
+          <geom class="collision" mesh="lidar_00"/>
+        </body>
+        <body name="camera" pos="0.136790394765 0 -0.0723499901618">
+          <inertial pos="-0.013293 0.0014082 -2.3276e-05" mass="0.036474" fullinertia="2.3404e-05 3.5065e-06 2.3613e-05 2.1068e-07 1.0154e-08 1.7432e-09"/>
+          <geom class="visual" mesh="camera" rgba="1 1 1 1"/>
+          <geom class="collision" mesh="camera_00"/>
+        </body>
+      </body>
+      <body name="imu" pos="0.01 -2.5e-05 0.057">
+        <inertial pos="0 -1.1906e-06 0.0052859" mass="0.02576" fullinertia="5.8331e-06 4.8376e-06 1.0083e-05 -7.1213e-23 -1.3256e-23 9.3974e-11"/>
+        <geom class="visual" mesh="imu" quat="0.707140837031 0.707072723701 0 0" rgba="0.75294 0.75294 0.75294 1"/>
+        <site name="imu"/>
+      </body>
+      <body name="FL_hip_roll" pos="0.2605 0.1 0" quat="0.707105482511 0 0.707108079859 0">
+        <joint name="FL_hip_roll" class="hip_roll" axis="0 0 -1" range="-0.43633 0.5236"/>
+        <inertial pos="0.00035882 0.011142 0.078454" mass="1.57" fullinertia="0.00031502 0.00059098 0.00031418 -3.3786e-07 3.634e-07 -3.4311e-07"/>
+        <geom class="visual" mesh="FL_hip_roll" rgba="0.79216 0.81961 0.93333 1"/>
+        <geom class="collision" mesh="FL_hip_roll_00"/>
+        <body name="FL_hip_pitch" pos="0 0.0195 0.078" quat="0.499998163397 0.499999999997 -0.499999999997 0.500001836603">
+          <joint name="FL_hip_pitch" class="hip_pitch" axis="0 0 1" range="-2.0944 1.3963"/>
+          <inertial pos="-0.0085228 -0.055435 -0.076346" mass="2.52" fullinertia="0.0061354 0.0010202 0.0070896 -0.00042245 -6.2359e-06 -3.6964e-05"/>
+          <geom class="visual" mesh="FL_hip_pitch" rgba="0.69804 0.69804 0.69804 1"/>
+          <geom class="collision" mesh="FL_hip_pitch_00"/>
+          <geom class="collision" mesh="FL_hip_pitch_01"/>
+          <geom class="collision" mesh="FL_hip_pitch_02"/>
+          <geom class="collision" mesh="FL_hip_pitch_03"/>
+          <geom class="collision" mesh="FL_hip_pitch_04"/>
+          <geom class="collision" mesh="FL_hip_pitch_05"/>
+          <body name="FL_knee_pitch" pos="0 -0.24 -0.0845" quat="-3.67320510335e-06 -0.999999999993 0 0">
+            <joint name="FL_knee_pitch" class="knee_pitch" axis="0 0 -1" range="0 1.7453"/>
+            <inertial pos="0.08624 0.080586 -2.1916e-07" mass="0.37691" fullinertia="0.00082871 0.0012762 0.0020777 -0.00096668 3.7438e-09 1.4308e-09"/>
+            <geom class="visual" mesh="FL_knee_pitch" rgba="0.69804 0.69804 0.69804 1"/>
+            <geom class="collision" mesh="FL_knee_pitch_00"/>
+            <geom class="collision" mesh="FL_knee_pitch_01"/>
+            <geom class="collision" mesh="FL_knee_pitch_02"/>
+            <geom class="collision" mesh="FL_knee_pitch_03"/>
+            <geom class="collision" mesh="FL_knee_pitch_04"/>
+            <geom class="collision" mesh="FL_knee_pitch_05"/>
+            <body name="FL_foot" pos="0.164634208339 0.158829934045 0" quat="0.707106781187 0.707106781187 0 0">
+              <inertial pos="0.0015908 2.8458e-09 -0.0036158" mass="0.097178" fullinertia="1.4155e-05 1.8568e-05 2.167e-05 1.0725e-11 -4.3433e-06 -2.8648e-12"/>
+              <geom class="visual" mesh="FL_foot" rgba="0.69804 0.69804 0.69804 1"/>
+              <geom class="collision" mesh="FL_foot_00"/>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="FR_hip_roll" pos="0.2605 -0.1 0" quat="0.707106781187 0 0.707106781187 0">
+        <joint name="FR_hip_roll" class="hip_roll" axis="0 0 -1" range="-0.5236 0.43633"/>
+        <inertial pos="1.1768e-05 -0.011142 0.077389" mass="1.57" fullinertia="0.00031743 0.00059098 0.00031176 1.2107e-07 3.2565e-06 -3.3664e-07"/>
+        <geom class="visual" mesh="FR_hip_roll" rgba="0.79216 0.81961 0.93333 1"/>
+        <geom class="collision" mesh="FR_hip_roll_00"/>
+        <body name="FR_hip_pitch" pos="0 -0.0195 0.078" quat="0.5 0.5 -0.5 0.5">
+          <joint name="FR_hip_pitch" class="hip_pitch" axis="0 0 -1" range="-1.3963 2.0944"/>
+          <inertial pos="-0.0082092368096 -0.0554306039747 0.076348" mass="2.52" fullinertia="0.00613580832309 0.00102019167691 0.0070901 -0.000426643423971 5.53323417425e-06 3.69392110065e-05"/>
+          <geom class="visual" mesh="FR_hip_pitch" quat="0.999657324976 0 0 0.0261769483079" rgba="0.69804 0.69804 0.69804 1"/>
+          <geom class="collision" mesh="FR_hip_pitch_00" quat="0.999657324976 0 0 0.0261769483079"/>
+          <geom class="collision" mesh="FR_hip_pitch_01" quat="0.999657324976 0 0 0.0261769483079"/>
+          <geom class="collision" mesh="FR_hip_pitch_02" quat="0.999657324976 0 0 0.0261769483079"/>
+          <geom class="collision" mesh="FR_hip_pitch_03" quat="0.999657324976 0 0 0.0261769483079"/>
+          <geom class="collision" mesh="FR_hip_pitch_04" quat="0.999657324976 0 0 0.0261769483079"/>
+          <geom class="collision" mesh="FR_hip_pitch_05" quat="0.999657324976 0 0 0.0261769483079"/>
+          <body name="FR_knee_pitch" pos="0 -0.24 0.0845" quat="1.61554457443e-15 -1 0 0">
+            <joint name="FR_knee_pitch" class="knee_pitch" axis="0 0 1" range="-1.7453 0"/>
+            <inertial pos="0.0862403580119 0.0805858802037 -2.1704e-07" mass="0.37691" fullinertia="0.000828708875816 0.00127617112418 0.0020777 -0.000966679299753 3.74767237115e-09 1.42992164068e-09"/>
+            <geom class="visual" mesh="FR_knee_pitch" pos="0.0125606294983 -0.000328911658902 0" quat="0.999657324976 0 0 -0.0261769483079" rgba="0.69804 0.69804 0.69804 1"/>
+            <geom class="collision" mesh="FR_knee_pitch_00" pos="0.0125606294983 -0.000328911658902 0" quat="0.999657324976 0 0 -0.0261769483079"/>
+            <geom class="collision" mesh="FR_knee_pitch_01" pos="0.0125606294983 -0.000328911658902 0" quat="0.999657324976 0 0 -0.0261769483079"/>
+            <geom class="collision" mesh="FR_knee_pitch_02" pos="0.0125606294983 -0.000328911658902 0" quat="0.999657324976 0 0 -0.0261769483079"/>
+            <geom class="collision" mesh="FR_knee_pitch_03" pos="0.0125606294983 -0.000328911658902 0" quat="0.999657324976 0 0 -0.0261769483079"/>
+            <geom class="collision" mesh="FR_knee_pitch_04" pos="0.0125606294983 -0.000328911658902 0" quat="0.999657324976 0 0 -0.0261769483079"/>
+            <geom class="collision" mesh="FR_knee_pitch_05" pos="0.0125606294983 -0.000328911658902 0" quat="0.999657324976 0 0 -0.0261769483079"/>
+            <body name="FR_foot" pos="0.164634208344 0.15882993404 0" quat="0.707106781187 0.707106781187 0 0">
+              <inertial pos="0.00159081642689 2.0981e-09 -0.00361579842717" mass="0.097178" fullinertia="1.4155418367e-05 1.8568e-05 2.1669581633e-05 9.29922349521e-12 -4.34331510406e-06 -3.37013489881e-12"/>
+              <geom class="visual" mesh="FR_foot" quat="0.999657324976 0 -0.0261769483079 0" rgba="0.69804 0.69804 0.69804 1"/>
+              <geom class="collision" mesh="FR_foot_00" quat="0.999657324976 0 -0.0261769483079 0"/>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="RL_hip_roll" pos="-0.2605 0.1 0" quat="0.707106781187 0 0.707106781187 0">
+        <joint name="RL_hip_roll" class="hip_roll" axis="0 0 1" range="-0.5236 0.43633"/>
+        <inertial pos="-0.00036343 0.011142 -0.07746" mass="1.57" fullinertia="0.0003221 0.00059098 0.0003071 4.1854e-08 -2.6635e-06 -1.7951e-07"/>
+        <geom class="visual" mesh="RL_hip_roll" rgba="0.79216 0.81961 0.93333 1"/>
+        <geom class="collision" mesh="RL_hip_roll_00"/>
+        <body name="RL_hip_pitch" pos="0 0.0195 -0.078" quat="0.5 0.5 -0.5 0.5">
+          <joint name="RL_hip_pitch" class="hip_pitch" axis="0 0 1" range="-2.0944 1.3963"/>
+          <inertial pos="-0.0085228 -0.055435 -0.076346" mass="2.52" fullinertia="0.0061354 0.0010202 0.0070896 -0.00042245 -6.2359e-06 -3.6964e-05"/>
+          <geom class="visual" mesh="RL_hip_pitch" rgba="0.69804 0.69804 0.69804 1"/>
+          <geom class="collision" mesh="RL_hip_pitch_00"/>
+          <geom class="collision" mesh="RL_hip_pitch_01"/>
+          <geom class="collision" mesh="RL_hip_pitch_02"/>
+          <geom class="collision" mesh="RL_hip_pitch_03"/>
+          <geom class="collision" mesh="RL_hip_pitch_04"/>
+          <geom class="collision" mesh="RL_hip_pitch_05"/>
+          <body name="RL_knee_pitch" pos="0 -0.24 -0.0845" quat="1.61554457443e-15 -1 0 0">
+            <joint name="RL_knee_pitch" class="knee_pitch" axis="0 0 -1" range="0 1.7453"/>
+            <inertial pos="0.08624 0.080586 -2.1916e-07" mass="0.37691" fullinertia="0.00082871 0.0012762 0.0020777 -0.00096668 3.7438e-09 1.4308e-09"/>
+            <geom class="visual" mesh="RL_knee_pitch" rgba="0.69804 0.69804 0.69804 1"/>
+            <geom class="collision" mesh="RL_knee_pitch_00"/>
+            <geom class="collision" mesh="RL_knee_pitch_01"/>
+            <geom class="collision" mesh="RL_knee_pitch_02"/>
+            <geom class="collision" mesh="RL_knee_pitch_03"/>
+            <geom class="collision" mesh="RL_knee_pitch_04"/>
+            <geom class="collision" mesh="RL_knee_pitch_05"/>
+            <body name="RL_foot" pos="0.164634208343 0.158829934041 0" quat="0.707106781187 0.707106781187 0 0">
+              <inertial pos="0.0015908 2.8458e-09 -0.0036158" mass="0.097178" fullinertia="1.4155e-05 1.8568e-05 2.167e-05 1.0725e-11 -4.3433e-06 -2.8648e-12"/>
+              <geom class="visual" mesh="RL_foot" rgba="0.69804 0.69804 0.69804 1"/>
+              <geom class="collision" mesh="RL_foot_00"/>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="RR_hip_roll" pos="-0.2605 -0.1 0" quat="0.707106781187 0 0.707106781187 0">
+        <joint name="RR_hip_roll" class="hip_roll" axis="0 0 1" range="-0.43633 0.5236"/>
+        <inertial pos="0.00035882 -0.011142 -0.078454" mass="1.57" fullinertia="0.00031502 0.00059098 0.00031418 3.3786e-07 -3.634e-07 -3.4311e-07"/>
+        <geom class="visual" mesh="RR_hip_roll" rgba="0.79216 0.81961 0.93333 1"/>
+        <geom class="collision" mesh="RR_hip_roll_00"/>
+        <body name="RR_hip_pitch" pos="0 -0.0195 -0.078" quat="0.5 0.5 -0.5 0.5">
+          <joint name="RR_hip_pitch" class="hip_pitch" axis="0 0 -1" range="-1.3963 2.0944"/>
+          <inertial pos="-0.0082089 -0.055431 0.076348" mass="2.52" fullinertia="0.0061358 0.0010202 0.0070901 -0.00042664 5.5332e-06 3.6939e-05"/>
+          <geom class="visual" mesh="RR_hip_pitch" rgba="0.69804 0.69804 0.69804 1"/>
+          <geom class="collision" mesh="RR_hip_pitch_00"/>
+          <geom class="collision" mesh="RR_hip_pitch_01"/>
+          <geom class="collision" mesh="RR_hip_pitch_02"/>
+          <geom class="collision" mesh="RR_hip_pitch_03"/>
+          <geom class="collision" mesh="RR_hip_pitch_04"/>
+          <geom class="collision" mesh="RR_hip_pitch_05"/>
+          <body name="RR_knee_pitch" pos="0 -0.24 0.0845" quat="1.61554457443e-15 -1 0 0">
+            <joint name="RR_knee_pitch" class="knee_pitch" axis="0 0 1" range="-1.7453 0"/>
+            <inertial pos="0.08624 0.080586 -2.1916e-07" mass="0.37691" fullinertia="0.00082871 0.0012762 0.0020777 -0.00096668 3.7438e-09 1.4308e-09"/>
+            <geom class="visual" mesh="RR_knee_pitch" rgba="0.69804 0.69804 0.69804 1"/>
+            <geom class="collision" mesh="RR_knee_pitch_00"/>
+            <geom class="collision" mesh="RR_knee_pitch_01"/>
+            <geom class="collision" mesh="RR_knee_pitch_02"/>
+            <geom class="collision" mesh="RR_knee_pitch_03"/>
+            <geom class="collision" mesh="RR_knee_pitch_04"/>
+            <geom class="collision" mesh="RR_knee_pitch_05"/>
+            <body name="RR_foot" pos="0.164634208344 0.15882993404 0" quat="0.707106781187 0.707106781187 0 0">
+              <inertial pos="0.0015908 2.8458e-09 -0.0036158" mass="0.097178" fullinertia="1.4155e-05 1.8568e-05 2.167e-05 1.0725e-11 -4.3433e-06 -2.8648e-12"/>
+              <geom class="visual" mesh="RR_foot" rgba="0.69804 0.69804 0.69804 1"/>
+              <geom class="collision" mesh="RR_foot_00"/>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <actuator>
+    <motor name="FL_hip_roll" joint="FL_hip_roll" class="hip_roll"/>
+    <motor name="FL_hip_pitch" joint="FL_hip_pitch" class="hip_pitch"/>
+    <motor name="FL_knee_pitch" joint="FL_knee_pitch" class="knee_pitch"/>
+    <motor name="FR_hip_roll" joint="FR_hip_roll" class="hip_roll"/>
+    <motor name="FR_hip_pitch" joint="FR_hip_pitch" class="hip_pitch"/>
+    <motor name="FR_knee_pitch" joint="FR_knee_pitch" class="knee_pitch"/>
+    <motor name="RL_hip_roll" joint="RL_hip_roll" class="hip_roll"/>
+    <motor name="RL_hip_pitch" joint="RL_hip_pitch" class="hip_pitch"/>
+    <motor name="RL_knee_pitch" joint="RL_knee_pitch" class="knee_pitch"/>
+    <motor name="RR_hip_roll" joint="RR_hip_roll" class="hip_roll"/>
+    <motor name="RR_hip_pitch" joint="RR_hip_pitch" class="hip_pitch"/>
+    <motor name="RR_knee_pitch" joint="RR_knee_pitch" class="knee_pitch"/>
+  </actuator>
+
+  <sensor>
+    <framequat name="imu_quat" objtype="site" objname="imu"/>
+    <gyro name="imu_gyro" site="imu"/>
+    <accelerometer name="imu_accel" site="imu"/>
+  </sensor>
+
+  <keyframe>
+    <!-- Level base; height puts the highest foot (FL, RL) 0.5 mm into the floor, FR 1.7 mm, RR 1.5 mm. -->
+    <key name="ready" qpos="0 0 0.16965 1 0 0 0 -0.1 -1.24 1.70 0.1 1.24 -1.70 0.1 -1.24 1.70 -0.1 1.24 -1.70"/>
+  </keyframe>
+</mujoco>
