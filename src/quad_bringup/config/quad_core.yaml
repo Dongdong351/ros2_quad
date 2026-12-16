@@ -1,0 +1,40 @@
+# quad_core::Config for quad_controller. Equal to default_config() (test_config_loader checks this).
+# Joint arrays: [FL, FR, RL, RR] x [hip_roll, hip_pitch, knee_pitch]. Angles rad, times s, gains N·m/rad and N·m·s/rad.
+# Leg geometry comes from the code (URDF values), not from here.
+quad_controller:
+  ros__parameters:
+    dt: 0.002
+    joint_lower: [-0.43633, -2.0944, 0.0, -0.5236, -1.3963, -1.7453, -0.5236, -2.0944, 0.0, -0.43633, -1.3963, -1.7453]
+    joint_upper: [0.5236, 1.3963, 1.7453, 0.43633, 2.0944, 0.0, 0.43633, 1.3963, 1.7453, 0.5236, 2.0944, 0.0]
+    joint_velocity_limit: [20.0, 15.0, 15.0, 20.0, 15.0, 15.0, 20.0, 15.0, 15.0, 20.0, 15.0, 15.0]   # rad/s
+    stand_kp: [150.0, 200.0, 200.0, 150.0, 200.0, 200.0, 150.0, 200.0, 200.0, 150.0, 200.0, 200.0]
+    stand_kd: [12.0, 20.0, 20.0, 12.0, 20.0, 20.0, 12.0, 20.0, 20.0, 12.0, 20.0, 20.0]
+    damping_kd: [5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0]
+    ready_pose: [-0.1, -1.24, 1.70, 0.1, 1.24, -1.70, 0.1, -1.24, 1.70, -0.1, 1.24, -1.70]
+    stand_drop: 0.25                 # m the feet move down from the ready pose to stand
+    ready_max_velocity: 0.1          # rad/s
+    ready_max_acceleration: 1.0      # rad/s^2
+    align_max_velocity: 0.5          # rad/s
+    align_max_acceleration: 0.5      # rad/s^2
+    gain_ramp_s: 0.5
+    rise_s: 3.0
+    sit_s: 3.0
+    join_s: 1.0
+    return_s: 2.0
+    command:
+      vx_max: 0.4                    # m/s
+      vy_max: 0.4                    # m/s
+      wz_max: 0.5235987756           # rad/s
+      vx_accel: 0.66                 # m/s^2
+      vy_accel: 0.33                 # m/s^2
+      wz_accel: 1.5                  # rad/s^2
+      decel_ratio: 2.0               # deceleration = ratio x acceleration
+      timeout_s: 0.5                 # /cmd_vel older than this counts as zero
+    safety:
+      feedback_age_limit_ticks: 10   # control ticks
+      joint_limit_margin: 0.1        # rad beyond the joint limits
+      imu_stale_s: 0.1
+      tilt_gravity_z_max: -0.5       # projected gravity z; above this is a tilt fault
+      policy_late_limit: 3           # consecutive late policy results
+      loop_overrun_limit: 5          # consecutive overrun ticks
+      clear_velocity_threshold: 0.1  # rad/s every joint must be below to clear an error

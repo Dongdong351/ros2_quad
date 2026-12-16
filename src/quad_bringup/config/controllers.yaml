@@ -5,6 +5,8 @@ controller_manager:
       type: joint_state_broadcaster/JointStateBroadcaster
     imu_sensor_broadcaster:
       type: imu_sensor_broadcaster/IMUSensorBroadcaster
+    quad_controller:
+      type: quad_controller/QuadController
 
 imu_sensor_broadcaster:
   ros__parameters:

@@ -1,0 +1,72 @@
+#pragma once
+
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "controller_interface/controller_interface.hpp"
+#include "geometry_msgs/msg/twist.hpp"
+#include "quad_core/core.hpp"
+#include "quad_msgs/msg/quad_debug.hpp"
+#include "quad_msgs/msg/quad_state.hpp"
+#include "quad_msgs/srv/set_locomotion_mode.hpp"
+#include "realtime_tools/realtime_buffer.hpp"
+#include "realtime_tools/realtime_publisher.hpp"
+
+namespace quad_controller {
+
+// Runs quad_core::Core once per controller manager update and connects it to /cmd_vel, /set_locomotion_mode,
+// /quad_state and /quad_debug (DESIGN.md 9, 13). No policy yet: Walk requests are refused.
+class QuadController : public controller_interface::ControllerInterface {
+ public:
+  controller_interface::CallbackReturn on_init() override;
+  controller_interface::InterfaceConfiguration command_interface_configuration() const override;
+  controller_interface::InterfaceConfiguration state_interface_configuration() const override;
+  controller_interface::CallbackReturn on_configure(const rclcpp_lifecycle::State& previous_state) override;
+  controller_interface::CallbackReturn on_activate(const rclcpp_lifecycle::State& previous_state) override;
+  controller_interface::CallbackReturn on_deactivate(const rclcpp_lifecycle::State& previous_state) override;
+  controller_interface::return_type update(const rclcpp::Time& time, const rclcpp::Duration& period) override;
+
+ private:
+  struct Velocity { double vx{}, vy{}, wz{}; int64_t received_ns{}; bool received{}; };
+  using SetMode = quad_msgs::srv::SetLocomotionMode;
+
+  void on_set_mode(const std::shared_ptr<SetMode::Request>& request, const std::shared_ptr<SetMode::Response>& response);
+  void reset_requests();
+  void publish(const rclcpp::Time& time, const quad_core::TickInput& input, const quad_core::TickOutput& output);
+
+  // Parameters.
+  std::vector<std::string> joints_;
+  std::string imu_name_, command_prefix_;
+  bool has_motor_status_{true};
+  bool use_sim_time_{false};
+  uint64_t publish_every_{1};   // ticks between /quad_state messages
+
+  quad_core::Config config_;
+  std::optional<quad_core::Core> core_;
+  uint64_t tick_{};
+  uint32_t loop_overrun_count_{};
+  int last_stop_joint_{-1};      // joint of the fault that set last_stop
+  quad_core::JointArray last_q_{};   // last commanded position, for on_deactivate
+
+  // Written by ROS callbacks, read by update(). Goal and sequence share one word so update() never sees half a request:
+  // bits 0-7 the Mode, bits 8-63 the sequence.
+  std::atomic<uint64_t> goal_{};
+  std::atomic<bool> damping_request_{}, clear_request_{};
+  realtime_tools::RealtimeBuffer<Velocity> velocity_;
+  std::atomic<quad_core::State> state_{quad_core::State::Passive};   // as published by the last update()
+
+  // last_stop_detail strings, built in on_configure: [fault code][joint + 1] (joint -1: no joint).
+  std::vector<std::array<std::string, quad_core::kNumJoints + 1>> stop_details_;
+
+  rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_sub_;
+  rclcpp::Service<SetMode>::SharedPtr set_mode_srv_;
+  std::unique_ptr<realtime_tools::RealtimePublisher<quad_msgs::msg::QuadState>> state_pub_;
+  std::unique_ptr<realtime_tools::RealtimePublisher<quad_msgs::msg::QuadDebug>> debug_pub_;
+};
+
+}  // namespace quad_controller

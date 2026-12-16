@@ -1,0 +1,6 @@
+<library path="quad_controller">
+  <class name="quad_controller/QuadController" type="quad_controller::QuadController"
+         base_class_type="controller_interface::ControllerInterface">
+    <description>Runs quad_core (state machine and safety) at the control rate; /cmd_vel, /set_locomotion_mode, /quad_state, /quad_debug.</description>
+  </class>
+</library>

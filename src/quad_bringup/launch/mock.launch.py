@@ -16,6 +16,7 @@ def generate_launch_description():
         value_type=str,
     )
     controllers = PathJoinSubstitution([FindPackageShare("quad_bringup"), "config", "controllers.yaml"])
+    quad_core = PathJoinSubstitution([FindPackageShare("quad_bringup"), "config", "quad_core.yaml"])
 
     return LaunchDescription([
         Node(
@@ -44,6 +45,13 @@ def generate_launch_description():
                 "imu_sensor_broadcaster",
                 "--controller-ros-args", "-r /imu_sensor_broadcaster/imu:=/imu/data",
             ],
+            output="both",
+        ),
+        # Real-robot defaults: command_prefix "", has_motor_status true.
+        Node(
+            package="controller_manager",
+            executable="spawner",
+            arguments=["quad_controller", "--param-file", quad_core],
             output="both",
         ),
     ])
