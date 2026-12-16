@@ -49,8 +49,8 @@ def gravity_z(q):
 
 
 class Check:
-    def __init__(self):
-        self.node = rclpy.create_node("check_stand")
+    def __init__(self, name="check_stand"):
+        self.node = rclpy.create_node(name)
         self.state = None            # last QuadState
         self.states = []             # every QuadState since the last clear_log()
         self.joints = []             # (q, dq, tau) in JOINTS order, since the last clear_log()

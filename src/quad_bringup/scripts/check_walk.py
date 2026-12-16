@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Walk a running quad simulation (sim.launch.py with policy_package): stand up into WALK, hold with a zero command,
+walk forward at 0.3 m/s, stop, return to STAND and sit down.
+
+Prints one line per step with the measured numbers, then OK. Exits 1 with the reason on the first failure.
+"""
+import math
+import time
+
+import rclpy
+from geometry_msgs.msg import Twist
+from nav_msgs.msg import Odometry
+
+from check_stand import STATE_NAMES, Check, M, S, fail, nan_inf
+
+GRAVITY_Z_MAX = -0.9
+VX = 0.3               # m/s, forward command of step 3
+MIN_FORWARD_M = 1.5    # along the heading at the start of step 3
+MIN_RATE = 20          # messages per second on each topic, as check_stand.py (100 in 5 s)
+CMD_PERIOD_S = 0.1     # /cmd_vel at 10 Hz
+# States from MODE_WALK to WALK, in this order. With the goal WALK, STAND lasts one tick (2 ms) and /quad_state at
+# 50 Hz almost never shows it, so it is allowed in its place but not required; quad_core's tests cover Stand -> AlignJoin.
+WALK_ORDER = [S.STATE_PASSIVE, S.STATE_STAND_UP, S.STATE_STAND, S.STATE_ALIGN_JOIN, S.STATE_WALK]
+
+
+def yaw(o):
+    return math.atan2(2 * (o.w * o.z + o.x * o.y), 1 - 2 * (o.y * o.y + o.z * o.z))
+
+
+class WalkCheck(Check):
+    def __init__(self):
+        super().__init__("check_walk")
+        self.poses = []  # (sim time, pose) from /sim/odom since the last clear_log()
+        self.node.create_subscription(Odometry, "/sim/odom", lambda m: self.poses.append((self.stamp(m), m.pose.pose)), 50)
+        self.cmd = self.node.create_publisher(Twist, "/cmd_vel", 10)
+
+    def clear_log(self):
+        super().clear_log()
+        self.poses = []
+
+    def step1(self):
+        if self.wait_for(lambda: self.state is not None, 10.0) is None:
+            fail("1: no /quad_state within 10 s")
+        if self.state.state != S.STATE_PASSIVE or self.state.fault_code != 0:
+            fail(f"1: state {STATE_NAMES.get(self.state.state)}, fault {self.state.fault_code}, expected PASSIVE and 0")
+        if self.wait_for(lambda: self.cmd.get_subscription_count() > 0, 5.0) is None:
+            fail("1: nobody subscribes to /cmd_vel within 5 s")
+        seconds = self.go(M.MODE_WALK, "1 MODE_WALK", S.STATE_STAND_UP, S.STATE_WALK, 60.0)
+        seen = [m.state for m in self.states]
+        if any(s not in WALK_ORDER for s in seen) or any(
+                WALK_ORDER.index(a) > WALK_ORDER.index(b) for a, b in zip(seen, seen[1:])):
+            fail(f"1: states out of order: {[STATE_NAMES.get(s) for s in dict.fromkeys(seen)]}")
+        if S.STATE_ALIGN_JOIN not in seen:
+            fail("1: reached WALK without passing ALIGN_JOIN")
+        print(f"1 OK: {' -> '.join(STATE_NAMES[s] for s in dict.fromkeys(seen))} in {seconds:.2f} s (sim)", flush=True)
+
+    def hold_walk(self, label, seconds, vx):
+        """For seconds, publish /cmd_vel linear.x = vx at 10 Hz (nothing if vx is None). Fails when a /quad_state is
+        not WALK or has a fault, when a gravity z is not below GRAVITY_Z_MAX, or on too few messages."""
+        self.clear_log()
+        start = time.monotonic()
+        sent = 0
+        while time.monotonic() - start < seconds:
+            if vx is not None and time.monotonic() - start >= sent * CMD_PERIOD_S:
+                msg = Twist()
+                msg.linear.x = vx
+                self.cmd.publish(msg)
+                sent += 1
+            rclpy.spin_once(self.node, timeout_sec=0.01)
+            bad = next((m for m in self.states if m.state != S.STATE_WALK or m.fault_code != 0), None)
+            if bad:
+                fail(f"{label}: left WALK: state {STATE_NAMES.get(bad.state)}, fault {bad.fault_code} "
+                     f"({bad.last_stop_detail})")
+        counts = {"/quad_state": len(self.states), "/joint_states": len(self.joints), "/imu/data": len(self.imu),
+                  "/sim/odom": len(self.poses)}
+        if min(counts.values()) < MIN_RATE * seconds:
+            fail(f"{label}: too few messages in {seconds} s: {counts}")
+        if any(not z < GRAVITY_Z_MAX for z in self.imu):
+            fail(f"{label}: gravity z not always below {GRAVITY_Z_MAX} (max {max(map(nan_inf, self.imu)):.4f}, "
+                 "NaN fails too)")
+        return sent
+
+    def step2(self):
+        sent = self.hold_walk("2", 3.0, 0.0)
+        vx = max(abs(m.velocity_command[0]) for m in self.states)
+        print(f"2 OK: WALK 3 s with /cmd_vel 0 ({sent} sent), fault 0, gravity z max {max(self.imu):.4f}, "
+              f"|velocity_command x| max {vx:.3f}, base z {min(self.odom):.3f}-{max(self.odom):.3f} m", flush=True)
+
+    def step3(self):
+        sent = self.hold_walk("3", 10.0, VX)
+        reached = next((m for m in self.states if abs(m.velocity_command[0] - VX) <= 1e-4), None)
+        if reached is None:
+            fail(f"3: velocity_command x never reached {VX} (max {max(m.velocity_command[0] for m in self.states):.4f})")
+        position = [(p.position.x, p.position.y, p.position.z) for _, p in self.poses]
+        if not all(math.isfinite(v) for xyz in position for v in xyz):
+            fail("3: /sim/odom position is not finite")
+        (t0, p0), (t1, p1) = self.poses[0], self.poses[-1]
+        heading = yaw(p0.orientation)
+        dx, dy = p1.position.x - p0.position.x, p1.position.y - p0.position.y
+        forward = dx * math.cos(heading) + dy * math.sin(heading)
+        lateral = -dx * math.sin(heading) + dy * math.cos(heading)
+        turn = math.degrees(math.remainder(yaw(p1.orientation) - heading, 2 * math.pi))
+        numbers = (f"WALK 10 s with /cmd_vel x {VX} ({sent} sent), velocity_command x {VX} after "
+                   f"{self.stamp(reached) - self.stamp(self.states[0]):.2f} s, forward {forward:.3f} m in "
+                   f"{t1 - t0:.2f} s (mean {forward / (t1 - t0):.3f} m/s), lateral {lateral:+.3f} m, yaw {turn:+.1f} "
+                   f"deg, gravity z max {max(self.imu):.4f}, base z {min(self.odom):.3f}-{max(self.odom):.3f} m")
+        if not forward >= MIN_FORWARD_M:
+            fail(f"3: forward {forward:.3f} m < {MIN_FORWARD_M} m; {numbers}")
+        print(f"3 OK: {numbers}", flush=True)
+
+    def step4(self):
+        self.hold_walk("4", 2.0, None)
+        vx = self.state.velocity_command[0]
+        if vx != 0.0:
+            fail(f"4: velocity_command x {vx:.4f} 2 s after the last /cmd_vel, expected 0")
+        zero = next(m for m in self.states if m.velocity_command[0] == 0.0)
+        print(f"4 OK: velocity_command x 0 at {self.stamp(zero) - self.stamp(self.states[0]):.2f} s (sim) after the "
+              f"stop, still WALK, gravity z max {max(self.imu):.4f}", flush=True)
+
+    def step5(self):
+        seconds = self.go(M.MODE_STAND, "5 MODE_STAND", S.STATE_RETURN, S.STATE_STAND, 10.0)
+        print(f"5 OK: RETURN -> STAND in {seconds:.2f} s (sim)", flush=True)
+
+    def step6(self):
+        seconds = self.go(M.MODE_PASSIVE, "6 MODE_PASSIVE", S.STATE_SIT_DOWN, S.STATE_PASSIVE, 30.0)
+        print(f"6 OK: SIT_DOWN -> PASSIVE in {seconds:.2f} s (sim)", flush=True)
+
+    def step7(self):
+        print(f"7: policy_deadline_miss_count {self.state.policy_deadline_miss_count}, loop_overrun_count "
+              f"{self.state.loop_overrun_count}", flush=True)
+
+
+def main():
+    rclpy.init()
+    check = WalkCheck()
+    check.step1()
+    check.step2()
+    check.step3()
+    check.step4()
+    check.step5()
+    check.step6()
+    check.step7()
+    print("OK", flush=True)
+
+
+if __name__ == "__main__":
+    main()
