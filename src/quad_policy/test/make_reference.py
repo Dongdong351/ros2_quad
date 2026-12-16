@@ -137,6 +137,9 @@ def make_trace(rules, policy, kp, kd):
         command = np.array(COMMANDS[step // 5])
         q = np.clip(q_target + rng.normal(0.0, 0.04, 12), rules.lower, rules.upper)
         dq = rng.normal(0.0, 1.5, 12)
+        # Use the inputs as they are stored (9 digits): the last action feeds back, so a trace computed from
+        # unrounded inputs drifts by 1e-4 within 40 steps when it is replayed from the file.
+        angular_velocity, gravity, q, dq = (np.array(rounded(v)) for v in (angular_velocity, gravity, q, dq))
 
         observation = rules.observe(angular_velocity, gravity, command, q, dq, last_action)
         with torch.inference_mode():

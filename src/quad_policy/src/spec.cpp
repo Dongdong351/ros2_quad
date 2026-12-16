@@ -12,6 +12,8 @@
 namespace quad_policy {
 namespace {
 
+constexpr int kMaxHistoryLength = 100, kMaxPolicyPeriodTicks = 500;   // 100 frames = 4,500 inputs; 500 ticks = 1 s
+
 struct FieldError : std::runtime_error { using std::runtime_error::runtime_error; };
 [[noreturn]] void fail(const std::string& field, const std::string& what) { throw FieldError(field + ": " + what); }
 
@@ -65,7 +67,6 @@ Spec parse(const std::filesystem::path& yaml_path) {
 
   if (s.name.empty()) fail("name", "empty");
   if (s.model_file.empty()) fail("model_file", "empty");
-  if (s.model_file.is_relative()) s.model_file = yaml_path.parent_path() / s.model_file;
   for (const auto& [field, value] : {std::pair{"policy_period_ticks", double(s.policy_period_ticks)},
                                      {"history_length", double(s.history_length)},
                                      {"observation.clip", s.observation_clip},
@@ -73,6 +74,11 @@ Spec parse(const std::filesystem::path& yaml_path) {
                                      {"observation.joint_velocity_scale", s.joint_velocity_scale},
                                      {"action.scale", s.action_scale}, {"action.clip", s.action_clip}})
     if (!(value > 0)) fail(field, "must be positive");
+  // A typo here must not size buffers in gigabytes.
+  if (s.history_length > kMaxHistoryLength)
+    fail("history_length", "must be at most " + std::to_string(kMaxHistoryLength));
+  if (s.policy_period_ticks > kMaxPolicyPeriodTicks)
+    fail("policy_period_ticks", "must be at most " + std::to_string(kMaxPolicyPeriodTicks));
   if (s.command_deadzone_xy < 0) fail("observation.command_deadzone_xy", "must not be negative");
   for (std::size_t i = 0; i < 12; ++i) {
     const std::string joint = "[" + std::to_string(i) + "]";

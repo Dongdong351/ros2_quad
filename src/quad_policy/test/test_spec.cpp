@@ -6,33 +6,8 @@
 #include "quad_policy/spec.hpp"
 #include "support.hpp"
 
-namespace fs = std::filesystem;
 using nlohmann::json;
 using namespace quad_policy;
-
-namespace {
-
-// The c14 YAML with the line that starts with `key:` replaced (removed if replacement is empty), in a temp file.
-fs::path edited_yaml(const std::string& key, const std::string& replacement) {
-  static int count = 0;
-  std::ifstream in(QUAD_POLICY_YAML);
-  std::string text, line;
-  bool found = false;
-  while (std::getline(in, line)) {
-    if (line.rfind(key + ":", 0) == 0) {
-      found = true;
-      if (!replacement.empty()) text += replacement + "\n";
-    } else {
-      text += line + "\n";
-    }
-  }
-  EXPECT_TRUE(found) << key;
-  const fs::path path = fs::path(::testing::TempDir()) / ("quad_policy_spec_" + std::to_string(count++) + ".yaml");
-  std::ofstream(path) << text;
-  return path;
-}
-
-}  // namespace
 
 TEST(Spec, LoadsC14AndMatchesFixtureContract) {
   std::string error;
@@ -42,8 +17,9 @@ TEST(Spec, LoadsC14AndMatchesFixtureContract) {
   const json& obs = c["observation"];
 
   EXPECT_EQ(spec->name, "moe_c14_20968");
-  EXPECT_EQ(spec->model_file, fs::path(QUAD_POLICY_YAML).parent_path() / "policy.pt");
-  EXPECT_EQ(spec->sha256, "");
+  EXPECT_EQ(spec->model_file, "policy.pt");   // relative to the policy package directory given at load time
+  EXPECT_EQ(spec->sha256.size(), 64u);
+  EXPECT_EQ(spec->sha256.find_first_not_of("0123456789abcdef"), std::string::npos) << spec->sha256;
   EXPECT_EQ(c["joint_names"], json({"FL_hip_roll", "FL_hip_pitch", "FL_knee_pitch", "FR_hip_roll", "FR_hip_pitch",
                                     "FR_knee_pitch", "RL_hip_roll", "RL_hip_pitch", "RL_knee_pitch", "RR_hip_roll",
                                     "RR_hip_pitch", "RR_knee_pitch"}));
@@ -97,7 +73,9 @@ TEST(Spec, RejectsBadValues) {
   const struct { const char* key; std::string line; const char* field; } cases[] = {
       {"history_length", "history_length: 0", "history_length"},
       {"history_length", "history_length: 10.5", "history_length"},
+      {"history_length", "history_length: 1000000", "history_length"},
       {"policy_period_ticks", "policy_period_ticks: -1", "policy_period_ticks"},
+      {"policy_period_ticks", "policy_period_ticks: 1000000", "policy_period_ticks"},
       {"observation", obs + "command_deadzone_xy: .nan }", "observation.command_deadzone_xy"},
       {"observation", "observation: { clip: 100.0 }", "observation.angular_velocity_scale"},
       {"action", "action: { scale: 0.0, clip: 100.0 }", "action.scale"},

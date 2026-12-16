@@ -20,7 +20,7 @@ struct Spec {
 };
 
 // Never throws. On failure returns nullopt and, if error is given, names the bad field.
-// A relative model_file is resolved against the YAML file's directory.
+// model_file is kept as written; load_policy resolves a relative one against the policy package directory.
 std::optional<Spec> load_spec(const std::filesystem::path& yaml_path, std::string* error);
 
 }  // namespace quad_policy

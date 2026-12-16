@@ -2,8 +2,8 @@
 # Joint arrays: [FL, FR, RL, RR] x [hip_roll, hip_pitch, knee_pitch]. Angles rad, gains N·m/rad and N·m·s/rad.
 # quad_policy test_spec checks these values against the package (test/reference_c14.json).
 name: moe_c14_20968
-model_file: policy.pt          # relative to this file's directory; at run time policy_package gives the directory
-sha256: ""                     # filled in task 18
+model_file: policy.pt          # relative to the policy package directory given at run time (policy_package)
+sha256: "5f4998c5049cef7b324eb47b8343138463571756f75a1da6d74f6c24e1039090"   # policy.pt, also in the package SHA256SUMS
 policy_period_ticks: 10        # 500 Hz / 10 = the package's 50 Hz
 history_length: 10
 observation: { clip: 100.0, angular_velocity_scale: 0.25, joint_velocity_scale: 0.05, command_deadzone_xy: 0.15 }
