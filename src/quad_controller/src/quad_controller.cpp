@@ -133,6 +133,9 @@ CallbackReturn QuadController::on_configure(const rclcpp_lifecycle::State&) {
       throw std::invalid_argument("'policy.apply_delay_ticks' must be in 1.." +
                                   std::to_string(config_.policy.period_ticks - 1) + ", got " + std::to_string(delay));
     config_.policy.apply_delay_ticks = static_cast<int>(delay);
+    if (mode == "inline")
+      RCLCPP_WARN(node->get_logger(), "policy.mode 'inline' runs the network inside update(): for tests and replay, "
+                                      "not for the robot");
     if (std::abs(config_.dt * get_update_rate() - 1) > 1e-9)
       throw std::invalid_argument("dt " + std::to_string(config_.dt) + " does not match the update rate " +
                                   std::to_string(get_update_rate()) + " Hz");

@@ -1,5 +1,9 @@
 #include "quad_controller/policy_runner.hpp"
 
+#include <pthread.h>
+#include <sched.h>
+#include <unistd.h>
+
 #include <chrono>
 #include <utility>
 
@@ -24,8 +28,6 @@ void PolicyRunner::start() {
   last_ms_.store(0);
   max_ms_.store(0);
   stopping_.store(false);
-  // shortcut: normal priority (the thread inherits its creator's), DESIGN wants SCHED_FIFO below the control loop;
-  // WSL has no permission. Set it when measuring on the Jetson (M4/M7).
   if (mode_ == Mode::Threaded) thread_ = std::thread([this] { loop(); });
 }
 
@@ -57,6 +59,14 @@ std::optional<quad_core::PolicyOutput> PolicyRunner::take_result() {
 PolicyRunner::Stats PolicyRunner::stats() const { return {count_.load(), last_ms_.load(), max_ms_.load()}; }
 
 void PolicyRunner::loop() {
+  // std::thread inherits its creator's scheduling and CPU set, and controller_manager calls on_activate (start) from
+  // its real-time loop: an inference would then hold the loop's core at its priority. Lowering the policy and widening
+  // the affinity to the process's CPUs need no privilege.
+  // shortcut: SCHED_OTHER on any CPU; SCHED_FIFO below the control loop on its own core is set on the Jetson (M4/M7).
+  const sched_param normal{};
+  pthread_setschedparam(pthread_self(), SCHED_OTHER, &normal);
+  cpu_set_t cpus;
+  if (sched_getaffinity(getpid(), sizeof cpus, &cpus) == 0) pthread_setaffinity_np(pthread_self(), sizeof cpus, &cpus);
   Pending pending;
   while (true) {
     if (sem_wait(&wake_) != 0) continue;   // EINTR

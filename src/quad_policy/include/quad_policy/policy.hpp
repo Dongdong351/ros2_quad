@@ -23,7 +23,7 @@ class Policy {
   // action_raw is the network output; q_target = clip(default_pose + action_scale * clip(raw, ±action_clip), limits).
   Result step(const Sample& sample);
   const Spec& spec() const;
-  std::span<const float> last_observation() const;   // the input of the last valid step
+  std::span<const float> last_observation() const;   // the input of the last valid step; valid until the next step()
 
  private:
   Spec spec_;

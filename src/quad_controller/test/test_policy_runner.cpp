@@ -10,6 +10,10 @@
 #include <thread>
 #include <vector>
 
+#include <pthread.h>
+#include <sched.h>
+#include <unistd.h>
+
 #include <gtest/gtest.h>
 
 #include "quad_controller/policy_runner.hpp"
@@ -28,8 +32,12 @@ struct FakeEngine : quad_policy::Engine {
   std::chrono::milliseconds delay{0};
   std::atomic<int> started{0};
   std::vector<float> last_input;   // written on the policy thread before its result is published
+  int scheduler = -1;              // of the thread that ran the last inference
+  cpu_set_t cpus{};                // its affinity
   bool infer(std::span<const float> observation, std::span<float> out) override {
     started.fetch_add(1);
+    scheduler = sched_getscheduler(0);
+    sched_getaffinity(0, sizeof cpus, &cpus);
     std::this_thread::sleep_for(delay);
     last_input.assign(observation.begin(), observation.end());
     std::copy(action.begin(), action.end(), out.begin());
@@ -204,6 +212,41 @@ TEST(PolicyRunner, StopJoinsThread) {
   runner->stop();   // idempotent
   runner.reset();
   EXPECT_LT(Clock::now() - begin, 100ms);
+}
+
+// The policy thread must not inherit the control loop's real-time policy or its CPU: controller_manager calls
+// on_activate (start) from its update thread. Here the creating thread is pinned to one CPU and given a policy other
+// than SCHED_OTHER (SCHED_FIFO if permitted, else SCHED_BATCH, which needs no privilege).
+TEST(PolicyRunner, ThreadDoesNotInheritSchedulingOrAffinity) {
+  cpu_set_t process;
+  ASSERT_EQ(sched_getaffinity(getpid(), sizeof process, &process), 0);
+  if (CPU_COUNT(&process) < 2) GTEST_SKIP() << "needs two CPUs";
+  auto [engine, runner] = make(PolicyRunner::Mode::Threaded);
+  int creator_policy = -1;
+  std::thread creator([&] {
+    cpu_set_t one;
+    CPU_ZERO(&one);
+    for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu)
+      if (CPU_ISSET(cpu, &process)) {
+        CPU_SET(cpu, &one);
+        break;
+      }
+    ASSERT_EQ(pthread_setaffinity_np(pthread_self(), sizeof one, &one), 0);
+    sched_param fifo{};
+    fifo.sched_priority = 1;
+    const sched_param none{};
+    if (pthread_setschedparam(pthread_self(), SCHED_FIFO, &fifo) != 0) {
+      ASSERT_EQ(pthread_setschedparam(pthread_self(), SCHED_BATCH, &none), 0);
+    }
+    creator_policy = sched_getscheduler(0);
+    runner->start();
+  });
+  creator.join();
+  ASSERT_NE(creator_policy, SCHED_OTHER);
+  runner->submit(request(40));
+  ASSERT_TRUE(wait_result(*runner, 50ms));
+  EXPECT_EQ(engine->scheduler, SCHED_OTHER);
+  EXPECT_TRUE(CPU_EQUAL(&engine->cpus, &process)) << CPU_COUNT(&engine->cpus) << " of " << CPU_COUNT(&process);
 }
 
 // Nothing from an earlier activation survives start(): neither a result nor a request.
