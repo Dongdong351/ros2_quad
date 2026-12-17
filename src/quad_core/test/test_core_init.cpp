@@ -88,6 +88,7 @@ TEST(CoreInit, T01_AnyMissingConditionBlocks) {
       {"no feedback", [&](TickInput& in) { in.joints[3].age_ticks = c.safety.feedback_age_limit_ticks + 1; },
        Status::kWaitJoints},
       {"q NaN", [](TickInput& in) { in.joints[5].q = kNaN; }, Status::kWaitJoints},
+      {"dq inf", [](TickInput& in) { in.joints[6].dq = std::numeric_limits<double>::infinity(); }, Status::kWaitJoints},
       {"mode 0", [](TickInput& in) { in.joints[7].mode = 0; }, Status::kWaitMotorMode},
       {"IMU too old", [&](TickInput& in) { in.imu.age_s = c.safety.imu_stale_s + 0.001; }, Status::kWaitImu},
       {"zero quaternion", [](TickInput& in) { in.imu.orientation = Eigen::Quaterniond(0, 0, 0, 0); },
@@ -312,6 +313,20 @@ TEST(CoreInit, T14_ClearWhileMovingStaysInError) {   // Review Focus 3
   while (n <= kWindow && rig.step(kClear).status.state == State::Error) ++n;
   EXPECT_GT(n, 1u);
   EXPECT_LE(n, kWindow);
+}
+
+// T-14: 조건이 안 맞는 해제 요청은 버린다. 지켜 두지 않으므로 다시 요청해야 한다.
+TEST(CoreInit, T14_ClearIsNotKept) {
+  Rig rig;
+  rig.reach_passive();
+  const Edit moving = [](TickInput& in) { in.joints[7].dq = 0.5; };
+  const Edit fault = [](TickInput& in) { in.joints[4].fault = 1; };
+  rig.reach_error(Fault::OperatorStop, [&](TickInput& in) { moving(in); kDamping(in); });
+  ASSERT_EQ(rig.step([&](TickInput& in) { moving(in); kClear(in); }).status.state, State::Error);   // 움직이는 중
+  for (int k = 0; k < 1000; ++k) ASSERT_EQ(rig.step().status.state, State::Error) << "tick " << k;
+  ASSERT_EQ(rig.step([&](TickInput& in) { fault(in); kClear(in); }).status.state, State::Error);    // 고장 중
+  for (int k = 0; k < 1000; ++k) ASSERT_EQ(rig.step().status.state, State::Error) << "tick " << k;
+  EXPECT_EQ(rig.step(kClear).status.state, State::Init);
 }
 
 TEST(CoreInit, T14_NoiseDoesNotBlockClear) {

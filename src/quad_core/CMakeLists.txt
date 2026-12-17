@@ -40,6 +40,13 @@ if(BUILD_TESTING)
   target_link_libraries(test_core_policy quad_core)
   ament_add_gtest(test_core_rt test/test_core_rt.cpp)
   target_link_libraries(test_core_rt quad_core)
+  ament_add_gtest(test_core_faults test/test_core_faults.cpp)
+  target_link_libraries(test_core_faults quad_core)
+  ament_add_gtest(test_core_random test/test_core_random.cpp)
+  target_link_libraries(test_core_random quad_core)
+  # The transitions the random run took, for the G3 check of the plan's task 8.
+  target_compile_definitions(test_core_random PRIVATE
+    QUAD_CORE_TRANSITIONS_FILE="${CMAKE_CURRENT_BINARY_DIR}/transitions.txt")
 endif()
 
 ament_export_targets(export_quad_core HAS_LIBRARY_TARGET)

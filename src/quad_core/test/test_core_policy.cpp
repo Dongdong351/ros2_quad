@@ -1027,6 +1027,28 @@ TEST(CorePolicy, T09_SettleNeedsHalfASecondOfZeroCommand) {
   for (size_t k = zero; k + 1 < h.size(); ++k) ASSERT_EQ(h.at(k).status.state, State::Walk) << k;
 }
 
+// T-08에는 첫 정책 결과가 필요하다. 하나도 오지 않으면 기준 자세를 지키다가 policy_late_limit번째 요청의 적용 틱에
+// POLICY_LATE로 Error가 된다. Walk에는 가지 않는다.
+TEST(CorePolicy, T08_NoFirstResultIsPolicyLate) {
+  Rig rig;
+  rig.policy.silent = true;
+  rig.request(Mode::Walk);
+  const TickOutput bad = rig.run_until(State::Error);
+  const auto& h = rig.history;
+  const size_t align = first_of(h, State::AlignJoin);
+  std::vector<size_t> requests;
+  for (size_t k = align; k < h.size(); ++k)
+    if (h.at(k).policy_request) requests.push_back(k);
+  ASSERT_EQ(requests.size(), size_t(rig.config.safety.policy_late_limit));
+  EXPECT_EQ(h.size() - 1, requests.back() + rig.config.policy.apply_delay_ticks);
+  EXPECT_EQ(state_sequence(h, align), (std::vector<State>{State::AlignJoin, State::Error}));
+  EXPECT_EQ(bad.status.fault, Fault::PolicyLate);
+  EXPECT_EQ(bad.status.policy_deadline_miss_count, rig.config.safety.policy_late_limit);
+  expect_damping(bad, rig.config, "PolicyLate");
+  for (size_t k = requests.front(); k + 1 < h.size(); ++k)
+    EXPECT_EQ(targets(h.at(k)), rig.config.policy.default_pose) << "tick " << k;   // 기준 자세를 지킨다
+}
+
 TEST(CorePolicy, StaleResultsAreNeverApplied) {
   Rig rig;
   rig.reach_walk();

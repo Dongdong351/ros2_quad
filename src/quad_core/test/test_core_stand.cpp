@@ -261,20 +261,37 @@ TEST(CoreStand, FirstTargetEqualsActualWhenLeavingPassive) {
 
 TEST(CoreStand, TargetsAndGainsAreContinuous) {
   const Config c = default_config();
+  const auto expect_continuous = [&](const std::vector<TickOutput>& trace, const std::string& name) {
+    for (size_t k = 1; k < trace.size(); ++k) {
+      for (int i = 0; i < kNumJoints; ++i) {
+        const JointCommand& a = trace[k - 1].joints[i];
+        const JointCommand& b = trace[k].joints[i];
+        const double ramp = c.dt / c.gain_ramp_s * 1.01;
+        EXPECT_LE(std::abs(b.q - a.q), 0.01) << name << ", tick " << k << ", joint " << i;
+        EXPECT_LE(std::abs(b.kp - a.kp), c.stand_kp[i] * ramp) << name << ", tick " << k << ", joint " << i;
+        EXPECT_LE(std::abs(b.kd - a.kd), std::abs(c.stand_kd[i] - c.damping_kd[i]) * ramp)
+            << name << ", tick " << k << ", joint " << i;
+      }
+    }
+  };
   const auto trace = stand_and_sit().trace;
   ASSERT_EQ(state_sequence(trace), (std::vector<State>{State::Passive, State::StandUp, State::Stand,
                                                          State::SitDown, State::Passive}));
-  for (size_t k = 1; k < trace.size(); ++k) {
-    for (int i = 0; i < kNumJoints; ++i) {
-      const JointCommand& a = trace[k - 1].joints[i];
-      const JointCommand& b = trace[k].joints[i];
-      const double ramp = c.dt / c.gain_ramp_s * 1.01;
-      EXPECT_LE(std::abs(b.q - a.q), 0.01) << "tick " << k << ", joint " << i;
-      EXPECT_LE(std::abs(b.kp - a.kp), c.stand_kp[i] * ramp) << "tick " << k << ", joint " << i;
-      EXPECT_LE(std::abs(b.kd - a.kd), std::abs(c.stand_kd[i] - c.damping_kd[i]) * ramp)
-          << "tick " << k << ", joint " << i;
-    }
+  expect_continuous(trace, "stand and sit");
+
+  // V-06: 엎드린 실측 자세(무릎 ±1.97, 운용 한계 밖)에서 일어선다.
+  JointArray lying = lying_pose(c);
+  for (int leg = 0; leg < kNumLegs; ++leg) {
+    const int knee = leg * kJointsPerLeg + 2;
+    lying[knee] = std::copysign(1.97, c.ready_pose[knee]);
   }
+  Rig rig(c, lying);
+  std::vector<TickOutput> up = rig.run(10);
+  rig.request(Mode::Stand);
+  const auto rest = rig.run_until(State::Stand);
+  up.insert(up.end(), rest.begin(), rest.end());
+  ASSERT_EQ(state_sequence(up), (std::vector<State>{State::Passive, State::StandUp, State::Stand}));
+  expect_continuous(up, "from knees 1.97");
 }
 
 TEST(CoreStand, FeetStayInPlaceWhileRising) {
@@ -396,6 +413,19 @@ TEST(CoreStand, T03_StandRequestWithoutImuIsCancelled) {
       EXPECT_EQ(later.status.goal, Mode::Passive) << name;
       EXPECT_EQ(later.status.cancelled_request_count, 1u) << name;
     }
+  }
+}
+
+// T-03에는 목표 Stand나 Walk가 필요하다. Passive에서 Passive 요청은 아무것도 바꾸지 않고, 취소로 세지도 않는다.
+TEST(CoreStand, T03_PassiveRequestInPassiveChangesNothing) {
+  Rig rig;
+  rig.run(5);
+  rig.request(Mode::Passive);
+  for (const auto& out : rig.run(1000)) {
+    ASSERT_EQ(out.status.state, State::Passive);
+    EXPECT_EQ(out.status.goal, Mode::Passive);
+    EXPECT_EQ(out.status.cancelled_request_count, 0u);
+    expect_damping(out, rig.config, "passive");
   }
 }
 
