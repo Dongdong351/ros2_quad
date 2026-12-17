@@ -288,19 +288,19 @@ TEST(CoreInit, T14_ClearGoesToInitNotPassive) {
 }
 
 TEST(CoreInit, T14_ClearNeedsAFullWindow) {
+  // 정지는 Error에 들어온 뒤에 잰 settle_window_s다. 그 전의 기록(여기서는 Passive의 정지)은 세지 않는다.
   Rig rig;
-  rig.reach_error(Fault::OperatorStop, kDamping);   // 첫 틱에 Error: 속도 기록이 아직 짧다
-  for (uint32_t k = 2; k < kWindow; ++k) ASSERT_EQ(rig.step(kClear).status.state, State::Error) << "tick " << k;
+  rig.reach_passive();
+  rig.reach_error(Fault::OperatorStop, kDamping);
+  for (uint32_t k = 1; k < kWindow; ++k) ASSERT_EQ(rig.step(kClear).status.state, State::Error) << "tick " << k;
   EXPECT_EQ(rig.step(kClear).status.state, State::Init);
 }
 
 TEST(CoreInit, T14_ClearWhileMovingStaysInError) {   // Review Focus 3
   Rig rig;
   rig.reach_passive();
-  rig.reach_error(Fault::OperatorStop, kDamping);
-  // 창 하나만큼 이미 움직이고 있다. 막 움직이기 시작한 로봇은 평균으로는 아직 정지다(ACCEPTANCE 2.1).
   const Edit moving = [](TickInput& in) { in.joints[7].dq = 0.5; };
-  for (uint32_t k = 0; k < kWindow; ++k) rig.step(moving);
+  rig.reach_error(Fault::OperatorStop, [&](TickInput& in) { moving(in); kDamping(in); });   // Error에 드는 틱부터 움직인다
   const Edit moving_and_clear = [&](TickInput& in) { moving(in); kClear(in); };
   for (int k = 0; k < 1000; ++k) {
     const TickOutput out = rig.step(moving_and_clear);

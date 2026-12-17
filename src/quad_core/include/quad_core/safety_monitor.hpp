@@ -21,7 +21,8 @@ class SafetyMonitor {
  public:
   explicit SafetyMonitor(const Config& config);
   Detection check(const TickInput& input, State state);   // call once per tick: it also records the velocities
-  bool still() const;   // every joint's mean velocity over the full settle window is within the clear threshold
+  bool still() const;   // every joint's mean velocity over a full settle window is within the clear threshold
+  void restart_window() { recorded_ = 0; }   // still() then needs a whole new window of samples
   void reset();   // 루프 초과와 관절 속도 초과의 연속 횟수를 지운다
 
  private:

@@ -201,6 +201,8 @@ void Core::enter_error(Fault fault, int joint) {
   requested_ = false;
   pending_.reset();
   if (state_ == State::Error) return;   // keep the fault that caused it
+  // Samples from before the fault would let a robot that only now starts moving count as still.
+  monitor_.restart_window();
   state_ = State::Error;
   fault_ = last_stop_ = fault;
   fault_joint_ = joint;

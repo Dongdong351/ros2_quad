@@ -89,6 +89,8 @@ struct Rig {
     outs.insert(outs.end(), rest.begin(), rest.end());
     return outs;
   }
+  // Error에 든 뒤 해제할 수 있을 때까지(정지 판정의 창)의 틱 수
+  size_t settle_ticks() const { return std::lround(config.safety.settle_window_s / config.dt); }
   void reach_stand() {
     request(Mode::Stand);
     const auto outs = run_until(State::Stand);
@@ -450,31 +452,33 @@ TEST(CoreStand, ClearIgnoredWhileFaultPersists) {
 TEST(CoreStand, ClearIgnoredWhileMoving) {
   Rig rig;
   rig.reach_stand();
-  rig.reach_error(Fault::MotorFault, kMotorFault);
-  // 창 하나만큼 이미 움직이고 있다. 막 움직이기 시작한 로봇은 평균으로는 아직 정지다(ACCEPTANCE 2.1).
-  const size_t window = std::lround(rig.config.safety.settle_window_s / rig.config.dt);
-  rig.run(window, [](TickInput& in) { in.joints[7].dq = 0.5; });
   const Edit moving = [](TickInput& in) { kClear(in); in.joints[7].dq = 0.5; };
+  rig.reach_error(Fault::MotorFault, [&](TickInput& in) { kMotorFault(in); moving(in); });   // Error에 드는 틱부터 움직인다
   for (const auto& out : rig.run(500, moving)) {
     ASSERT_EQ(out.status.state, State::Error);
     EXPECT_EQ(out.status.fault, Fault::MotorFault);
   }
+  // 창 내내 한 관절만 음의 방향으로 움직여도 해제하지 않는다: 속도의 크기로 판정한다.
+  const size_t window = rig.settle_ticks();
   const Edit moving_back = [](TickInput& in) { kClear(in); in.joints[2].dq = -0.5; };
-  EXPECT_EQ(rig.step(moving_back).status.state, State::Error);
+  for (const auto& out : rig.run(window, moving_back)) ASSERT_EQ(out.status.state, State::Error);
+  // 경계: 창의 평균 크기가 기준 바로 위면 해제하지 않고, 바로 아래면 해제한다.
   const double threshold = rig.config.safety.clear_velocity_threshold;
-  const Edit at_threshold = [threshold](TickInput& in) {
-    for (auto& joint : in.joints) joint.dq = -threshold;
+  const auto all_joints = [](double dq) {
+    return [dq](TickInput& in) { for (auto& joint : in.joints) joint.dq = dq; };
   };
-  // 정지는 최근 settle_window_s의 평균이다. 창이 모두 경계값이면 해제된다.
-  rig.run(window - 1, at_threshold);
-  EXPECT_EQ(rig.step([&](TickInput& in) { at_threshold(in); kClear(in); }).status.state, State::Init);
+  const auto with_clear = [](const Edit& edit) { return [edit](TickInput& in) { edit(in); kClear(in); }; };
+  for (const auto& out : rig.run(window, with_clear(all_joints(-1.01 * threshold))))
+    ASSERT_EQ(out.status.state, State::Error);
+  rig.run(window - 1, all_joints(-0.99 * threshold));
+  EXPECT_EQ(rig.step(with_clear(all_joints(-0.99 * threshold))).status.state, State::Init);
 }
 
 TEST(CoreStand, ClearGoesToInitAndKeepsLastStop) {
   Rig rig;
   rig.reach_stand();
   rig.reach_error(Fault::MotorFault, kMotorFault);
-  rig.run(20);
+  rig.run(rig.settle_ticks());
   const TickOutput cleared = rig.step(kClear);
   EXPECT_EQ(cleared.status.state, State::Init);
   EXPECT_EQ(cleared.status.fault, Fault::None);
@@ -494,7 +498,7 @@ TEST(CoreStand, ClearDoesNotResumeOldGoal) {
   Rig rig;
   rig.reach_stand();
   rig.reach_error(Fault::OperatorStop, kDamping);
-  rig.run(20);
+  rig.run(rig.settle_ticks());
   ASSERT_EQ(rig.step(kClear).status.state, State::Init);
   rig.reach_passive();
   for (const auto& out : rig.run(1000)) {
@@ -512,7 +516,7 @@ TEST(CoreStand, GoalRequestDuringErrorIsIgnored) {
   rig.reach_stand();
   rig.reach_error(Fault::OperatorStop, kDamping);
   rig.request(Mode::Stand);   // Error 중의 요청
-  for (const auto& out : rig.run(20)) {
+  for (const auto& out : rig.run(rig.settle_ticks())) {   // 해제할 수 있을 때까지
     EXPECT_EQ(out.status.state, State::Error);
     EXPECT_EQ(out.status.goal, Mode::Passive);
   }
@@ -524,6 +528,7 @@ TEST(CoreStand, GoalRequestDuringErrorIsIgnored) {
   }
 
   rig.reach_error(Fault::OperatorStop, kDamping);
+  rig.run(rig.settle_ticks());
   rig.request(Mode::Stand);   // 해제하는 틱의 요청
   ASSERT_EQ(rig.step(kClear).status.state, State::Init);
   rig.reach_passive();
@@ -531,6 +536,7 @@ TEST(CoreStand, GoalRequestDuringErrorIsIgnored) {
 
   rig.request(Mode::Stand);   // Error에 들어가는 틱의 요청
   rig.reach_error(Fault::OperatorStop, kDamping);
+  rig.run(rig.settle_ticks());
   ASSERT_EQ(rig.step(kClear).status.state, State::Init);
   rig.reach_passive();
   for (const auto& out : rig.run(100)) {
