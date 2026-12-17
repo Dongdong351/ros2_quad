@@ -975,6 +975,32 @@ TEST(CorePolicy, T05_WalkRequestBeforePolicyReadyIsCancelled) {
   expect_walk_request_cancelled([](TickInput& in) { in.policy_ready = false; }, "policy not ready");
 }
 
+// 규칙 3·4: Return 중에 지킨 Walk 요청은 Stand에 닿을 때 판정한다. IMU가 낡았으면 취소한다.
+TEST(CorePolicy, T05_WalkRequestKeptThroughReturnIsCancelled) {
+  const Edit stale = [](TickInput& in) { in.imu.age_s = 1.0; };   // Return에서는 고장이 아니다(2.4절)
+  Rig rig;
+  rig.reach_walk();
+  rig.request(Mode::Stand);
+  rig.run_until(State::Return);
+  rig.request(Mode::Walk);
+  const size_t from = rig.history.size();
+  rig.run_until(State::Stand, stale);
+  const auto& h = rig.history;
+  EXPECT_EQ(state_sequence(h, from), (std::vector<State>{State::Return, State::Stand}));
+  EXPECT_EQ(h.at(from).status.goal, Mode::Walk);   // Return 중에는 목표만 바뀐다
+  EXPECT_EQ(h.back().status.cancelled_request_count, 0u);
+  const TickOutput judged = rig.step(stale);   // Stand의 첫 판정 틱
+  EXPECT_EQ(judged.status.state, State::Stand);
+  EXPECT_EQ(judged.status.goal, Mode::Stand);
+  EXPECT_EQ(judged.status.cancelled_request_count, 1u);
+  for (int n = 0; n < 1000; ++n) {   // IMU가 돌아와도 걷지 않는다
+    const TickOutput later = rig.step();
+    ASSERT_EQ(later.status.state, State::Stand);
+    EXPECT_EQ(later.status.goal, Mode::Stand);
+    EXPECT_EQ(later.status.cancelled_request_count, 1u);
+  }
+}
+
 TEST(CorePolicy, T09_SettleNeedsHalfASecondOfZeroCommand) {
   Rig rig;
   walk_at_full_speed(rig);

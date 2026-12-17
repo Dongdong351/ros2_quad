@@ -410,7 +410,8 @@ std::vector<TickOutput> stand_up_with_offset(Rig& rig, double offset7, double of
 
 TEST(CoreStand, T04_BlockedLegIsStandUpFailed) {
   Rig rig;
-  const auto trace = stand_up_with_offset(rig, 0.30, 0.25);   // 둘 다 기준(0.22)을 넘는다. 가장 큰 차이를 알린다
+  // 둘 다 기준(0.22)을 넘는다. 가장 큰 차이(음의 방향으로 처진 관절 7)를 알린다
+  const auto trace = stand_up_with_offset(rig, -0.30, 0.25);
   ASSERT_GE(trace.size(), 2u);
   const TickOutput& last_up = trace[trace.size() - 2];   // 기립의 마지막 틱까지 출력하고, 그다음 틱에 판정한다
   EXPECT_EQ(last_up.status.state, State::StandUp);
@@ -430,6 +431,31 @@ TEST(CoreStand, T04_DroopWithinLimitReachesStand) {
   for (const auto& out : rig.run(500)) {
     ASSERT_EQ(out.status.state, State::Stand);
     ASSERT_EQ(out.status.fault, Fault::None);
+  }
+}
+
+// 규칙 3·4: 착석 중에 지킨 Stand 요청은 Passive에 닿을 때 판정한다. IMU가 낡았으면 취소한다.
+TEST(CoreStand, T03_StandRequestKeptThroughSitDownIsCancelled) {
+  const Edit stale = [](TickInput& in) { in.imu.age_s = 1.0; };   // 착석 중에는 고장이 아니다(2.4절)
+  Rig rig;
+  rig.reach_stand();
+  rig.request(Mode::Passive);
+  ASSERT_EQ(rig.step().status.state, State::SitDown);
+  rig.request(Mode::Stand);
+  std::vector<TickOutput> trace;
+  do trace.push_back(rig.step(stale));
+  while (trace.back().status.state == State::SitDown && trace.size() < kMaxTicks);
+  ASSERT_EQ(trace.back().status.state, State::Passive);
+  EXPECT_EQ(trace.front().status.goal, Mode::Stand);   // 착석 중에는 목표만 바뀐다
+  EXPECT_EQ(trace.back().status.cancelled_request_count, 0u);
+  const TickOutput judged = rig.step(stale);   // Passive의 첫 판정 틱
+  EXPECT_EQ(judged.status.state, State::Passive);
+  EXPECT_EQ(judged.status.goal, Mode::Passive);
+  EXPECT_EQ(judged.status.cancelled_request_count, 1u);
+  for (const auto& later : rig.run(1000)) {   // IMU가 돌아와도 일어나지 않는다
+    ASSERT_EQ(later.status.state, State::Passive);
+    EXPECT_EQ(later.status.goal, Mode::Passive);
+    EXPECT_EQ(later.status.cancelled_request_count, 1u);
   }
 }
 
