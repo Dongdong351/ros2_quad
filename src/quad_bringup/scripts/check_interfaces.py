@@ -39,11 +39,13 @@ def main():
 
     checks = [
         (len(command_names) == 60, f"expected 60 command interfaces, got {len(command_names)}"),
-        (len(state_names) == 95, f"expected 95 state interfaces, got {len(state_names)}"),
+        (len(state_names) == 99, f"expected 99 state interfaces, got {len(state_names)}"),
         ("FL_hip_roll/kp" in command_names and "RR_knee_pitch/kd" in command_names,
          "command interfaces FL_hip_roll/kp or RR_knee_pitch/kd missing"),
         ("FL_hip_roll/age" in state_names and "imu/orientation.w" in state_names,
          "state interfaces FL_hip_roll/age or imu/orientation.w missing"),
+        (all(f"bus_{leg}/fault" in state_names for leg in ("FL", "FR", "RL", "RR")),
+         "state interfaces bus_{FL,FR,RL,RR}/fault missing"),
         (set(received[0].name) == set(JOINTS), f"/joint_states names {sorted(received[0].name)} != 12 quad joints"),
     ]
     for ok, reason in checks:

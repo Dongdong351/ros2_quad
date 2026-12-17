@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
@@ -11,6 +12,7 @@
 #include <thread>
 #include <vector>
 
+#include "diagnostic_msgs/msg/diagnostic_array.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "hardware_interface/loaned_command_interface.hpp"
 #include "hardware_interface/loaned_state_interface.hpp"
@@ -26,6 +28,7 @@ using namespace std::chrono_literals;
 using quad_msgs::msg::QuadDebug;
 using quad_msgs::msg::QuadState;
 using Req = quad_msgs::srv::SetLocomotionMode::Request;
+using quad_core::State;
 namespace hi = hardware_interface;
 
 namespace {
@@ -80,7 +83,7 @@ class QuadControllerTest : public ::testing::Test {
       command_[name] = handle;
       commands.emplace_back(handle, [] {});
     }
-    ASSERT_EQ(state_.size(), 12u * 7 + 11);
+    ASSERT_EQ(state_.size(), 12u * 7 + 11 + 4);
     ASSERT_EQ(command_.size(), 12u * 5);
     for (int i = 0; i < kJoints; ++i) {
       set(kNames[i] + "/position", measured_q(i));
@@ -96,8 +99,6 @@ class QuadControllerTest : public ::testing::Test {
         probe_->create_subscription<QuadDebug>("/quad_debug", 100, [this](const QuadDebug& m) { debug_.push_back(m); });
     client_ = probe_->create_client<quad_msgs::srv::SetLocomotionMode>("/set_locomotion_mode");
     cmd_vel_pub_ = probe_->create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", 10);
-    cmd_vel_sub_ = probe_->create_subscription<geometry_msgs::msg::Twist>(
-        "/cmd_vel", 10, [this](const geometry_msgs::msg::Twist&) { heard_ = true; });
     executor_.add_node(controller_->get_node()->get_node_base_interface());
     executor_.add_node(probe_);
   }
@@ -158,17 +159,20 @@ class QuadControllerTest : public ::testing::Test {
     if (message) *message = reply->message;
     return reply->accepted;
   }
-  // One /cmd_vel through the topic, spun until it has arrived (the probe hears it as well).
+  // One /cmd_vel through the topic, updating until /quad_state shows that the controller has it: wz must not be 0,
+  // and the filtered yaw rate 0 before.
   void send_velocity(double vx, double vy, double wz) {
-    ASSERT_TRUE(spin_until([this] { return cmd_vel_pub_->get_subscription_count() >= 2; }));
+    ASSERT_TRUE(spin_until([this] { return cmd_vel_pub_->get_subscription_count() >= 1; }));
     geometry_msgs::msg::Twist msg;
     msg.linear.x = vx;
     msg.linear.y = vy;
     msg.angular.z = wz;
-    heard_ = false;
     cmd_vel_pub_->publish(msg);
-    ASSERT_TRUE(spin_until([this] { return heard_; }));
-    executor_.spin_some();
+    for (int n = 0; n < 200; ++n) {
+      executor_.spin_some();
+      if (state_after_update().velocity_command[2] != 0.0f) return;
+    }
+    FAIL() << "/cmd_vel did not reach the controller";
   }
   // The plant follows the commanded positions exactly.
   void follow() {
@@ -198,6 +202,91 @@ class QuadControllerTest : public ::testing::Test {
       EXPECT_EQ(command(i, "effort"), 0.0) << where << ", " << kNames[i];
     }
   }
+  void step(int ticks = 1) {
+    for (int n = 0; n < ticks; ++n) {
+      update();
+      follow();
+    }
+  }
+  // Steps until the controller is in `state`; false after `ticks` steps.
+  bool step_until(State state, int ticks = 10000) {
+    for (int n = 0; n < ticks && controller_->state() != state; ++n) step();
+    return controller_->state() == state;
+  }
+  // Where a request of ACCEPTANCE.md 2.5 is made. Align·Join is split where its join (phase ②) begins.
+  enum class At { Init, Passive, StandUp, Stand, AlignBeforeJoin, AlignJoining, Walk, Return, SitDown, Error };
+  // From a fresh activation, the plant following and at rest at measured_q, to `at` (needs the inline policy).
+  void reach(At at) {
+    if (controller_->get_node()->get_current_state().label() == "active") {
+      ASSERT_EQ(controller_->get_node()->deactivate().label(), "inactive");
+    }
+    for (int i = 0; i < kJoints; ++i) set(kNames[i] + "/position", measured_q(i));
+    ASSERT_TRUE(activate());
+    if (at == At::Init) return step(10);
+    ASSERT_TRUE(step_until(State::Passive, kInitTicks));
+    switch (at) {
+      case At::StandUp:
+        ASSERT_TRUE(request(Req::MODE_STAND));
+        return step(10);
+      case At::SitDown:
+      case At::Stand:
+      case At::AlignBeforeJoin:
+      case At::AlignJoining:
+      case At::Walk:
+      case At::Return:
+        ASSERT_TRUE(request(Req::MODE_STAND));
+        ASSERT_TRUE(step_until(State::Stand));
+        break;
+      case At::Error:
+        ASSERT_TRUE(request(Req::MODE_DAMPING));
+        return step(1 + kSettleTicks);   // still for a whole window, so a clear can take
+      default:
+        return;
+    }
+    if (at == At::SitDown) {
+      ASSERT_TRUE(request(Req::MODE_PASSIVE));
+      ASSERT_TRUE(step_until(State::SitDown));
+      return step(10);
+    }
+    if (at == At::Stand) return;
+    ASSERT_TRUE(request(Req::MODE_WALK));
+    ASSERT_TRUE(step_until(State::AlignJoin));   // its first tick, still in the pose move
+    if (at == At::AlignBeforeJoin) return;
+    // The join blends the gains from the stand gains to the policy's: once kp has moved, phase ② has begun.
+    for (int n = 0; n < 5000 && controller_->state() == State::AlignJoin && command(0, "kp") == kStandKp[0]; ++n)
+      step();
+    ASSERT_EQ(controller_->state(), State::AlignJoin);
+    if (at == At::AlignJoining) return;
+    ASSERT_TRUE(step_until(State::Walk));
+    if (at == At::Walk) return;
+    ASSERT_TRUE(request(Req::MODE_STAND));
+    ASSERT_TRUE(step_until(State::Return));
+    step(10);
+  }
+  // Steps until the states passed through, the current one first, are `path` and the last has held for kRest ticks,
+  // or they can no longer become `path`. Returns them.
+  std::vector<State> follow_path(const std::vector<State>& path) {
+    constexpr int kRest = 250;
+    std::vector<State> seen = {controller_->state()};
+    for (int n = 0, held = 0; n < 15000 && (seen != path || held < kRest); ++n) {
+      if (seen.size() > path.size() || !std::equal(seen.begin(), seen.end(), path.begin())) break;
+      step();
+      if (controller_->state() == seen.back()) {
+        ++held;
+      } else {
+        seen.push_back(controller_->state());
+        held = 0;
+      }
+    }
+    return seen;
+  }
+  static std::string names(const std::vector<State>& states) {
+    static const char* const kStateNames[] = {"Passive", "StandUp", "Stand", "AlignJoin", "Walk",
+                                              "Return",  "SitDown", "Error", "Init"};
+    std::string s;
+    for (const State state : states) s += std::string(s.empty() ? "" : " → ") + kStateNames[int(state)];
+    return s;
+  }
 
   std::shared_ptr<quad_controller::QuadController> controller_ = std::make_shared<quad_controller::QuadController>();
   std::map<std::string, std::shared_ptr<hi::StateInterface>> state_;
@@ -207,8 +296,6 @@ class QuadControllerTest : public ::testing::Test {
   rclcpp::Subscription<QuadDebug>::SharedPtr debug_sub_;
   rclcpp::Client<quad_msgs::srv::SetLocomotionMode>::SharedPtr client_;
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_pub_;
-  rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_sub_;
-  bool heard_{};
   rclcpp::Duration offset_{0, 0};   // added to the ROS time of every update()
   rclcpp::executors::SingleThreadedExecutor executor_;
   std::optional<QuadState> last_;
@@ -228,7 +315,6 @@ TEST_F(QuadControllerTest, InterfacesReachCoreAndEveryCommandLandsOnItsJoint) {
   // Passive: damping at the measured angle of the same joint.
   const QuadState passive = state_after_update();
   EXPECT_EQ(passive.state, QuadState::STATE_PASSIVE);
-  EXPECT_FLOAT_EQ(passive.max_motor_temperature, 41.0f);   // temperature of joint 11
   for (int i = 0; i < kJoints; ++i) EXPECT_EQ(command(i, "position"), measured_q(i)) << kNames[i];
   expect_damping("passive");
 
@@ -307,6 +393,8 @@ TEST_F(QuadControllerTest, WalkNeedsAPolicyAndReactivationStartsOver) {
   update(50);
   ASSERT_GT(command(0, "kp"), 0.0);
   for (int i = 0; i < kJoints; ++i) set(kNames[i] + "/position", measured_q(i) - 0.002);
+  // Left unread by any update(): replayed after reactivation, it would end in Error.
+  ASSERT_TRUE(request(Req::MODE_DAMPING));
   ASSERT_EQ(controller_->get_node()->deactivate().label(), "inactive");
   expect_damping("deactivated");
   for (int i = 0; i < kJoints; ++i) EXPECT_EQ(command(i, "position"), measured_q(i) - 0.002) << kNames[i];
@@ -324,7 +412,8 @@ TEST_F(QuadControllerTest, WalkNeedsAPolicyAndReactivationStartsOver) {
   for (const auto& m : debug_) {
     if (rclcpp::Time(m.header.stamp, first.get_clock_type()) == first) { EXPECT_EQ(m.tick, 0u); }
   }
-  // The STAND requested before deactivation is not replayed.
+  // Nothing requested before deactivation is replayed: not the pending DAMPING, and not the STAND (Init would drop
+  // that one anyway).
   update(200);
   const QuadState state = state_after_update();
   EXPECT_EQ(state.state, QuadState::STATE_PASSIVE);
@@ -459,4 +548,199 @@ TEST_F(QuadControllerTest, CommandAgeUsesSteadyClock) {
   const QuadState stale = state_after_update();
   EXPECT_EQ(stale.state, QuadState::STATE_WALK);
   EXPECT_EQ(stale.velocity_command[2], 0.0f);
+}
+
+// FSM-23, CMD-11: in Init only the soft stop is taken.
+TEST_F(QuadControllerTest, InitRejectsEverythingButSoftStop) {
+  start({{"policy.spec_file", std::string(QUAD_POLICY_YAML)}, {"policy.package_dir", std::string(QUAD_MODEL_DIR)},
+         {"policy.mode", "inline"}});
+  ASSERT_TRUE(activate());
+  update(10);
+  for (const uint8_t mode : {Req::MODE_PASSIVE, Req::MODE_STAND, Req::MODE_WALK, Req::MODE_CLEAR}) {
+    std::string message;
+    EXPECT_FALSE(request(mode, &message)) << "mode " << int(mode);
+    EXPECT_EQ(message, "Init 상태입니다. 안전검사를 마치고 Passive가 되면 다시 요청하세요") << "mode " << int(mode);
+  }
+  EXPECT_TRUE(request(Req::MODE_DAMPING));
+  const QuadState stopped = state_after_update();
+  EXPECT_EQ(stopped.state, QuadState::STATE_ERROR);
+  EXPECT_EQ(stopped.fault_code, QuadState::FAULT_OPERATOR_STOP);
+}
+
+// ACCEPTANCE.md 2.5 (V-03), every cell: whether the service accepts the request, the states the robot then passes
+// through (rule 2: none skipped), and the goal it rests with. "거절" is accepted == false; "무시" and "변화 없음" are
+// accepted and change nothing, also not later: after an ignored CLEAR a soft stop must stay in Error.
+TEST_F(QuadControllerTest, RequestTableMatchesAcceptance) {
+  start({{"policy.spec_file", std::string(QUAD_POLICY_YAML)}, {"policy.package_dir", std::string(QUAD_MODEL_DIR)},
+         {"policy.mode", "inline"}});
+  using S = State;
+  struct Cell { At at; uint8_t mode; bool accepted; std::vector<S> path; };
+  const uint8_t P = Req::MODE_PASSIVE, ST = Req::MODE_STAND, W = Req::MODE_WALK, D = Req::MODE_DAMPING,
+                C = Req::MODE_CLEAR;
+  const std::vector<Cell> table = {
+      {At::Init, P, false, {S::Init, S::Passive}},
+      {At::Init, ST, false, {S::Init, S::Passive}},
+      {At::Init, W, false, {S::Init, S::Passive}},
+      {At::Init, D, true, {S::Init, S::Error}},
+      {At::Init, C, false, {S::Init, S::Passive}},
+
+      {At::Passive, P, true, {S::Passive}},
+      {At::Passive, ST, true, {S::Passive, S::StandUp, S::Stand}},
+      {At::Passive, W, true, {S::Passive, S::StandUp, S::Stand, S::AlignJoin, S::Walk}},
+      {At::Passive, D, true, {S::Passive, S::Error}},
+      {At::Passive, C, true, {S::Passive}},
+
+      {At::StandUp, P, true, {S::StandUp, S::Stand, S::SitDown, S::Passive}},
+      {At::StandUp, ST, true, {S::StandUp, S::Stand}},
+      {At::StandUp, W, true, {S::StandUp, S::Stand, S::AlignJoin, S::Walk}},
+      {At::StandUp, D, true, {S::StandUp, S::Error}},
+      {At::StandUp, C, true, {S::StandUp, S::Stand}},
+
+      {At::Stand, P, true, {S::Stand, S::SitDown, S::Passive}},
+      {At::Stand, ST, true, {S::Stand}},
+      {At::Stand, W, true, {S::Stand, S::AlignJoin, S::Walk}},
+      {At::Stand, D, true, {S::Stand, S::Error}},
+      {At::Stand, C, true, {S::Stand}},
+
+      {At::AlignBeforeJoin, P, true, {S::AlignJoin, S::Stand, S::SitDown, S::Passive}},
+      {At::AlignBeforeJoin, ST, true, {S::AlignJoin, S::Stand}},
+      {At::AlignBeforeJoin, W, true, {S::AlignJoin, S::Walk}},
+      {At::AlignBeforeJoin, D, true, {S::AlignJoin, S::Error}},
+      {At::AlignBeforeJoin, C, true, {S::AlignJoin, S::Walk}},
+
+      {At::AlignJoining, P, true, {S::AlignJoin, S::Walk, S::Return, S::Stand, S::SitDown, S::Passive}},
+      {At::AlignJoining, ST, true, {S::AlignJoin, S::Walk, S::Return, S::Stand}},
+      {At::AlignJoining, W, true, {S::AlignJoin, S::Walk}},
+      {At::AlignJoining, D, true, {S::AlignJoin, S::Error}},
+      {At::AlignJoining, C, true, {S::AlignJoin, S::Walk}},
+
+      {At::Walk, P, true, {S::Walk, S::Return, S::Stand, S::SitDown, S::Passive}},
+      {At::Walk, ST, true, {S::Walk, S::Return, S::Stand}},
+      {At::Walk, W, true, {S::Walk}},
+      {At::Walk, D, true, {S::Walk, S::Error}},
+      {At::Walk, C, true, {S::Walk}},
+
+      {At::Return, P, true, {S::Return, S::Stand, S::SitDown, S::Passive}},
+      {At::Return, ST, true, {S::Return, S::Stand}},
+      {At::Return, W, true, {S::Return, S::Stand, S::AlignJoin, S::Walk}},
+      {At::Return, D, true, {S::Return, S::Error}},
+      {At::Return, C, true, {S::Return, S::Stand}},
+
+      {At::SitDown, P, true, {S::SitDown, S::Passive}},
+      {At::SitDown, ST, true, {S::SitDown, S::Passive, S::StandUp, S::Stand}},
+      {At::SitDown, W, true, {S::SitDown, S::Passive, S::StandUp, S::Stand, S::AlignJoin, S::Walk}},
+      {At::SitDown, D, true, {S::SitDown, S::Error}},
+      {At::SitDown, C, true, {S::SitDown, S::Passive}},
+
+      {At::Error, P, true, {S::Error}},
+      {At::Error, ST, false, {S::Error}},
+      {At::Error, W, false, {S::Error}},
+      {At::Error, D, true, {S::Error}},
+      {At::Error, C, true, {S::Error, S::Init, S::Passive}},
+  };
+  ASSERT_EQ(table.size(), 50u);
+  for (std::size_t k = 0; k < table.size(); ++k) {
+    const Cell& cell = table[k];
+    const std::string where = "row " + std::to_string(k / 5 + 1) + ", mode " + std::to_string(cell.mode);
+    reach(cell.at);
+    ASSERT_FALSE(HasFatalFailure()) << where;
+    ASSERT_EQ(controller_->state(), cell.path.front()) << where;
+    EXPECT_EQ(request(cell.mode), cell.accepted) << where;
+    EXPECT_EQ(names(follow_path(cell.path)), names(cell.path)) << where;
+    const S rest = cell.path.back();
+    const uint8_t goal = rest == S::Stand ? Req::MODE_STAND : rest == S::Walk ? Req::MODE_WALK : Req::MODE_PASSIVE;
+    EXPECT_EQ(state_after_update().goal_mode, goal) << where;
+    if (cell.mode == C && cell.at != At::Error) {
+      ASSERT_TRUE(request(Req::MODE_DAMPING)) << where;
+      step(1 + 2 * kSettleTicks);   // still: a CLEAR kept from before would take
+      EXPECT_EQ(controller_->state(), S::Error) << where;
+    }
+  }
+}
+
+// Review Focus 2: several requests between two ticks, the last one counts.
+TEST_F(QuadControllerTest, LastOfSeveralRequestsInOneTickWins) {
+  start({{"policy.spec_file", std::string(QUAD_POLICY_YAML)}, {"policy.package_dir", std::string(QUAD_MODEL_DIR)},
+         {"policy.mode", "inline"}});
+  reach(At::Stand);
+  ASSERT_FALSE(HasFatalFailure());
+  for (const uint8_t mode : {Req::MODE_STAND, Req::MODE_WALK, Req::MODE_STAND}) ASSERT_TRUE(request(mode));
+  EXPECT_EQ(names(follow_path({State::Stand})), names({State::Stand}));
+  EXPECT_EQ(state_after_update().goal_mode, Req::MODE_STAND);
+
+  for (const uint8_t mode : {Req::MODE_WALK, Req::MODE_PASSIVE, Req::MODE_WALK}) ASSERT_TRUE(request(mode));
+  EXPECT_EQ(names(follow_path({State::Stand, State::AlignJoin, State::Walk})),
+            names({State::Stand, State::AlignJoin, State::Walk}));
+}
+
+// One CAN bus per leg, [FL, FR, RL, RR]; an error on any of them stops the robot (DESIGN.md 10).
+TEST_F(QuadControllerTest, BusFaultReachesCore) {
+  start();
+  ASSERT_TRUE(activate());
+  update(kInitTicks);
+  for (const char* bus : {"bus_FL", "bus_FR", "bus_RL", "bus_RR"}) {
+    ASSERT_EQ(state_after_update().state, QuadState::STATE_PASSIVE) << bus;
+    set(std::string(bus) + "/fault", 1);
+    const QuadState error = state_after_update();
+    EXPECT_EQ(error.state, QuadState::STATE_ERROR) << bus;
+    EXPECT_EQ(error.fault_code, QuadState::FAULT_CAN_BUS_ERROR) << bus;
+    EXPECT_EQ(error.last_stop_detail, "CAN_BUS_ERROR") << bus;
+    set(std::string(bus) + "/fault", 0);
+    update(kSettleTicks);
+    ASSERT_TRUE(request(Req::MODE_CLEAR)) << bus;
+    update(kInitTicks);
+  }
+}
+
+// FSM-19: every activation runs the checks again. With the IMU gone the robot waits in Init and times out (T-02).
+TEST_F(QuadControllerTest, ReactivationStartsInInit) {
+  start();
+  ASSERT_TRUE(activate());
+  EXPECT_EQ(state_after_update().state, QuadState::STATE_INIT);
+  update(kInitTicks);
+  ASSERT_EQ(state_after_update().state, QuadState::STATE_PASSIVE);
+
+  ASSERT_EQ(controller_->get_node()->deactivate().label(), "inactive");
+  set("imu/orientation.w", 0);
+  drain();
+  ASSERT_TRUE(activate());
+  EXPECT_EQ(state_after_update().state, QuadState::STATE_INIT);
+  update(std::lround(kDefault.init_timeout_s / kDefault.dt) - 3);
+  EXPECT_EQ(state_after_update().state, QuadState::STATE_INIT);
+  const QuadState timeout = state_after_update();
+  EXPECT_EQ(timeout.state, QuadState::STATE_ERROR);
+  EXPECT_EQ(timeout.fault_code, QuadState::FAULT_INIT_TIMEOUT);
+  EXPECT_EQ(timeout.last_stop_detail, "INIT_TIMEOUT");
+}
+
+// PUB-03: the 1 Hz /diagnostics status shows the latest tick, the joint temperatures and the cancelled requests.
+TEST_F(QuadControllerTest, DiagnosticsShowTheLatestTick) {
+  start();
+  std::optional<diagnostic_msgs::msg::DiagnosticStatus> status;
+  const auto sub = probe_->create_subscription<diagnostic_msgs::msg::DiagnosticArray>(
+      "/diagnostics", 10, [&](const diagnostic_msgs::msg::DiagnosticArray& msg) {
+        for (const auto& s : msg.status)
+          if (s.name == "quad_controller: state") status = s;
+      });
+  const auto value = [&](const std::string& key) {
+    for (const auto& kv : status->values)
+      if (kv.key == key) return kv.value;
+    return std::string("(missing)");
+  };
+  ASSERT_TRUE(activate());
+  update(kInitTicks);
+  ASSERT_EQ(state_after_update().state, QuadState::STATE_PASSIVE);
+  set("imu/orientation.w", 0);   // Passive does not check the IMU, but a stand-up needs it (T-03)
+  ASSERT_TRUE(request(Req::MODE_STAND));
+  update(2);
+  const auto cancelled = [&] { return status && value("cancelled_requests") == "1"; };
+  for (int n = 0; n < 300 && !cancelled(); ++n) {
+    executor_.spin_some();
+    std::this_thread::sleep_for(10ms);
+  }
+  ASSERT_TRUE(cancelled()) << "no /diagnostics with the cancelled request within 3 s";
+  EXPECT_EQ(status->level, diagnostic_msgs::msg::DiagnosticStatus::OK);
+  EXPECT_EQ(value("state"), "PASSIVE");
+  EXPECT_EQ(value("max_motor_temperature"), "41.0");   // joint 11
+  EXPECT_EQ(value("waiting_for"), "");
 }

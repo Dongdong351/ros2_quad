@@ -9,6 +9,7 @@
 
 #include "pluginlib/class_list_macros.hpp"
 #include "quad_controller/config_loader.hpp"
+#include "quad_controller/diagnostics.hpp"
 #include "quad_policy/observation.hpp"
 #include "quad_policy/policy.hpp"
 
@@ -23,7 +24,6 @@ using controller_interface::return_type;
 using quad_core::kNumJoints;
 
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
-constexpr double kOverheatC = 135.0;   // DESIGN.md 11.4 warning temperature
 constexpr int kImuValues = 10;         // orientation xyzw, angular velocity xyz, linear acceleration xyz
 
 // Per joint, in this order: command_interfaces_[5 i + k], state_interfaces_[stride i + k].
@@ -32,12 +32,8 @@ constexpr std::array<const char*, 7> kStates = {"position", "velocity", "effort"
 constexpr std::array<const char*, 11> kImuStates = {
     "orientation.x", "orientation.y", "orientation.z", "orientation.w", "angular_velocity.x", "angular_velocity.y",
     "angular_velocity.z", "linear_acceleration.x", "linear_acceleration.y", "linear_acceleration.z", "age"};
-// quad_msgs/QuadState FAULT_* names, indexed by quad_core::Fault.
-constexpr std::array<const char*, 14> kFaultNames = {
-    "", "JOINT_FEEDBACK_LOST", "MOTOR_FAULT", "MOTOR_NOT_RUNNING", "JOINT_LIMIT", "JOINT_VELOCITY", "IMU_STALE",
-    "TILT", "POLICY_INVALID", "POLICY_LATE", "LOOP_OVERRUN", "INPUT_INVALID", "OPERATOR_STOP", "IK_FAILED"};
-static_assert(kFaultNames.size() == static_cast<std::size_t>(quad_core::Fault::IkFailed) + 1,
-              "kFaultNames must name every quad_core::Fault");
+// One CAN bus per leg, after the IMU, only with has_motor_status (DESIGN.md 10); in simulation every bus is healthy.
+constexpr std::array<const char*, quad_core::kNumLegs> kBuses = {"bus_FL", "bus_FR", "bus_RL", "bus_RR"};
 
 // fault and mode: anything but an exact integer in [0, 255] becomes 255, which is neither "no fault" (0)
 // nor "running" (2).
@@ -97,6 +93,8 @@ InterfaceConfiguration QuadController::state_interface_configuration() const {
     for (std::size_t k = 0; k < per_joint; ++k) config.names.push_back(joint + "/" + kStates[k]);
   for (int k = 0; k < (has_motor_status_ ? kImuValues + 1 : kImuValues); ++k)
     config.names.push_back(imu_name_ + "/" + kImuStates[k]);
+  if (has_motor_status_)
+    for (const char* bus : kBuses) config.names.push_back(std::string(bus) + "/fault");
   return config;
 }
 
@@ -171,6 +169,8 @@ CallbackReturn QuadController::on_configure(const rclcpp_lifecycle::State&) {
       node->create_publisher<quad_msgs::msg::QuadState>("/quad_state", rclcpp::QoS(10)));
   debug_pub_ = std::make_unique<realtime_tools::RealtimePublisher<quad_msgs::msg::QuadDebug>>(
       node->create_publisher<quad_msgs::msg::QuadDebug>("/quad_debug", rclcpp::QoS(10)));
+  diagnostics_pub_ = node->create_publisher<diagnostic_msgs::msg::DiagnosticArray>("/diagnostics", rclcpp::QoS(10));
+  diagnostics_timer_ = node->create_wall_timer(std::chrono::seconds(1), [this] { publish_diagnostics(); });
   // Copying a detail into this string in update() then never allocates.
   state_pub_->lock();
   state_pub_->msg_.last_stop_detail.reserve(longest);
@@ -188,8 +188,9 @@ void QuadController::reset_requests() {
 CallbackReturn QuadController::on_activate(const rclcpp_lifecycle::State&) {
   const std::size_t per_joint = has_motor_status_ ? kStates.size() : 3;
   const std::size_t imu = has_motor_status_ ? kImuValues + 1 : kImuValues;
+  const std::size_t buses = has_motor_status_ ? kBuses.size() : 0;
   if (command_interfaces_.size() != kNumJoints * kCommands.size() ||
-      state_interfaces_.size() != kNumJoints * per_joint + imu) {
+      state_interfaces_.size() != kNumJoints * per_joint + imu + buses) {
     RCLCPP_ERROR(get_node()->get_logger(), "interfaces were not assigned");
     return CallbackReturn::ERROR;
   }
@@ -220,6 +221,7 @@ CallbackReturn QuadController::on_activate(const rclcpp_lifecycle::State&) {
   taken_.reset();
   applied_action_raw_ = {};
   state_.store(quad_core::State::Init);
+  ++activation_;
   reset_requests();
   active_.store(true);   // last: no request may arrive before the reset above
   return CallbackReturn::SUCCESS;
@@ -253,11 +255,19 @@ void QuadController::on_set_mode(const std::shared_ptr<SetMode::Request>& reques
     response->message = "제어기가 활성 상태가 아닙니다";
     return;
   }
+  // ACCEPTANCE.md 2.5. A request accepted as "무시" or "변화 없음" is not stored, so it cannot act later. Error ends
+  // only with a clear stored here: a CLEAR or PASSIVE seen in Error is taken in Error.
+  const quad_core::State state = state_.load();
+  const bool init = state == quad_core::State::Init, error = state == quad_core::State::Error;
+  if (init && request->mode != Req::MODE_DAMPING) {   // FSM-23
+    response->message = "Init 상태입니다. 안전검사를 마치고 Passive가 되면 다시 요청하세요";
+    return;
+  }
   switch (request->mode) {
     case Req::MODE_PASSIVE:
     case Req::MODE_STAND:
     case Req::MODE_WALK: {
-      if (request->mode != Req::MODE_PASSIVE && state_.load() == quad_core::State::Error) {
+      if (request->mode != Req::MODE_PASSIVE && error) {
         response->message = "Error 상태입니다. 먼저 MODE_CLEAR로 해제하세요";
         return;
       }
@@ -265,6 +275,7 @@ void QuadController::on_set_mode(const std::shared_ptr<SetMode::Request>& reques
         response->message = "정책이 준비되지 않았습니다";
         return;
       }
+      if (error) break;   // PASSIVE: Error's goal already
       uint64_t old = goal_.load();
       while (!goal_.compare_exchange_weak(old, (((old >> 8) + 1) << 8) | request->mode)) {
       }
@@ -274,7 +285,7 @@ void QuadController::on_set_mode(const std::shared_ptr<SetMode::Request>& reques
       damping_request_.store(true);
       break;
     case Req::MODE_CLEAR:
-      clear_request_.store(true);
+      if (error) clear_request_.store(true);
       break;
     default:
       response->message = "알 수 없는 모드입니다: " + std::to_string(request->mode);
@@ -314,6 +325,9 @@ return_type QuadController::update(const rclcpp::Time& time, const rclcpp::Durat
   input.imu.angular_velocity = {value(imu + 4), value(imu + 5), value(imu + 6)};
   input.imu.linear_acceleration = {value(imu + 7), value(imu + 8), value(imu + 9)};
   input.imu.age_s = has_motor_status_ ? value(imu + 10) : 0.0;
+  if (has_motor_status_)
+    for (int k = 0; k < quad_core::kNumLegs; ++k) input.bus_fault[k] = to_code(value(imu + 11 + k)) != 0;
+  input.policy_ready = policy_ != nullptr;   // load_policy checked hash and dimensions and warmed up in on_configure
 
   auto& command = input.command;
   const uint64_t goal = goal_.load();
@@ -347,7 +361,39 @@ return_type QuadController::update(const rclcpp::Time& time, const rclcpp::Durat
   state_.store(output.status.state);
   if (output.status.fault != quad_core::Fault::None) last_stop_joint_ = output.status.fault_joint;
   if (input.tick % publish_every_ == 0) publish(time, input, output);
+
+  DiagnosticSnapshot snapshot;
+  snapshot.state = output.status.state;
+  snapshot.fault = output.status.fault;
+  snapshot.last_stop = output.status.last_stop;
+  snapshot.init_waiting = output.status.init_waiting;
+  snapshot.cancelled_requests = output.status.cancelled_request_count;
+  snapshot.loop_overruns = loop_overrun_count_;
+  snapshot.policy_deadline_misses = output.status.policy_deadline_miss_count;
+  snapshot.max_motor_temperature = -std::numeric_limits<double>::infinity();
+  for (const auto& joint : input.joints)   // a NaN, once seen, stays
+    if (std::isnan(joint.temperature) || joint.temperature > snapshot.max_motor_temperature)
+      snapshot.max_motor_temperature = joint.temperature;
+  snapshot.activation = activation_;
+  diagnostics_.write(snapshot);
   return return_type::OK;
+}
+
+void QuadController::publish_diagnostics() {
+  DiagnosticSnapshot snapshot;
+  if (!diagnostics_.read(snapshot)) return;   // no tick since the last status: inactive
+  if (snapshot.activation != logged_activation_) {
+    logged_activation_ = snapshot.activation;
+    logged_cancelled_ = 0;
+  }
+  if (snapshot.cancelled_requests > logged_cancelled_)   // FSM-25
+    RCLCPP_WARN(get_node()->get_logger(), "조건이 맞지 않아 목표 요청 %u개를 취소했습니다 (활성화 후 모두 %u개)",
+                snapshot.cancelled_requests - logged_cancelled_, snapshot.cancelled_requests);
+  logged_cancelled_ = snapshot.cancelled_requests;
+  diagnostic_msgs::msg::DiagnosticArray msg;
+  msg.header.stamp = get_node()->now();
+  msg.status.push_back(make_status(snapshot));
+  diagnostics_pub_->publish(msg);
 }
 
 void QuadController::publish(const rclcpp::Time& time, const quad_core::TickInput& input,
@@ -363,15 +409,6 @@ void QuadController::publish(const rclcpp::Time& time, const quad_core::TickInpu
     const auto fault = static_cast<std::size_t>(status.last_stop);
     const std::size_t joint = last_stop_joint_ >= 0 && last_stop_joint_ < kNumJoints ? last_stop_joint_ + 1 : 0;
     if (fault < stop_details_.size()) msg.last_stop_detail = stop_details_[fault][joint];
-    // A NaN temperature counts as overheated and makes the maximum NaN.
-    bool overheat = false;
-    double hottest = -std::numeric_limits<double>::infinity();
-    for (const auto& j : input.joints) {
-      overheat = overheat || !(j.temperature < kOverheatC);
-      if (std::isnan(j.temperature) || j.temperature > hottest) hottest = j.temperature;   // NaN then stays
-    }
-    msg.motor_overheat_warning = overheat;
-    msg.max_motor_temperature = static_cast<float>(hottest);
     // PUB-05: what the policy sees, after its dead zone.
     const auto command = quad_policy::apply_command_deadzone(status.velocity_command, command_deadzone_xy_);
     for (int k = 0; k < 3; ++k) msg.velocity_command[k] = static_cast<float>(command[k]);

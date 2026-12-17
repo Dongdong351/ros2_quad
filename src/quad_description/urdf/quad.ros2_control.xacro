@@ -89,5 +89,20 @@
         <xacro:imu_state name="age"/>
       </xacro:if>
     </sensor>
+
+    <!-- One CAN bus per leg (DESIGN.md 10): 0 healthy, 1 error. -->
+    <xacro:if value="${hardware == 'mock'}">
+      <xacro:macro name="bus" params="name">
+        <gpio name="${name}">
+          <state_interface name="fault">
+            <param name="initial_value">0</param>
+          </state_interface>
+        </gpio>
+      </xacro:macro>
+      <xacro:bus name="bus_FL"/>
+      <xacro:bus name="bus_FR"/>
+      <xacro:bus name="bus_RL"/>
+      <xacro:bus name="bus_RR"/>
+    </xacro:if>
   </ros2_control>
 </robot>
