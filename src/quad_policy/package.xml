@@ -10,7 +10,7 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
   <depend>yaml-cpp</depend>
   <depend>libssl-dev</depend>
-  <!-- LibTorch (CPU) has no rosdep key: it comes from the PyTorch wheel, see ros2/README.md. -->
+  <depend>onnxruntime_vendor</depend>
 
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>nlohmann-json-dev</test_depend>

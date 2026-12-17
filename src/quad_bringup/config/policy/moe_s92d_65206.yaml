@@ -1,0 +1,16 @@
+# Model spec for s92d / model_65206 (models/s92d_65206: real_controller_config.json, policy_contract.json).
+# Joint arrays: [FL, FR, RL, RR] x [hip_roll, hip_pitch, knee_pitch]. Angles rad, gains N·m/rad and N·m·s/rad.
+# quad_policy test_spec checks these values against the package (test/reference_s92d.json).
+name: moe_s92d_65206
+model_file: policy.onnx        # relative to the policy package directory given at run time (policy_package)
+sha256: "5848251e4ead47ab145cea29ef0352aafd0475a7c69efea68c5e2576644d259e"   # policy.onnx, also in the package SHA256SUMS
+policy_period_ticks: 10        # 500 Hz / 10 = the package's 50 Hz
+history_length: 10
+observation: { clip: 100.0, angular_velocity_scale: 0.25, joint_velocity_scale: 0.05, command_deadzone_xy: 0.15 }
+action: { scale: 0.25, clip: 100.0 }
+default_pose: [0.0, -0.6, 0.3, 0.0, 0.6, -0.3, 0.0, -0.6, 0.3, 0.0, 0.6, -0.3]
+joint_lower:  [-0.38, -1.8, 0.05, -0.46, -1.2, -1.57, -0.46, -1.8, 0.05, -0.38, -1.2, -1.57]
+joint_upper:  [0.46, 1.2, 1.57, 0.38, 1.8, -0.05, 0.38, 1.2, 1.57, 0.46, 1.8, -0.05]
+kp: [60, 85, 70, 60, 85, 70, 60, 85, 70, 60, 85, 70]
+kd: [3.5, 3.0, 3.0, 3.5, 3.0, 3.0, 3.5, 3.0, 3.0, 3.5, 3.0, 3.0]
+command_limits: [0.4, 0.4, 0.5235987756]   # vx, vy m/s, wz rad/s; deployment limits, not part of the package

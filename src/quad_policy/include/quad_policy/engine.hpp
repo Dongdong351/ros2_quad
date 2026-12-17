@@ -14,9 +14,9 @@ class Engine {
   virtual bool infer(std::span<const float> observation, std::span<float> action) = 0;
 };
 
-// TorchScript model on the CPU, one intra-op thread. Checks that a zero input of input_dim gives output_dim
-// values. Never throws; on failure returns nullptr and, if error is given, the reason.
-std::unique_ptr<Engine> make_torch_engine(const std::filesystem::path& model_file, int input_dim, int output_dim,
-                                          std::string* error);
+// ONNX model on the CPU with ONNX Runtime, one thread, sequential. Checks that a zero input of input_dim gives
+// output_dim values. Never throws; on failure returns nullptr and, if error is given, the reason.
+std::unique_ptr<Engine> make_onnx_engine(const std::filesystem::path& model_file, int input_dim, int output_dim,
+                                         std::string* error);
 
 }  // namespace quad_policy

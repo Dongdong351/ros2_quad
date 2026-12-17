@@ -11,7 +11,7 @@ using namespace quad_policy;
 
 namespace {
 
-// Term layout from the c14 contract: start offsets for history 10, and sizes.
+// Term layout from the s92d contract: start offsets for history 10, and sizes.
 constexpr int kStart[6] = {0, 30, 60, 90, 210, 330};
 constexpr int kSize[6] = {3, 3, 3, 12, 12, 12};
 constexpr int kHistory = 10;
@@ -42,7 +42,7 @@ void expect_all_steps_equal(const ObservationBuilder& b) {
 }  // namespace
 
 TEST(Observation, LayoutIsTermMajor) {
-  const Spec spec = c14_spec();
+  const Spec spec = s92d_spec();
   ObservationBuilder b(spec);
   Sample s;
   s.angular_velocity = {1 / 0.25, 2 / 0.25, 3 / 0.25};
@@ -54,7 +54,7 @@ TEST(Observation, LayoutIsTermMajor) {
 }
 
 TEST(Observation, ClipsBeforeScaling) {
-  ObservationBuilder b(c14_spec());
+  ObservationBuilder b(s92d_spec());
   Sample s;
   s.angular_velocity.fill(400); s.projected_gravity.fill(400); s.velocity_command.fill(400);
   s.q.fill(400); s.dq.fill(400);
@@ -68,7 +68,7 @@ TEST(Observation, ClipsBeforeScaling) {
 }
 
 TEST(Observation, DeadzoneZeroesXyButKeepsYaw) {
-  ObservationBuilder b(c14_spec());
+  ObservationBuilder b(s92d_spec());
   const auto newest_command = [&](std::array<double, 3> command) {
     Sample s;
     s.velocity_command = command;
@@ -82,7 +82,7 @@ TEST(Observation, DeadzoneZeroesXyButKeepsYaw) {
 }
 
 TEST(Observation, FirstPushFillsWholeHistory) {
-  const Spec spec = c14_spec();
+  const Spec spec = s92d_spec();
   ObservationBuilder b(spec);
   std::array<float, 12> a;
   b.push(numbered(spec, 1, a), a);   // a new builder starts reset
@@ -97,7 +97,7 @@ TEST(Observation, FirstPushFillsWholeHistory) {
 }
 
 TEST(Observation, OldestStepComesFirst) {
-  const Spec spec = c14_spec();
+  const Spec spec = s92d_spec();
   ObservationBuilder b(spec);
   std::array<float, 12> a;
   for (int k = 0; k <= 10; ++k) b.push(numbered(spec, k, a), a);
@@ -112,7 +112,7 @@ TEST(Observation, OldestStepComesFirst) {
 TEST(Observation, MatchesFixtureTrace) {
   const auto& trace = reference()["trace"];
   ASSERT_EQ(trace.size(), 40u);
-  ObservationBuilder b(c14_spec());
+  ObservationBuilder b(s92d_spec());
   std::array<float, 12> last_action{};
   for (std::size_t step = 0; step < trace.size(); ++step) {
     const auto& t = trace[step];

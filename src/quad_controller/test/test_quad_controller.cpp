@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <cstdlib>
 #include <cmath>
 #include <functional>
 #include <map>
@@ -291,9 +290,7 @@ TEST_F(QuadControllerTest, WalkNeedsAPolicyAndReactivationStartsOver) {
 // reference pose (the align move ends there and the plant follows exactly), so its whole observation is known.
 // The test runs the same policy on that observation and compares action_raw; a swapped component changes it.
 TEST_F(QuadControllerTest, ImuReachesThePolicyInPlace) {
-  const char* package = std::getenv("QUAD_POLICY_PACKAGE");
-  if (!package) GTEST_SKIP() << "QUAD_POLICY_PACKAGE not set";
-  start({{"policy.spec_file", std::string(QUAD_POLICY_YAML)}, {"policy.package_dir", std::string(package)},
+  start({{"policy.spec_file", std::string(QUAD_POLICY_YAML)}, {"policy.package_dir", std::string(QUAD_MODEL_DIR)},
          {"policy.mode", "inline"}});
   // Asymmetric: roll 0.08, pitch -0.05, yaw 0.6, so w, x, y, z all differ; angular velocity distinct per axis.
   const Eigen::Quaterniond orientation(Eigen::AngleAxisd(0.6, Eigen::Vector3d::UnitZ()) *
@@ -309,7 +306,7 @@ TEST_F(QuadControllerTest, ImuReachesThePolicyInPlace) {
   ASSERT_TRUE(request(Req::MODE_WALK));
 
   std::string error;
-  auto policy = quad_policy::load_policy(QUAD_POLICY_YAML, package, &error);
+  auto policy = quad_policy::load_policy(QUAD_POLICY_YAML, QUAD_MODEL_DIR, &error);
   ASSERT_TRUE(policy) << error;
   const auto& pose = policy->spec().default_pose;
   // The plant follows the commanded position exactly; fast until the align move reaches the reference pose.
