@@ -59,9 +59,10 @@ void operator delete[](void* p, std::size_t, std::align_val_t) noexcept { std::f
 
 namespace {
 constexpr int kMaxTicks = 20000;
-const std::vector<State> kScenarioStates = {State::Passive, State::StandUp, State::Stand,   State::AlignJoin,
-                                            State::Walk,    State::Return,  State::Stand,   State::SitDown,
-                                            State::Passive, State::Error,   State::Passive};
+const std::vector<State> kScenarioStates = {State::Init,   State::Passive, State::StandUp, State::Stand,
+                                            State::AlignJoin, State::Walk,  State::Return,  State::Stand,
+                                            State::SitDown, State::Passive, State::Error,   State::Init,
+                                            State::Passive};
 
 std::vector<State> state_sequence(const std::vector<TickOutput>& outputs) {
   std::vector<State> states;
@@ -70,8 +71,8 @@ std::vector<State> state_sequence(const std::vector<TickOutput>& outputs) {
   return states;
 }
 
-// The inputs of a closed-loop run (FakePlant, FakePolicy answering one tick later): Passive → Walk with a velocity
-// command → Stand → Passive → motor fault → clear.
+// The inputs of a closed-loop run (FakePlant, FakePolicy answering one tick later): Init → Passive → Walk with a
+// velocity command → Stand → Passive → motor fault → clear → Init → Passive.
 std::vector<TickInput> record_scenario(const Config& c) {
   Core core(c);
   FakePlant plant(c, c.ready_pose);
@@ -82,7 +83,7 @@ std::vector<TickInput> record_scenario(const Config& c) {
   bool motor_fault = false;
   std::optional<PolicyOutput> mail;
   std::vector<TickInput> inputs;
-  State state = State::Passive;
+  State state = State::Init;
   const auto step = [&] {
     TickInput in = plant.next_input(inputs.size());
     in.command = command;
@@ -104,6 +105,7 @@ std::vector<TickInput> record_scenario(const Config& c) {
     ADD_FAILURE() << "state " << int(s) << " not reached in " << kMaxTicks << " ticks";
   };
   const auto request = [&](Mode goal) { command.goal = goal; ++command.goal_sequence; };
+  run_until(State::Passive);
   run(20);
   request(Mode::Walk);
   run_until(State::Walk);
@@ -222,7 +224,7 @@ TEST(CoreRt, TickDoesNotThrowOnGarbageInput) {
   std::optional<PolicyOutput> mail;
   std::set<State> visited, spoiled_in;
   std::set<Fault> faults;
-  State state = State::Passive;
+  State state = State::Init;
   for (uint64_t tick = 0; tick < 10000; ++tick) {
     // Blocks of 500 ticks: healthy, then a 20-tick burst of garbage in the joints, IMU or command (blocks 0–14).
     // The block's goals put the burst into Walk, Return, SitDown, StandUp or AlignJoin, and Stand, for each group.
@@ -234,7 +236,7 @@ TEST(CoreRt, TickDoesNotThrowOnGarbageInput) {
                       : script == 2 ? (t < 450 ? Mode::Stand : Mode::Passive)
                       : script == 3 ? (t < 250 ? Mode::Passive : Mode::Walk)
                                     : Mode::Stand;
-    // A request made in Error is dropped, so it is made again once the clear has led to Passive.
+    // A request made in Error or Init is dropped, so it is made again once the clear has led to Passive.
     if (goal != command.goal || (state == State::Passive && goal != Mode::Passive)) {
       command.goal = goal;
       ++command.goal_sequence;
@@ -267,7 +269,7 @@ TEST(CoreRt, TickDoesNotThrowOnGarbageInput) {
     ASSERT_NO_THROW(out = core.tick(in)) << "tick " << tick;
     for (int i = 0; i < kNumJoints; ++i) {
       const JointCommand& j = out.joints[i];
-      ASSERT_TRUE(c.joint_lower[i] <= j.q && j.q <= c.joint_upper[i]) << "tick " << tick << ", joint " << i;
+      ASSERT_TRUE(c.machine_lower[i] <= j.q && j.q <= c.machine_upper[i]) << "tick " << tick << ", joint " << i;
       ASSERT_TRUE(std::isfinite(j.dq) && std::isfinite(j.tau_ff)) << "tick " << tick << ", joint " << i;
       ASSERT_TRUE(j.kp >= 0 && std::isfinite(j.kp) && j.kd >= 0 && std::isfinite(j.kd))
           << "tick " << tick << ", joint " << i;
@@ -290,7 +292,7 @@ TEST(CoreRt, TickDoesNotThrowOnGarbageInput) {
     faults.insert(s.fault);
   }
   // Healthy stretches reach every state, garbage arrives in them, and more than one check catches it.
-  EXPECT_EQ(visited.size(), 8u);
+  EXPECT_EQ(visited.size(), 9u);
   for (State st : {State::Stand, State::Walk, State::Return, State::SitDown})
     EXPECT_TRUE(spoiled_in.contains(st)) << "no garbage in state " << int(st);
   EXPECT_TRUE(spoiled_in.contains(State::StandUp) || spoiled_in.contains(State::AlignJoin));

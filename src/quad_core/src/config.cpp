@@ -10,6 +10,9 @@ namespace quad_core {
 Config default_config() {
   Config c;
   c.legs = default_geometry();
+  // shortcut: 시뮬레이션 전용, 실기체는 CAL-01로 잰다 (W-1, 2026-12-16 설정값).
+  c.machine_lower = {-0.53, -2.19, -0.10,  -0.62, -1.49, -2.10,  -0.62, -2.19, -0.10,  -0.53, -1.49, -2.10};
+  c.machine_upper = { 0.62,  1.49,  2.10,   0.53,  2.19,  0.10,   0.53,  1.49,  2.10,   0.62,  2.19,  0.10};
   c.joint_lower = {-0.43633, -2.0944, 0,       -0.5236, -1.3963, -1.7453,
                    -0.5236,  -2.0944, 0,       -0.43633, -1.3963, -1.7453};
   c.joint_upper = {0.5236,  1.3963, 1.7453,  0.43633, 2.0944, 0,
@@ -45,6 +48,9 @@ std::optional<std::string> validate(const Config& c) {
   for (int i = 0; i < kNumJoints; ++i) {
     if (!(std::isfinite(c.joint_lower[i]) && std::isfinite(c.joint_upper[i]) && c.joint_lower[i] < c.joint_upper[i]))
       return joint_error(i, "joint_lower must be below joint_upper");
+    if (!(std::isfinite(c.machine_lower[i]) && std::isfinite(c.machine_upper[i]) &&
+          c.machine_lower[i] <= c.joint_lower[i] && c.joint_upper[i] <= c.machine_upper[i]))
+      return joint_error(i, "joint limits must lie within the machine limits");
     if (!inside_limits(c.ready_pose, i)) return joint_error(i, "ready_pose outside joint limits");
     if (!positive(c.joint_velocity_limit[i])) return joint_error(i, "velocity limit must be positive");
     if (!(kp_ok(c.stand_kp[i]) && kd_ok(c.stand_kd[i]) && kd_ok(c.damping_kd[i])))
@@ -62,6 +68,7 @@ std::optional<std::string> validate(const Config& c) {
       {"align_max_velocity", c.align_max_velocity}, {"align_max_acceleration", c.align_max_acceleration},
       {"gain_ramp_s", c.gain_ramp_s}, {"rise_s", c.rise_s}, {"sit_s", c.sit_s}, {"join_s", c.join_s},
       {"return_s", c.return_s}, {"walk_settle_s", c.walk_settle_s},
+      {"init_hold_s", c.init_hold_s}, {"init_timeout_s", c.init_timeout_s},
       {"command.vx_max", c.command.vx_max}, {"command.vy_max", c.command.vy_max},
       {"command.wz_max", c.command.wz_max}, {"command.vx_accel", c.command.vx_accel},
       {"command.vy_accel", c.command.vy_accel}, {"command.wz_accel", c.command.wz_accel},
@@ -71,12 +78,13 @@ std::optional<std::string> validate(const Config& c) {
       {"safety.policy_late_limit", double(c.safety.policy_late_limit)},
       {"safety.loop_overrun_limit", double(c.safety.loop_overrun_limit)},
       {"safety.joint_velocity_limit_ticks", double(c.safety.joint_velocity_limit_ticks)},
-      {"safety.clear_velocity_threshold", c.safety.clear_velocity_threshold}};
+      {"safety.clear_velocity_threshold", c.safety.clear_velocity_threshold},
+      {"safety.settle_window_s", c.safety.settle_window_s}};
   for (const auto& [name, value] : must_be_positive)
     if (!positive(value)) return std::string(name) + " must be positive";
 
-  if (!(c.safety.joint_limit_margin >= 0 && std::isfinite(c.safety.joint_limit_margin)))
-    return "safety.joint_limit_margin must be non-negative";
+  if (!(c.safety.settle_window_s / c.dt <= kSettleWindowMaxTicks))
+    return "safety.settle_window_s must be at most " + std::to_string(kSettleWindowMaxTicks) + " ticks";
   if (!(-1 <= c.safety.tilt_gravity_z_max && c.safety.tilt_gravity_z_max <= 1))
     return "safety.tilt_gravity_z_max must be within [-1, 1]";
   if (c.policy.enabled && !(1 <= c.policy.apply_delay_ticks && c.policy.apply_delay_ticks < c.policy.period_ticks))

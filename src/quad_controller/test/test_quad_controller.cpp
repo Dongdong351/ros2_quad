@@ -34,6 +34,9 @@ const std::vector<std::string> kNames = {"FL_hip_roll", "FL_hip_pitch", "FL_knee
                                          "FR_hip_pitch", "FR_knee_pitch", "RL_hip_roll", "RL_hip_pitch",
                                          "RL_knee_pitch", "RR_hip_roll", "RR_hip_pitch", "RR_knee_pitch"};
 const quad_core::Config kDefault = quad_core::default_config();
+// Updates from activation (or a clear) until Core leaves Init, when every input is healthy from the start.
+const int kInitTicks = std::lround(kDefault.init_hold_s / kDefault.dt);
+const int kSettleTicks = std::lround(kDefault.safety.settle_window_s / kDefault.dt);   // still before a clear
 
 // Distinct per joint, inside the joint limits and the motor gain range.
 double measured_q(int i) { return kDefault.ready_pose[i] + 0.003 * i; }
@@ -182,6 +185,7 @@ TEST_F(QuadControllerTest, InterfacesReachCoreAndEveryCommandLandsOnItsJoint) {
   EXPECT_FALSE(request(Req::MODE_STAND, &message)) << "refused while inactive";
   EXPECT_EQ(message, "제어기가 활성 상태가 아닙니다");
   ASSERT_TRUE(activate());
+  update(kInitTicks - 1);   // Init; the next update is its last tick
 
   // Passive: damping at the measured angle of the same joint.
   const QuadState passive = state_after_update();
@@ -225,6 +229,7 @@ TEST_F(QuadControllerTest, FaultOnOneJointNamesThatJoint) {
       {9, "velocity", -25.0, QuadState::FAULT_JOINT_VELOCITY, "JOINT_VELOCITY RR_hip_roll", 10},
   };
   ASSERT_TRUE(activate());
+  update(kInitTicks);
   for (const Case& c : cases) {
     const std::string where = std::string(c.interface) + " of " + kNames[c.joint];
     // From StandUp, where kp > 0, so the drop to damping shows.
@@ -243,9 +248,11 @@ TEST_F(QuadControllerTest, FaultOnOneJointNamesThatJoint) {
     std::string message;
     EXPECT_FALSE(request(Req::MODE_STAND, &message)) << where;
     EXPECT_EQ(message, "Error 상태입니다. 먼저 MODE_CLEAR로 해제하세요") << where;
-    // Clear for the next case.
+    // Clear for the next case: the joints must be still for a whole window, and a clear leads through Init.
     set(kNames[c.joint] + "/" + c.interface, good);
+    update(kSettleTicks);
     ASSERT_TRUE(request(Req::MODE_CLEAR)) << where;
+    update(kInitTicks);   // the clearing tick, then Init
     ASSERT_EQ(state_after_update().state, QuadState::STATE_PASSIVE) << where;
   }
 }
@@ -253,6 +260,7 @@ TEST_F(QuadControllerTest, FaultOnOneJointNamesThatJoint) {
 TEST_F(QuadControllerTest, WalkNeedsAPolicyAndReactivationStartsOver) {
   start();
   ASSERT_TRUE(activate());
+  update(kInitTicks);
   std::string message;
   EXPECT_FALSE(request(Req::MODE_WALK, &message));
   EXPECT_EQ(message, "정책이 준비되지 않았습니다");
@@ -303,6 +311,7 @@ TEST_F(QuadControllerTest, ImuReachesThePolicyInPlace) {
   set("imu/orientation.w", orientation.w());
   for (int k = 0; k < 3; ++k) set(std::string("imu/angular_velocity.") + "xyz"[k], angular_velocity[k]);
   ASSERT_TRUE(activate());
+  update(kInitTicks);
   ASSERT_TRUE(request(Req::MODE_WALK));
 
   std::string error;

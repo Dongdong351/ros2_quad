@@ -195,7 +195,7 @@ CallbackReturn QuadController::on_activate(const rclcpp_lifecycle::State&) {
     if (!is_double(interface)) return CallbackReturn::ERROR;
   for (const auto& interface : state_interfaces_)
     if (!is_double(interface)) return CallbackReturn::ERROR;
-  // A fresh Core in Passive, and nothing left over from before: an old goal would make the robot stand up by itself.
+  // A fresh Core in Init, and nothing left over from before: an old goal would make the robot stand up by itself.
   // The tick restarts at 0, so the runner must not deliver a result from before either.
   try {
     core_.emplace(config_);
@@ -210,7 +210,7 @@ CallbackReturn QuadController::on_activate(const rclcpp_lifecycle::State&) {
   last_q_ = config_.ready_pose;   // Core's own starting target
   taken_.reset();
   applied_action_raw_ = {};
-  state_.store(quad_core::State::Passive);
+  state_.store(quad_core::State::Init);
   reset_requests();
   active_.store(true);   // last: no request may arrive before the reset above
   return CallbackReturn::SUCCESS;

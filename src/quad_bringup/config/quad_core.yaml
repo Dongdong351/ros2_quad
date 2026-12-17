@@ -4,6 +4,10 @@
 quad_controller:
   ros__parameters:
     dt: 0.002
+    # Machine limits: the fault check and every output. Simulation only (W-1, 2026-12-16); measure the robot with CAL-01.
+    machine_lower: [-0.53, -2.19, -0.10, -0.62, -1.49, -2.10, -0.62, -2.19, -0.10, -0.53, -1.49, -2.10]
+    machine_upper: [0.62, 1.49, 2.10, 0.53, 2.19, 0.10, 0.53, 1.49, 2.10, 0.62, 2.19, 0.10]
+    # Operating limits: the ready and stand poses must lie within them
     joint_lower: [-0.43633, -2.0944, 0.0, -0.5236, -1.3963, -1.7453, -0.5236, -2.0944, 0.0, -0.43633, -1.3963, -1.7453]
     joint_upper: [0.5236, 1.3963, 1.7453, 0.43633, 2.0944, 0.0, 0.43633, 1.3963, 1.7453, 0.5236, 2.0944, 0.0]
     # rad/s, below the motor feedback range (RS03 ±20, RS04 ±15) so that saturated feedback counts as over
@@ -24,6 +28,8 @@ quad_controller:
     join_s: 1.0
     return_s: 2.0
     walk_settle_s: 0.5               # s of zero velocity command in WALK before RETURN
+    init_hold_s: 0.2                 # s every INIT check must pass in a row before PASSIVE
+    init_timeout_s: 5.0              # s in INIT before ERROR (INIT_TIMEOUT)
     command:
       vx_max: 0.4                    # m/s
       vy_max: 0.4                    # m/s
@@ -35,10 +41,10 @@ quad_controller:
       timeout_s: 0.5                 # /cmd_vel older than this counts as zero
     safety:
       feedback_age_limit_ticks: 10   # control ticks
-      joint_limit_margin: 0.1        # rad beyond the joint limits
       imu_stale_s: 0.1
       tilt_gravity_z_max: -0.5       # projected gravity z; above this is a tilt fault
       policy_late_limit: 3           # consecutive late policy results
       loop_overrun_limit: 5          # consecutive overrun ticks
       joint_velocity_limit_ticks: 10 # consecutive ticks over joint_velocity_limit
-      clear_velocity_threshold: 0.1  # rad/s every joint must be below to clear an error
+      clear_velocity_threshold: 0.1  # rad/s every joint's mean velocity must be within to clear an error
+      settle_window_s: 0.2           # s the mean velocity for a clear is taken over (at most 250 ticks)

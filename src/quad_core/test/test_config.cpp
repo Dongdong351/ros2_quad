@@ -66,3 +66,42 @@ TEST(Config, JointVelocityLimitTicks) {
   c.safety.joint_velocity_limit_ticks = 0;
   EXPECT_NE(validate(c), std::nullopt);
 }
+
+TEST(Config, MachineLimitsDefault) {   // W-1, 시뮬레이션 전용 값(2026-12-16)
+  const Config c = default_config();
+  EXPECT_EQ(c.machine_lower, (JointArray{-0.53, -2.19, -0.10, -0.62, -1.49, -2.10, -0.62, -2.19, -0.10, -0.53, -1.49, -2.10}));
+  EXPECT_EQ(c.machine_upper, (JointArray{0.62, 1.49, 2.10, 0.53, 2.19, 0.10, 0.53, 1.49, 2.10, 0.62, 2.19, 0.10}));
+}
+TEST(Config, InitAndSettleDefaults) {
+  const Config c = default_config();
+  EXPECT_EQ(c.init_hold_s, 0.2);
+  EXPECT_EQ(c.init_timeout_s, 5.0);
+  EXPECT_EQ(c.safety.settle_window_s, 0.2);
+  EXPECT_EQ(c.safety.clear_velocity_threshold, 0.1);
+}
+TEST(Config, RejectsOperatingLimitsOutsideMachineLimits) {
+  auto c = default_config(); c.joint_lower = c.machine_lower; c.joint_upper = c.machine_upper;
+  EXPECT_EQ(validate(c), std::nullopt);   // 같으면 안이다
+  c = default_config(); c.joint_upper[2] = std::nextafter(c.machine_upper[2], 10.0);
+  EXPECT_NE(validate(c), std::nullopt);
+  c = default_config(); c.joint_lower[6] = std::nextafter(c.machine_lower[6], -10.0);
+  EXPECT_NE(validate(c), std::nullopt);
+  c = default_config(); c.machine_upper[0] = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_NE(validate(c), std::nullopt);
+}
+TEST(Config, RejectsNonPositiveInitAndSettleTimes) {
+  for (double v : {0.0, -0.1, std::numeric_limits<double>::quiet_NaN()}) {
+    auto c = default_config(); c.init_hold_s = v;
+    EXPECT_NE(validate(c), std::nullopt) << v;
+    c = default_config(); c.init_timeout_s = v;
+    EXPECT_NE(validate(c), std::nullopt) << v;
+    c = default_config(); c.safety.settle_window_s = v;
+    EXPECT_NE(validate(c), std::nullopt) << v;
+  }
+}
+TEST(Config, SettleWindowFitsTheBuffer) {   // 고리 버퍼는 250틱
+  auto c = default_config(); c.safety.settle_window_s = 250 * c.dt;
+  EXPECT_EQ(validate(c), std::nullopt);
+  c.safety.settle_window_s = 251 * c.dt;
+  EXPECT_NE(validate(c), std::nullopt);
+}

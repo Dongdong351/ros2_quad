@@ -38,7 +38,7 @@ class ConfigLoader : public ::testing::Test {
 };
 
 // A new Config field must be added to load_config, quad_core.yaml and the comparison below.
-static_assert(sizeof(Config) == 1896, "Config changed: update load_config, quad_core.yaml and expect_same_config");
+static_assert(sizeof(Config) == 2104, "Config changed: update load_config, quad_core.yaml and expect_same_config");
 
 void expect_same_vec(const quad_core::Vec3& a, const quad_core::Vec3& b) { EXPECT_EQ(a, b); }
 
@@ -53,6 +53,8 @@ void expect_same_config(const Config& a, const Config& b) {
   }
   EXPECT_EQ(a.joint_lower, b.joint_lower);
   EXPECT_EQ(a.joint_upper, b.joint_upper);
+  EXPECT_EQ(a.machine_lower, b.machine_lower);
+  EXPECT_EQ(a.machine_upper, b.machine_upper);
   EXPECT_EQ(a.joint_velocity_limit, b.joint_velocity_limit);
   EXPECT_EQ(a.stand_kp, b.stand_kp);
   EXPECT_EQ(a.stand_kd, b.stand_kd);
@@ -69,6 +71,8 @@ void expect_same_config(const Config& a, const Config& b) {
   EXPECT_EQ(a.join_s, b.join_s);
   EXPECT_EQ(a.return_s, b.return_s);
   EXPECT_EQ(a.walk_settle_s, b.walk_settle_s);
+  EXPECT_EQ(a.init_hold_s, b.init_hold_s);
+  EXPECT_EQ(a.init_timeout_s, b.init_timeout_s);
   EXPECT_EQ(a.command.vx_max, b.command.vx_max);
   EXPECT_EQ(a.command.vy_max, b.command.vy_max);
   EXPECT_EQ(a.command.wz_max, b.command.wz_max);
@@ -78,13 +82,13 @@ void expect_same_config(const Config& a, const Config& b) {
   EXPECT_EQ(a.command.decel_ratio, b.command.decel_ratio);
   EXPECT_EQ(a.command.timeout_s, b.command.timeout_s);
   EXPECT_EQ(a.safety.feedback_age_limit_ticks, b.safety.feedback_age_limit_ticks);
-  EXPECT_EQ(a.safety.joint_limit_margin, b.safety.joint_limit_margin);
   EXPECT_EQ(a.safety.imu_stale_s, b.safety.imu_stale_s);
   EXPECT_EQ(a.safety.tilt_gravity_z_max, b.safety.tilt_gravity_z_max);
   EXPECT_EQ(a.safety.policy_late_limit, b.safety.policy_late_limit);
   EXPECT_EQ(a.safety.loop_overrun_limit, b.safety.loop_overrun_limit);
   EXPECT_EQ(a.safety.joint_velocity_limit_ticks, b.safety.joint_velocity_limit_ticks);
   EXPECT_EQ(a.safety.clear_velocity_threshold, b.safety.clear_velocity_threshold);
+  EXPECT_EQ(a.safety.settle_window_s, b.safety.settle_window_s);
   EXPECT_EQ(a.policy.enabled, b.policy.enabled);
   EXPECT_EQ(a.policy.period_ticks, b.policy.period_ticks);
   EXPECT_EQ(a.policy.apply_delay_ticks, b.policy.apply_delay_ticks);
@@ -156,7 +160,7 @@ TEST_F(ConfigLoader, QuadCoreYamlEqualsDefaultConfig) {
   // and the file has one entry per loaded Config field.
   std::vector<std::string> names = n->list_parameters({}, 0).names;
   for (const auto& builtin : node({})->list_parameters({}, 0).names) std::erase(names, builtin);
-  EXPECT_EQ(names.size(), 35u);
+  EXPECT_EQ(names.size(), 39u);
   for (const auto& name : names) expect_rejected(node({{name, "wrong type"}}), name);
 }
 

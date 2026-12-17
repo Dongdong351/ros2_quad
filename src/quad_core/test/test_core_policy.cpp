@@ -86,8 +86,12 @@ void use_result_gains(FakePolicy& policy) {
 const Edit kMotorFault = [](TickInput& in) { in.joints[4].fault = 1; };
 
 // FakePolicy가 답하고, 결과를 요청 틱 + delay_ticks의 입력에 실어 준다. history.at(k), inputs.at(k)는 틱 k다.
+// 만들 때 Init을 지나 Passive에 닿는다. 그 틱들도 history에 남는다.
 struct Rig {
-  explicit Rig(const Config& c = policy_config()) : config(c), core(c), plant(c, lying_pose(c)), policy(c) {}
+  explicit Rig(const Config& c = policy_config()) : config(c), core(c), plant(c, lying_pose(c)), policy(c) {
+    reach_passive();
+    passive_tick = tick;
+  }
   void request(Mode goal) { command.goal = goal; ++command.goal_sequence; }
   TickOutput step(const Edit& edit = nullptr) {
     TickInput input = plant.next_input(tick);
@@ -128,6 +132,12 @@ struct Rig {
   void run_to_request_tick() {
     while (tick % config.policy.period_ticks != 0) step();
   }
+  // Init에서 Passive까지. Init 시간 초과 전에 닿아야 한다.
+  void reach_passive() {
+    const size_t from = history.size();
+    ASSERT_EQ(run_until(State::Passive).status.state, State::Passive);
+    ASSERT_LE(history.size() - from, size_t(std::lround(config.init_hold_s / config.dt)));
+  }
   void reach_walk() {
     request(Mode::Walk);
     ASSERT_EQ(run_until(State::Walk).status.state, State::Walk);
@@ -137,6 +147,7 @@ struct Rig {
   Core core;
   FakePlant plant;
   FakePolicy policy;
+  uint64_t passive_tick{};   // the first tick after the constructor reached Passive
   uint64_t tick{};
   UserCommand command{};
   std::vector<std::pair<uint64_t, PolicyOutput>> mail;
@@ -173,8 +184,8 @@ TEST(CorePolicy, PassiveToWalkVisitsAllStatesInOrder) {
   rig.run_until(State::Walk);
   rig.run(300);
   const auto& h = rig.history;
-  EXPECT_EQ(state_sequence(h), (std::vector<State>{State::Passive, State::StandUp, State::Stand, State::AlignJoin,
-                                                    State::Walk}));
+  EXPECT_EQ(state_sequence(h), (std::vector<State>{State::Init, State::Passive, State::StandUp, State::Stand,
+                                                    State::AlignJoin, State::Walk}));
   // 목표가 Walk이고 정책이 켜져 있고 IMU가 신선하면 Stand는 한 틱이다.
   const size_t stand = first_of(h, State::Stand);
   EXPECT_EQ(h.at(stand + 1).status.state, State::AlignJoin);
@@ -208,8 +219,8 @@ TEST(CorePolicy, RequestsEveryTenTicksOnlyWhenNeeded) {
   rig.run_until(State::Stand);
   rig.run(200);
   const auto& h = rig.history;
-  EXPECT_EQ(state_sequence(h), (std::vector<State>{State::StandUp, State::Stand, State::AlignJoin, State::Walk,
-                                                    State::Return, State::Stand}));
+  EXPECT_EQ(state_sequence(h), (std::vector<State>{State::Init, State::Passive, State::StandUp, State::Stand,
+                                                    State::AlignJoin, State::Walk, State::Return, State::Stand}));
   const Phases p = phases_of(rig);
   EXPECT_EQ(p.align_last - p.align_first + 1, 771u);   // 피치 0.2056 rad, 가속도 한계 0.5 → 1.5408 s
   size_t walk_requests = 0, return_ticks = 0;
@@ -810,9 +821,9 @@ TEST(CorePolicy, ImuStaleInWalkGoesToError) {
 }
 
 TEST(CorePolicy, FaultInPolicyStatesGoesToError) {
-  // 각본: 틱 10에 Walk, Walk에 들어가고 200틱 뒤 Stand.
+  // 각본: Passive가 되고 10틱 뒤 Walk, Walk에 들어가고 200틱 뒤 Stand.
   const auto scripted_step = [](Rig& rig, uint64_t stand_at, const Edit& edit = nullptr) {
-    if (rig.tick == 10) rig.request(Mode::Walk);
+    if (rig.tick == rig.passive_tick + 10) rig.request(Mode::Walk);
     if (rig.tick == stand_at) rig.request(Mode::Stand);
     return rig.step(edit);
   };
@@ -824,8 +835,8 @@ TEST(CorePolicy, FaultInPolicyStatesGoesToError) {
     if (reference.tick > stand_at && out.status.state == State::Stand) break;
   }
   const auto& h = reference.history;
-  ASSERT_EQ(state_sequence(h), (std::vector<State>{State::Passive, State::StandUp, State::Stand, State::AlignJoin,
-                                                    State::Walk, State::Return, State::Stand}));
+  ASSERT_EQ(state_sequence(h), (std::vector<State>{State::Init, State::Passive, State::StandUp, State::Stand,
+                                                    State::AlignJoin, State::Walk, State::Return, State::Stand}));
   const Config& c = reference.config;
   const Phases p = phases_of(reference);
   const size_t return_first = first_of(h, State::Return);
@@ -886,8 +897,9 @@ TEST(CorePolicy, TargetsContinuousAcrossJoinAndReturn) {
     rig.run_until(State::Stand);
     rig.run(50);
     const auto& h = rig.history;
-    ASSERT_EQ(state_sequence(h), (std::vector<State>{State::StandUp, State::Stand, State::AlignJoin, State::Walk,
-                                                      State::Return, State::Stand})) << "away " << away;
+    ASSERT_EQ(state_sequence(h), (std::vector<State>{State::Init, State::Passive, State::StandUp, State::Stand,
+                                                      State::AlignJoin, State::Walk, State::Return, State::Stand}))
+        << "away " << away;
     const size_t align = first_of(h, State::AlignJoin);
     for (size_t k = 1; k < h.size(); ++k) {
       for (int i = 0; i < kNumJoints; ++i) {

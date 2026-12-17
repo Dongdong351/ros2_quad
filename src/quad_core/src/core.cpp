@@ -47,6 +47,7 @@ Core::Core(const Config& config) : config_(config), monitor_(config), filter_(co
 TickOutput Core::tick(const TickInput& input) {
   // 1. Safety. 2. Transition: a fault or a soft stop wins over any other transition in the same tick.
   const Detection detection = monitor_.check(input, state_);
+  waiting_ = init_waiting(input);
   const UserCommand& user = input.command;
   const bool new_goal = user.goal_sequence != last_sequence_;
   last_sequence_ = user.goal_sequence;   // read in every state, so requests in Error are dropped
@@ -55,16 +56,14 @@ TickOutput Core::tick(const TickInput& input) {
   } else if (user.damping_request) {
     enter_error(Fault::OperatorStop, -1);
   } else if (state_ == State::Error) {
-    bool settled = user.clear_request;
-    for (const JointFeedback& joint : input.joints)
-      settled = settled && std::abs(joint.dq) <= config_.safety.clear_velocity_threshold;
-    if (settled) {
+    // A clear is not kept: one made while the joints still move is dropped and has to be made again.
+    if (user.clear_request && monitor_.still()) {
       fault_ = Fault::None;
       fault_joint_ = -1;
-      enter(State::Passive, input);
+      enter(State::Init, input);   // the checks must pass again before Passive
     }
   } else {
-    if (new_goal) goal_ = user.goal;
+    if (new_goal && state_ != State::Init) goal_ = user.goal;   // a request made in Init is dropped
     transition(input);
   }
 
@@ -73,13 +72,13 @@ TickOutput Core::tick(const TickInput& input) {
   const bool still = state_ == State::Walk && velocity_ == std::array<double, 3>{};
   still_ticks_ = still ? still_ticks_ + (still_ticks_ < UINT32_MAX) : 0;
 
-  // 3. Policy result. 4. Motion. 5. Output synthesis: clamp to the joint limits; anything non-finite becomes damping.
+  // 3. Policy result. 4. Motion. 5. Output synthesis: clamp to the machine limits; anything non-finite becomes damping.
   const bool joining = aligning() && elapsed_ >= segments_[0].ticks;   // this tick's motion is in phase ②
   Command command;
   Fault failed = apply_policy(input);
   if (failed == Fault::None) failed = motion(input, command);
   for (int i = 0; i < kNumJoints && failed == Fault::None; ++i) {
-    command.q[i] = std::clamp(command.q[i], config_.joint_lower[i], config_.joint_upper[i]);
+    command.q[i] = std::clamp(command.q[i], config_.machine_lower[i], config_.machine_upper[i]);
     if (!std::isfinite(command.q[i]) || !std::isfinite(command.kp[i]) || !std::isfinite(command.kd[i]))
       failed = Fault::InputInvalid;
   }
@@ -105,6 +104,7 @@ TickOutput Core::tick(const TickInput& input) {
   status.velocity_command = velocity_;
   status.policy_deadline_miss_count = misses_;
   status.applied_policy_tick = applied_.request_tick;
+  status.init_waiting = state_ == State::Init ? waiting_ : 0;
 
   // 6. Policy request, built from this tick's input. A tick that ended in Error asks for nothing.
   if ((state_ == State::Walk || (joining && state_ == State::AlignJoin)) &&
@@ -116,6 +116,13 @@ TickOutput Core::tick(const TickInput& input) {
 void Core::transition(const TickInput& input) {
   // Transition states are only interrupted by Error; when one ends, the goal at that time decides.
   switch (state_) {
+    case State::Init:
+      // T-01: every check passes for init_hold_s in a row (a fault has already gone to Error). T-02 ends the wait.
+      init_ok_ticks_ = waiting_ == 0 ? init_ok_ticks_ + 1 : 0;
+      ++elapsed_;
+      if (init_ok_ticks_ >= ticks(config_.init_hold_s, config_.dt)) enter(State::Passive, input);
+      else if (elapsed_ >= ticks(config_.init_timeout_s, config_.dt)) enter_error(Fault::InitTimeout, -1);
+      break;
     case State::Passive:
       if (goal_ == Mode::Stand || goal_ == Mode::Walk) enter(State::StandUp, input);
       break;
@@ -157,6 +164,7 @@ void Core::enter(State state, const TickInput& input) {
   const Config& c = config_;
   state_ = state;
   elapsed_ = 0;
+  init_ok_ticks_ = 0;
   progress_from_ = 0;
   segments_ = {};
   if (state != State::Walk) {   // Walk keeps the request made while joining
@@ -164,8 +172,8 @@ void Core::enter(State state, const TickInput& input) {
     pending_.reset();
   }
   if (state == State::StandUp) {
-    // Leaving Passive: start from this tick's measured angles.
-    for (int i = 0; i < kNumJoints; ++i) start_q_[i] = std::clamp(input.joints[i].q, c.joint_lower[i], c.joint_upper[i]);
+    // Leaving Passive: start from this tick's measured angles, which may lie outside the operating limits (FSM-18).
+    for (int i = 0; i < kNumJoints; ++i) start_q_[i] = std::clamp(input.joints[i].q, c.machine_lower[i], c.machine_upper[i]);
     move_goal_ = c.ready_pose;
     segments_ = {{{Phase::GainUp, ticks(c.gain_ramp_s, c.dt)},
                   {Phase::Move, move_ticks(c.ready_max_velocity, c.ready_max_acceleration)},
@@ -263,7 +271,7 @@ void Core::request_policy(const TickInput& input, TickOutput& output) {
 }
 
 Fault Core::motion(const TickInput& input, Command& command) {
-  if (state_ == State::Passive || state_ == State::Error) {
+  if (state_ == State::Init || state_ == State::Passive || state_ == State::Error) {
     damping(input, command);
     return Fault::None;
   }
@@ -354,10 +362,23 @@ void Core::damping(const TickInput& input, Command& command) const {
   // The target angle does not matter at kp = 0, but it must be finite.
   for (int i = 0; i < kNumJoints; ++i) {
     const double q = std::isfinite(input.joints[i].q) ? input.joints[i].q : last_q_[i];
-    command.q[i] = std::clamp(q, config_.joint_lower[i], config_.joint_upper[i]);
+    command.q[i] = std::clamp(q, config_.machine_lower[i], config_.machine_upper[i]);
     command.kp[i] = 0;
     command.kd[i] = config_.damping_kd[i];
   }
+}
+
+uint8_t Core::init_waiting(const TickInput& input) const {
+  // Bus errors and joint faults are not waited for: the safety check has already sent them to Error.
+  const SafetyLimits& s = config_.safety;
+  uint8_t waiting = 0;
+  for (const JointFeedback& joint : input.joints) {
+    if (!joint_arrived(joint, s)) waiting |= Status::kWaitJoints;
+    if (joint.mode != 2) waiting |= Status::kWaitMotorMode;
+  }
+  if (!imu_ok(input.imu, s)) waiting |= Status::kWaitImu;
+  if (config_.policy.enabled && !input.policy_ready) waiting |= Status::kWaitPolicy;
+  return waiting;
 }
 
 }  // namespace quad_core
