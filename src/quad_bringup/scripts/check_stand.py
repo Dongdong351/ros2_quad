@@ -2,22 +2,25 @@
 """Stand up, hold, soft-stop, clear and sit down a running quad simulation (sim.launch.py).
 
 Prints one line per step with the measured numbers, then OK. Exits 1 with the reason on the first failure.
+Step 2 also prints the stand-up end error |q - q_stand| (W-16, measured for stand_error_max).
 """
 import math
-import sys
 import time
 
 import rclpy
 from quad_msgs.msg import QuadDebug, QuadState
 from nav_msgs.msg import Odometry
 from quad_msgs.srv import SetLocomotionMode
+from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import Imu, JointState
+from std_msgs.msg import String
+from tf2_msgs.msg import TFMessage
 
 S = QuadState
 M = SetLocomotionMode.Request
 STATE_NAMES = {S.STATE_PASSIVE: "PASSIVE", S.STATE_STAND_UP: "STAND_UP", S.STATE_STAND: "STAND",
                S.STATE_ALIGN_JOIN: "ALIGN_JOIN", S.STATE_WALK: "WALK", S.STATE_RETURN: "RETURN",
-               S.STATE_SIT_DOWN: "SIT_DOWN", S.STATE_ERROR: "ERROR"}
+               S.STATE_SIT_DOWN: "SIT_DOWN", S.STATE_ERROR: "ERROR", S.STATE_INIT: "INIT"}
 JOINTS = [f"{leg}_{j}" for leg in ("FL", "FR", "RL", "RR") for j in ("hip_roll", "hip_pitch", "knee_pitch")]
 # Stand pose of FL and its mirror images: FR (-,-,-), RL (-,+,+), RR (+,-,-).
 FL_STAND = (-0.036518, -0.594442, 0.371573)
@@ -33,9 +36,16 @@ GRAVITY_Z_MAX = -0.97
 SERVICE_TIMEOUT_S = 5.0
 
 
+class Failed(SystemExit):
+    """Exit code 1 for these scripts; acceptance.py catches it and goes on with the next criterion."""
+    def __init__(self, reason):
+        super().__init__(1)
+        self.reason = reason
+
+
 def fail(reason):
     print(f"FAIL: {reason}", flush=True)
-    sys.exit(1)
+    raise Failed(reason)
 
 
 def nan_inf(v):
@@ -54,6 +64,7 @@ class Check:
         self.state = None            # last QuadState
         self.states = []             # every QuadState since the last clear_log()
         self.joints = []             # (q, dq, tau) in JOINTS order, since the last clear_log()
+        self.joint_stamps = []       # sim time of each sample in self.joints
         self.imu = []                # gravity z, since the last clear_log()
         self.odom = []               # base height, since the last clear_log()
         self.debug = None            # last QuadDebug since the last clear_log()
@@ -73,9 +84,10 @@ class Check:
         index = {name: i for i, name in enumerate(msg.name)}
         if all(j in index for j in JOINTS) and len(msg.effort) == len(msg.name):
             self.joints.append([(msg.position[index[j]], msg.velocity[index[j]], msg.effort[index[j]]) for j in JOINTS])
+            self.joint_stamps.append(self.stamp(msg))
 
     def clear_log(self):
-        self.states, self.joints, self.imu, self.odom = [], [], [], []
+        self.states, self.joints, self.joint_stamps, self.imu, self.odom = [], [], [], [], []
         self.debug = None
 
     def spin_for(self, seconds):
@@ -125,19 +137,47 @@ class Check:
         first = next(m for m in self.states if m.state == via)
         return self.stamp(self.state) - self.stamp(first)
 
+    def wait_passive(self, label, timeout=60.0):
+        """Wait for PASSIVE with fault 0, through INIT after a start or a clear. Returns the states seen on the way
+        (since the last clear_log()), in order."""
+        if self.wait_for(lambda: self.in_state(S.STATE_PASSIVE), timeout) is None:
+            fail(f"{label}: no PASSIVE within {timeout} s, state "
+                 f"{STATE_NAMES.get(self.state.state) if self.state else 'none (no /quad_state)'}")
+        if self.state.fault_code != 0:
+            fail(f"{label}: PASSIVE with fault {self.state.fault_code}")
+        return list(dict.fromkeys(m.state for m in self.states))
+
     def step1(self):
-        if self.wait_for(lambda: self.state is not None, 10.0) is None:
-            fail("1: no /quad_state within 10 s")
-        if self.state.state != S.STATE_PASSIVE or self.state.fault_code != 0:
-            fail(f"1: state {STATE_NAMES.get(self.state.state)}, fault {self.state.fault_code}, expected PASSIVE and 0")
-        print("1 OK: PASSIVE, fault 0", flush=True)
+        seen = self.wait_passive("1")
+        if seen not in ([S.STATE_PASSIVE], [S.STATE_INIT, S.STATE_PASSIVE]):
+            fail(f"1: states {[STATE_NAMES.get(s) for s in seen]}, expected (INIT ->) PASSIVE")
+        print(f"1 OK: {' -> '.join(STATE_NAMES[s] for s in seen)}, fault 0", flush=True)
+
+    def stand_up_error(self):
+        """Max |q - q_stand| over the joint samples between the last STAND_UP and the first STAND /quad_state (W-16).
+        /quad_state comes every 10 ticks, so this 20 ms window holds the tick that judges the last stand-up tick."""
+        end = next(m for m in self.states if m.state == S.STATE_STAND)
+        start = max((m for m in self.states if m.state == S.STATE_STAND_UP), key=self.stamp)
+        window = [q for q, t in zip(self.joints, self.joint_stamps) if self.stamp(start) < t <= self.stamp(end)]
+        if not window:
+            fail("no /joint_states between the last STAND_UP and the first STAND")
+        errors = [max(nan_inf(abs(sample[i][0] - STAND_POSE[i])) for sample in window) for i in range(12)]
+        return max(errors), JOINTS[errors.index(max(errors))], len(window)
 
     def step2(self, label):
         seconds = self.go(M.MODE_STAND, f"{label} MODE_STAND", S.STATE_STAND_UP, S.STATE_STAND, 40.0)
-        print(f"{label} OK: STAND_UP -> STAND in {seconds:.2f} s (sim)", flush=True)
+        error, joint, n = self.stand_up_error()
+        print(f"{label} OK: STAND_UP -> STAND in {seconds:.2f} s (sim); stand-up end |q-q_stand| max {error:.4f} rad "
+              f"({joint}, {n} samples)", flush=True)
 
     def step3(self):
         self.clear_log()
+        # PUB-08, only here: /tf comes at the /joint_states rate.
+        tf, description = set(), []
+        subs = [self.node.create_subscription(TFMessage, "/tf", lambda m: tf.update(
+                    t.child_frame_id for t in m.transforms), 50),
+                self.node.create_subscription(String, "/robot_description", lambda m: description.append(m.data),
+                                              QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))]
         start = time.monotonic()
         while time.monotonic() - start < 5.0:
             self.spin_for(0.05)
@@ -146,6 +186,13 @@ class Check:
                 fail(f"3: left STAND: state {STATE_NAMES.get(bad.state)}, fault {bad.fault_code} ({bad.last_stop_detail})")
         counts = {"/quad_state": len(self.states), "/joint_states": len(self.joints), "/imu/data": len(self.imu),
                   "/sim/odom": len(self.odom)}
+        for sub in subs:
+            self.node.destroy_subscription(sub)
+        if len(tf) < 12 or not description or "<robot" not in description[0]:
+            fail(f"3: /tf child frames {sorted(tf)} (12 joints expected), /robot_description "
+                 f"{'received' if description else 'none'}")
+        if self.debug is not None and not all(k > 0 for k in self.debug.kd):
+            fail(f"3: /quad_debug kd {list(self.debug.kd)} in STAND, expected all > 0")
         if min(counts.values()) < MIN_STATES or self.debug is None:
             fail(f"3: too few messages in 5 s: {counts}, /quad_debug {'yes' if self.debug else 'none'}")
         target_err = max(abs(t - s) for t, s in zip(self.debug.q_target, STAND_POSE))
@@ -166,7 +213,7 @@ class Check:
               f"({JOINTS[abs_err.index(max(abs_err))]}), max |q-(q_stand-tau/kp)| {max(droop_err):.3f} rad "
               f"({JOINTS[droop_err.index(max(droop_err))]}), |tau| roll/pitch/knee "
               f"{tau_by_type[0]:.1f}/{tau_by_type[1]:.1f}/{tau_by_type[2]:.1f} N·m, base z {z_lo:.3f}-{z_hi:.3f} m, "
-              f"gravity z max {max(self.imu):.4f}", flush=True)
+              f"gravity z max {max(self.imu):.4f}; /tf {len(tf)} joint frames, /robot_description received", flush=True)
         if max(droop_err) > DROOP_TOL:
             fail(f"3: {JOINTS[droop_err.index(max(droop_err))]} |q-(q_stand-tau/kp)| {max(droop_err):.3f} > {DROOP_TOL}")
         if max(abs_err) > ABS_TOL:
@@ -191,19 +238,34 @@ class Check:
         self.spin_for(3.0)
         peak = max((abs(dq) for sample in self.joints for _, dq, _ in sample), default=math.nan)
         still = max((abs(dq) for _, dq, _ in self.joints[-1]), default=math.nan)
-        self.clear_log()
-        self.request(M.MODE_CLEAR, "5 MODE_CLEAR")
-        if self.wait_for(lambda: self.in_state(S.STATE_PASSIVE), 5.0) is None:
-            fail(f"5: no PASSIVE within 5 s of MODE_CLEAR, state {STATE_NAMES.get(self.state.state)}, "
-                 f"max |dq| {still:.3f} rad/s at the request")
+        sent = self.clear_to_passive("5")
         if self.state.last_stop_code != S.FAULT_OPERATOR_STOP:
             fail(f"5: last_stop_code {self.state.last_stop_code}, expected {S.FAULT_OPERATOR_STOP}")
         self.clear_log()
         self.spin_for(3.0)
         if not self.states or any(m.state != S.STATE_PASSIVE for m in self.states):
             fail(f"5: did not stay PASSIVE: states {sorted({STATE_NAMES.get(m.state) for m in self.states})}")
-        print(f"5 OK: PASSIVE, last_stop 12, held 3 s ({len(self.states)} messages); during damping peak |dq| "
-              f"{peak:.2f} rad/s, max |dq| {still:.3f} rad/s at the clear", flush=True)
+        print(f"5 OK: ERROR -> INIT -> PASSIVE ({sent} MODE_CLEAR sent), last_stop 12, held 3 s ({len(self.states)} "
+              f"messages); during damping peak |dq| {peak:.2f} rad/s, max |dq| {still:.3f} rad/s at the clear", flush=True)
+
+    def clear_to_passive(self, label, timeout=10.0):
+        """From ERROR, send MODE_CLEAR every 0.25 s until the state leaves ERROR (the controller drops a clear during
+        the first 0.2 s in ERROR and while the joints move), then check ERROR -> INIT -> PASSIVE. Returns how many
+        MODE_CLEAR were sent."""
+        self.clear_log()
+        self.wait_for(lambda: self.states, 1.0)   # an ERROR message first in the log, so the sequence shows it
+        start, sent = time.monotonic(), 0
+        while self.in_state(S.STATE_ERROR) and time.monotonic() - start < timeout:
+            self.request(M.MODE_CLEAR, f"{label} MODE_CLEAR")
+            sent += 1
+            self.wait_for(lambda: not self.in_state(S.STATE_ERROR), 0.25)
+        if self.in_state(S.STATE_ERROR):
+            fail(f"{label}: still ERROR {timeout} s after the first MODE_CLEAR ({sent} sent)")
+        seen = self.wait_passive(label, 30.0)
+        if seen != [S.STATE_ERROR, S.STATE_INIT, S.STATE_PASSIVE]:
+            fail(f"{label}: states {[STATE_NAMES.get(s) for s in seen]} after MODE_CLEAR, expected ERROR -> INIT -> "
+                 "PASSIVE")
+        return sent
 
     def step6(self):
         self.step2("6a")

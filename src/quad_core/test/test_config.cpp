@@ -99,8 +99,8 @@ TEST(Config, RejectsNonPositiveInitAndSettleTimes) {
     EXPECT_NE(validate(c), std::nullopt) << v;
   }
 }
-TEST(Config, StandErrorMax) {   // W-16 임시값: c14 처짐 0.12 + 0.1
-  EXPECT_EQ(default_config().stand_error_max, 0.22);
+TEST(Config, StandErrorMax) {   // W-16: s92d 시뮬레이션 처짐 0.0976 + 0.1, 올림
+  EXPECT_EQ(default_config().stand_error_max, 0.198);
   for (double v : {0.0, -0.1, std::numeric_limits<double>::quiet_NaN()}) {
     auto c = default_config(); c.stand_error_max = v;
     EXPECT_NE(validate(c), std::nullopt) << v;

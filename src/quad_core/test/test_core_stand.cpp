@@ -143,10 +143,12 @@ std::pair<size_t, size_t> span_of(const std::vector<TickOutput>& trace, State st
   return {first, last};
 }
 
-void expect_damping(const TickOutput& out, const Config& c, const std::string& where) {
+void expect_damping(const TickOutput& out, const Config& c, const std::string& where) {   // SAF-03, FSM-16
   for (int i = 0; i < kNumJoints; ++i) {
     EXPECT_EQ(out.joints[i].kp, 0.0) << where << ", joint " << i;
     EXPECT_EQ(out.joints[i].kd, c.damping_kd[i]) << where << ", joint " << i;
+    EXPECT_EQ(out.joints[i].dq, 0.0) << where << ", joint " << i;       // at rest the motor torque is then 0
+    EXPECT_EQ(out.joints[i].tau_ff, 0.0) << where << ", joint " << i;
   }
 }
 void expect_stand_gains(const TickOutput& out, const Config& c, const std::string& where) {
@@ -430,7 +432,7 @@ std::vector<TickOutput> stand_up_with_offset(Rig& rig, double offset7, double of
 
 TEST(CoreStand, T04_BlockedLegIsStandUpFailed) {
   Rig rig;
-  // 둘 다 기준(0.22)을 넘는다. 가장 큰 차이(음의 방향으로 처진 관절 7)를 알린다
+  // 둘 다 기준(0.198)을 넘는다. 가장 큰 차이(음의 방향으로 처진 관절 7)를 알린다
   const auto trace = stand_up_with_offset(rig, -0.30, 0.25);
   ASSERT_GE(trace.size(), 2u);
   const TickOutput& last_up = trace[trace.size() - 2];   // 기립의 마지막 틱까지 출력하고, 그다음 틱에 판정한다

@@ -75,16 +75,16 @@ Control layer를 ROS 2 Jazzy와 ros2_control로 새로 만든다. 이 문서는 
 
 | ID | 요구사항 | 출처 | 검증 | 구분 | 상태 | 증거 |
 |---|---|---|---|---|---|---|
-| ARCH-01 | Control layer는 제어보드에서 `ros2_control_node` 프로세스 하나로 실행된다. | R:ARCH-01, 방침점검 5 | 검사 | WSL | - | |
+| ARCH-01 | Control layer는 제어보드에서 `ros2_control_node` 프로세스 하나로 실행된다. | R:ARCH-01, 방침점검 5 | 검사 | WSL | 검증 | 검사: `sim.launch.py` 64행, 제어 프로세스는 `mujoco_ros2_control`의 `ros2_control_node` 하나이고 `quad_controller`와 정책 스레드가 그 안에서 돈다. 시뮬: `acceptance.py` V-16이 그 프로세스의 RSS를 잰다(`docs/notes/a-sim-results.md`) |
 | ARCH-02 | controller manager가 `read()` → `update()` → `write()`를 이 순서로 500 Hz(2 ms)마다 호출한다. | R:ARCH-02, MOT-01, CAN-18 | 검사, 측정 | WSL+실기 | - | |
-| ARCH-03 | `QuadrupedController`는 ros2_control 컨트롤러 플러그인이다. | R:ARCH-03 | 검사 | WSL | - | |
+| ARCH-03 | `QuadrupedController`는 ros2_control 컨트롤러 플러그인이다. | R:ARCH-03 | 검사 | WSL | 검증 | 검사: `quad_controller.cpp` 447행 `PLUGINLIB_EXPORT_CLASS`, `quad_controller_plugins.xml`(클래스 이름은 `QuadController`). 시뮬: spawner가 적재·활성화(`acceptance.py` V-10) |
 | ARCH-04 | 보행 로직은 C++ 라이브러리 `quad_core`에 있다. ROS 노드·로봇·시뮬레이터 없이 단위 시험이 돈다. | R:ARCH-04, 방침점검 6 | 시험 | WSL | - | |
 | ARCH-05 | `quad_core`의 진입점은 `tick(상태, 명령, dt) → 관절 명령` 하나다. | R:ARCH-05 | 검사 | WSL | - | |
 | ARCH-06 | `quad_core`는 한 틱을 ① Safety monitor ② State machine ③ IK·trajectory ④ Output blending 순서로 처리한다. | R:ARCH-06 | 시험 | WSL | - | |
 | ARCH-07 | 같은 입력열을 넣으면 `quad_core`의 출력열이 비트 단위로 같다. | R:ARCH-07 | 시험 | WSL | - | |
 | ARCH-08 | `tick()`과 `update()` 안에서 메모리 할당, 잠금 대기, 파일·네트워크 입출력, 예외 전파가 없다. | R:ARCH-08 | 시험, 검사 | WSL | - | |
 | ARCH-09 | 실기체와 MuJoCo에서 같은 컨트롤러와 설정이 돈다. 실행 인자 하나로 하드웨어 플러그인을 고른다. | R:ARCH-09 | 시뮬, 실기 | WSL+실기 | - | |
-| ARCH-10 | RL 정책은 제어보드의 같은 프로세스 안에서, 500 Hz 루프와 다른 스레드에서 돈다. | R:ARCH-10, 방침점검 5, POL-19 | 시험, 검사 | WSL | - | |
+| ARCH-10 | RL 정책은 제어보드의 같은 프로세스 안에서, 500 Hz 루프와 다른 스레드에서 돈다. | R:ARCH-10, 방침점검 5, POL-19 | 시험, 검사 | WSL | 검증 | `PolicyRunner.ThreadedAnswersWithinFiftyMs`, `PolicyRunner.ThreadDoesNotInheritSchedulingOrAffinity`, `PolicyModel.InferenceOnAnotherThreadUsesOneThread`. 검사: `policy_runner.cpp` 31행(제어기 안의 `std::thread`), `policy.mode` 기본값 `threaded` |
 | ARCH-11 | Power bridge는 Control 프로세스와 분리된 독립 ROS 2 노드다. 500 Hz 루프와 무관하다. | R:ARCH-11, PWR-01, PWR-07 | 검사 | 실기 | - | |
 | ARCH-12 | Control layer는 AI PC와 ROS 2 토픽·서비스로만 주고받는다. 기립·보행·안전 정지에 필요한 계산은 AI PC에 기대지 않는다. | 방침점검 3·5, D-02 | 검사 | 검사 | - | |
 
@@ -93,8 +93,8 @@ Control layer를 ROS 2 Jazzy와 ros2_control로 새로 만든다. 이 문서는 
 | ID | 요구사항 | 출처 | 검증 | 구분 | 상태 | 증거 |
 |---|---|---|---|---|---|---|
 | CMD-01 | `/cmd_vel`을 구독해 `linear.x`, `linear.y`, `angular.z`를 속도 명령으로 쓴다. 메시지 타입은 확인 대기 W-6을 기다린다. | R:CMD-01, NET-01, POL-08 | 시뮬 | WSL | 확인 대기 | |
-| CMD-02 | `/cmd_vel`이 500 ms 동안 오지 않으면 속도 명령을 0으로 본다. | R:CMD-02, POL-08, NET-04 | 시험, 시뮬 | WSL | - | |
-| CMD-03 | `/cmd_vel`이 끊긴 것은 고장이 아니다. Error로 가지 않는다. | R:CMD-03 | 시험 | WSL | - | |
+| CMD-02 | `/cmd_vel`이 500 ms 동안 오지 않으면 속도 명령을 0으로 본다. | R:CMD-02, POL-08, NET-04 | 시험, 시뮬 | WSL | 검증 | `QuadControllerTest.CommandAgeUsesSteadyClock`, `CommandFilter.TimeoutDeceleratesTwiceAsFast`, `CorePolicy.StaleVelocityCommandBecomesZero`. 시뮬: `acceptance.py` V-13(발행을 멈추고 2초 뒤 `velocity_command` 0, 3/3) |
+| CMD-03 | `/cmd_vel`이 끊긴 것은 고장이 아니다. Error로 가지 않는다. | R:CMD-03 | 시험 | WSL | 검증 | `QuadControllerTest.CommandAgeUsesSteadyClock`(끊긴 뒤에도 WALK). 시뮬: `acceptance.py` V-13(멈춘 뒤 3.5초 동안 WALK, 고장 0) |
 | CMD-04 | 속도 명령은 Walk 상태에서만 정책에 반영된다. | R:CMD-04, MOT-04, POL-08 | 시험 | WSL | - | |
 | CMD-05 | 속도 명령을 축별 한계로 자르고 변화율을 제한한다. 감속은 가속보다 빠르게 허용한다. | R:CMD-05, POL-08, POL-09 | 시험 | WSL | - | |
 | CMD-06 | 변화율 제한은 `control_toolbox::RateLimiter`로 한다. 명령 시간 초과, 비활성, 비유한값 처리는 `quad_core`에 둔다. | 방침점검 5·6, D-03, C-17 | 시험, 검사 | WSL | - | |
@@ -114,18 +114,18 @@ Control layer를 ROS 2 Jazzy와 ros2_control로 새로 만든다. 이 문서는 
 | FSM-02 | 활성화 직후 상태는 Init이다. Init을 통과하면 Passive다. Passive에서 요청이 올 때까지 움직이지 않는다. | R:FSM-02, MOT-33, 결정 6.5 | 시험, 시뮬 | WSL | - | |
 | FSM-03 | 올라가는 전이는 Passive → Stand-up → Stand → Align·Join → Walk 순서다. | R:FSM-03 | 시험 | WSL | - | |
 | FSM-04 | 내려오는 전이는 Walk → Return → Stand → Sit-down → Passive 순서다. | R:FSM-04, MOT-36 | 시험 | WSL | - | |
-| FSM-05 | Align·Join은 정책 기준 자세로 이동한 뒤 1초 동안 목표각과 게인을 정책 쪽으로 옮긴다. | R:FSM-05, MOT-08, MOT-09 | 시험 | WSL | - | |
-| FSM-06 | Return은 2초 동안 목표각과 게인을 기립 쪽으로 옮긴다. | R:FSM-06, MOT-11 | 시험 | WSL | - | |
-| FSM-07 | Stand-up과 Sit-down의 단계 구성은 충민의 기립 시퀀스 재정비(MIG-01)를 이식해 정한다. 임시 기준: 게인 올리기, 준비 자세 이동, 기립 순서이고 Sit-down은 그 반대다. | R:FSM-07, MOT-34, MOT-35, 결정 6.3 | 시험 | WSL | 확인 대기 | |
-| FSM-08 | 기립과 착석 동안 발의 수평 위치가 변하지 않는다. | R:FSM-08 | 시험 | WSL | - | |
+| FSM-05 | Align·Join은 정책 기준 자세로 이동한 뒤 1초 동안 목표각과 게인을 정책 쪽으로 옮긴다. | R:FSM-05, MOT-08, MOT-09 | 시험 | WSL | 검증 | `CorePolicy.JoinBlendsTargetsAndGains` |
+| FSM-06 | Return은 2초 동안 목표각과 게인을 기립 쪽으로 옮긴다. | R:FSM-06, MOT-11 | 시험 | WSL | 검증 | `CorePolicy.WalkToStandViaReturn` |
+| FSM-07 | Stand-up과 Sit-down의 단계 구성은 충민의 기립 시퀀스 재정비(MIG-01)를 이식해 정한다. 임시 기준: 게인 올리기, 준비 자세 이동, 기립 순서이고 Sit-down은 그 반대다. | R:FSM-07, MOT-34, MOT-35, 결정 6.3 | 시험 | WSL | 확인 대기 | 임시값 구현(게인 올리기 0.5초 → 준비 자세 이동 → 기립 3.0초, 착석은 그 반대): `CoreStand.GainRampLengthsAreExact`, `CoreStand.FeetStayInPlaceWhileRising`, `CoreStand.StandToPassiveViaSitDown`, `CoreStand.ToReadyRespectsReadyMaxVelocity` |
+| FSM-08 | 기립과 착석 동안 발의 수평 위치가 변하지 않는다. | R:FSM-08 | 시험 | WSL | 검증 | `CoreStand.FeetStayInPlaceWhileRising`, `CoreStand.StandToPassiveViaSitDown` |
 | FSM-09 | 요청은 도달하려는 상태다. 중간 전이는 상태 머신이 거친다. | R:FSM-09, MOT-05 | 시험 | WSL | - | |
 | FSM-10 | 전이 상태는 고장과 소프트 정지 외에는 중간에 끊기지 않는다. 끝난 뒤 그때의 목표를 따른다. | R:FSM-10 | 시험 | WSL | - | |
 | FSM-11 | Passive와 Error를 떠날 때 첫 목표각은 그 순간의 실제 관절각이다. | R:FSM-11, MOT-02, CAN-13 | 시험 | WSL | - | |
-| FSM-12 | 모든 전이 구간에서 목표각과 게인이 틱 사이에 연속이다. | R:FSM-12 | 시험 | WSL | - | |
-| FSM-13 | Walk에서 정책 목표각은 다음 적용 틱까지 그대로 유지된다(500 Hz 보간 없음). | R:FSM-13, MOT-07 | 시험 | WSL | - | |
-| FSM-14 | IK는 닫힌 식 해다. FK는 URDF와 일치한다. | R:FSM-14 | 시험 | WSL | - | |
-| FSM-15 | 게인을 섞을 때 kp는 유연도(1/kp) 기준으로, kd는 선형으로 옮긴다. | R:FSM-15, MOT-09 | 시험 | WSL | - | |
-| FSM-16 | Passive와 Sit-down 끝의 kp는 0이다. 접은 자세를 위치 게인으로 유지하지 않는다. 엎드린 상태에서는 모든 관절의 토크가 0이다. | MOT-39, MOT-37, 결정 6.2(충민이 Rust에 구현) | 시험 | WSL | - | |
+| FSM-12 | 모든 전이 구간에서 목표각과 게인이 틱 사이에 연속이다. | R:FSM-12 | 시험 | WSL | 검증 | `CoreStand.TargetsAndGainsAreContinuous`, `CorePolicy.TargetsContinuousAcrossJoinAndReturn` |
+| FSM-13 | Walk에서 정책 목표각은 다음 적용 틱까지 그대로 유지된다(500 Hz 보간 없음). | R:FSM-13, MOT-07 | 시험 | WSL | 검증 | `CorePolicy.WalkHoldsTargetBetweenUpdates` |
+| FSM-14 | IK는 닫힌 식 해다. FK는 URDF와 일치한다. | R:FSM-14 | 시험 | WSL | 검증 | `Kinematics.FootPositionMatchesUrdf`, `Kinematics.IkRoundTripsInsideLimits`, `Kinematics.IkSolvesStandTarget`. 검사: `kinematics.cpp` 32~49행(atan2·acos 닫힌 식, 반복 없음) |
+| FSM-15 | 게인을 섞을 때 kp는 유연도(1/kp) 기준으로, kd는 선형으로 옮긴다. | R:FSM-15, MOT-09 | 시험 | WSL | 검증 | `Trajectory.BlendKpIsLinearInCompliance`, `CorePolicy.JoinBlendsTargetsAndGains`, `CorePolicy.WalkToStandViaReturn` |
+| FSM-16 | Passive와 Sit-down 끝의 kp는 0이다. 접은 자세를 위치 게인으로 유지하지 않는다. 엎드린 상태에서는 모든 관절의 토크가 0이다. | MOT-39, MOT-37, 결정 6.2(충민이 Rust에 구현) | 시험 | WSL | 검증 | `CoreStand.StandToPassiveViaSitDown`, `CoreStand.T03_PassiveRequestInPassiveChangesNothing`, `CoreInit.OutputIsDampingOnly`(kp 0, 목표 속도 0, 앞먹임 토크 0), `MitTorque.PureDamping`(그때 토크는 −kd·dq, 정지하면 0) |
 | FSM-17 | 전이 상태는 끝없이 기다리지 않는다. 기다리는 입력이 오지 않으면 고장으로 Error에 간다. | P2-5 | 시험 | WSL | - | |
 | FSM-18 | 기립은 무토크 상태의 실측각에서 시작한다. 이 실측각은 운용 한계 밖일 수 있다. 첫 목표는 실측각이다. 실측각이 운용 한계 밖이라는 이유만으로 고장으로 보지 않는다(고장 판정은 기계 한계, SAF-05). 운용 한계 안으로 들어가는 방법(중간 정렬 자세를 거칠지)은 W-12를 기다린다. | 결정 6.2, 결정 6.3, P1-3 | 시험, 시뮬 | WSL | 확인 대기 | |
 | FSM-19 | 실제 제어 전에 준비 → 안전검사 → Passive 순서를 거친다. 준비(이전 실행의 정리와 재할당, 정책 적재, 통신 연결, 기동 검사)는 500 Hz 루프 밖에서 하고, 실패하면 활성화하지 않는다. 안전검사는 Init 상태에서 한다. | 결정 6.5 | 시험, 시뮬 | WSL | - | |
@@ -135,7 +135,7 @@ Control layer를 ROS 2 Jazzy와 ros2_control로 새로 만든다. 이 문서는 
 | FSM-23 | Init에서는 소프트 정지 외의 모드 요청을 거절한다. | 결정 6.5 | 시험, 시뮬 | WSL | - | |
 | FSM-24 | Init이 제한 시간 안에 끝나지 않으면 Error로 가고, 정지 사유로 Init 시간 초과를 남긴다. 제한 시간은 확인 대기 W-14를 기다린다. | 결정 6.5 | 시험 | WSL | 확인 대기 | |
 | FSM-25 | 전이 조건이 맞지 않는 목표 요청은 기다리지 않고 취소한다. 목표를 지금 머무는 상태로 되돌리고 `/quad_state`와 로그로 알린다. | 결정 6.6 | 시험, 시뮬 | WSL | - | |
-| FSM-26 | Stand-up이 끝날 때 12관절의 목표각과 실측각의 차이가 기준을 넘으면 고장이다. 기준값은 확인 대기 W-16을 기다린다. | 결정 6.6 | 시험, 시뮬 | WSL | 확인 대기 | |
+| FSM-26 | Stand-up이 끝날 때 12관절의 목표각과 실측각의 차이가 기준을 넘으면 고장이다. 기준값은 확인 대기 W-16을 기다린다. | 결정 6.6 | 시험, 시뮬 | WSL | 확인 대기 | 임시값 구현 `stand_error_max` 0.198(s92d 시뮬레이션 처짐 0.0976 + 0.1, `docs/notes/a-sim-results.md`): `CoreStand.T04_BlockedLegIsStandUpFailed`, `CoreStand.T04_DroopWithinLimitReachesStand` |
 
 ## SAF · 안전
 
@@ -145,25 +145,25 @@ Control layer를 ROS 2 Jazzy와 ros2_control로 새로 만든다. 이 문서는 
 |---|---|---|---|---|---|---|
 | SAF-01 | 안전 감시는 모든 상태에서 매 틱, 상태 머신보다 먼저 돈다. | R:SAF-01, MOT-21, P2-6 | 시험 | WSL | - | |
 | SAF-02 | Init을 포함한 모든 상태에서 고장이 감지되면 그 틱에 Error(Safe damping)로 간다. 고장 종류에 따라 대응을 나누지 않는다. | R:SAF-02, 결정 6.1, 결정 6.5, C-08 | 시험 | WSL | - | |
-| SAF-03 | Safe damping의 출력은 kp 0, kd > 0, 목표 속도 0이다. | R:SAF-03, POL-13 | 시험 | WSL | - | |
+| SAF-03 | Safe damping의 출력은 kp 0, kd > 0, 목표 속도 0이다. | R:SAF-03, POL-13 | 시험 | WSL | 검증 | `CoreFaults.EveryStateTimesEveryFault`(상태 9개, kp 0·kd > 0·목표 속도 0), `CoreStand.FaultInAnyStateGoesToErrorNextTick`, `CoreInit.T12_RealFaultsStillGoToError` |
 | SAF-04 | Error에서 살아 있는 버스의 모터는 켜 둔 채 댐핑 명령을 받는다. 상태 머신의 Error가 모터를 끄지 않는다. | 결정 6.1, 결정 6.3, C-08, CAN-20 | 시험, 실기 | WSL+실기 | - | |
 | SAF-05 | 관절각이 **기계 한계**(보정값, 실측)를 벗어나면 고장이다. 한계값은 확인 대기 W-1(실측)을 기다린다. | R:SAF-04, C-06, 결정 6.2 | 시험 | WSL | 확인 대기 | |
 | SAF-06 | 완전히 엎드린 자세(보정값의 실측 휴식 자세)는 기계 한계 안에 든다. 엎드린 채 기동해도 Passive에서 고장이 나지 않는다. | 결정 6.1, C-06 | 시험, 실기 | WSL+실기 | 확인 대기 | |
-| SAF-07 | 관절 속도가 한계를 기준 틱 수(10틱) 연속으로 넘으면 고장이다. | R:SAF-05, 결정 6.5 | 시험 | WSL | - | |
-| SAF-08 | 몸체 기울기가 기준을 넘으면 고장이다. | R:SAF-06 | 시험 | WSL | - | |
+| SAF-07 | 관절 속도가 한계를 기준 틱 수(10틱) 연속으로 넘으면 고장이다. | R:SAF-05, 결정 6.5 | 시험 | WSL | 검증 | `SafetyMonitor.DetectsJointVelocity`, `SafetyMonitor.JointVelocityNeedsConsecutiveTicks`, `SafetyMonitor.JointVelocityCountsPerJoint` |
+| SAF-08 | 몸체 기울기가 기준을 넘으면 고장이다. | R:SAF-06 | 시험 | WSL | 검증 | `SafetyMonitor.DetectsTilt`, `SafetyMonitor.TiltBeyondSixtyDegrees`, `SafetyMonitor.TiltUsesNormalizedQuaternion` |
 | SAF-09 | Init이 아닌 상태에서 관절 피드백이 기준 시간 동안 없으면 고장이다(Init은 FSM-22). 기준값은 확인 대기 W-2를 기다린다. | R:SAF-07, CAN-21, MOT-21, C-07 | 시험, 실기 | WSL+실기 | 확인 대기 | |
 | SAF-10 | Walk와 Align·Join에서 IMU 값이 기준 시간보다 오래되면 고장이다. | R:SAF-08, POL-14 | 시험, 실기 | WSL+실기 | - | |
 | SAF-11 | 모터가 고장 표시를 보내면 고장이다. | R:SAF-09, CAN-20 | 시험, 실기 | WSL+실기 | - | |
 | SAF-12 | Init이 아닌 상태에서 모터 모드가 구동 모드에서 벗어나면 고장이다(Init은 FSM-22). | R:SAF-10, CAN-20 | 시험, 실기 | WSL+실기 | - | |
 | SAF-13 | 한 버스라도 CAN 송신·수신 오류(버스 전체 끊김 포함)가 나면 고장이다. 수신 오류는 그 틱에, 송신 오류는 다음 틱에 반영한다. 로봇 전체가 Error로 간다. 살아 있는 버스에는 댐핑 명령을 계속 보낸다. 끊긴 버스의 모터는 모터의 통신 두절 보호(SAF-26)로 멈춘다. 끊긴 버스가 다시 살아나면 그 버스의 모터에 끄기 명령을 보낸다. 이 처리 방식은 Jetson 실측 뒤 확정한다(W-13). | 결정 6.1, 결정 6.3, CAN-22, CAN-24, C-09 | 시험, 실기 | WSL+실기 | 확인 대기 | |
-| SAF-14 | 정책 출력에 비유한값이 있으면 고장이다. | R:SAF-11, POL-14 | 시험 | WSL | - | |
-| SAF-15 | 정책 결과가 기한을 연속으로 넘기면 고장이다. | R:SAF-12, MOT-10, POL-17 | 시험 | WSL | - | |
+| SAF-14 | 정책 출력에 비유한값이 있으면 고장이다. | R:SAF-11, POL-14 | 시험 | WSL | 검증 | `CorePolicy.NanResultIsPolicyInvalid`, `Policy.NanActionIsInvalidAndStateUnchanged` |
+| SAF-15 | 정책 결과가 기한을 연속으로 넘기면 고장이다. | R:SAF-12, MOT-10, POL-17 | 시험 | WSL | 검증 | `CorePolicy.ThreeConsecutiveMissesIsPolicyLate`, `CorePolicy.MissCountIsCumulativeAndConsecutiveResetsOnJoin` |
 | SAF-16 | 루프 초과가 기준 횟수만큼 연속되면 고장이다. | R:SAF-13, CAN-23 | 시험, 측정 | WSL+실기 | - | |
 | SAF-17 | 입력(관절 값, IMU 사원수)에 비유한값이나 잘못된 값이 있으면 고장이다. 정규화할 수 없는 사원수도 잘못된 값이다. | R:SAF-14, P2-10 | 시험 | WSL | - | |
 | SAF-18 | 다리 계산(IK)이 실패하면 고장이다. | MOT-41 | 시험 | WSL | - | |
 | SAF-19 | Error는 해제 요청, 고장 해소, 관절 정지가 모두 충족될 때만 Init으로 간다. Init의 안전검사를 다시 통과해야 Passive가 된다. | R:SAF-15, MOT-28, C-10, 결정 6.5 | 시험 | WSL | - | |
 | SAF-20 | 관절 정지 판정 기준은 0.1 rad/s다. 한 틱 값이 아니라 짧은 시간의 관절별 평균 속도로 판정한다. 속도 신호의 잡음(보정값)만으로 판정이 막히지 않는다. | MOT-15, MOT-26, P2-4, 결정 6.5 | 시험, 측정 | WSL+실기 | - | |
-| SAF-21 | 마지막 정지 사유는 Error를 벗어난 뒤에도 남고 `/quad_state`로 나간다. | R:SAF-16 | 시험, 시뮬 | WSL | - | |
+| SAF-21 | 마지막 정지 사유는 Error를 벗어난 뒤에도 남고 `/quad_state`로 나간다. | R:SAF-16 | 시험, 시뮬 | WSL | 검증 | `CoreStand.ClearGoesToInitAndKeepsLastStop`. 시뮬: `check_stand.py` 5단계(해제 뒤 PASSIVE의 `/quad_state.last_stop_code` 12) |
 | SAF-22 | 컨트롤러가 내는 관절 명령에 비유한값이 없다. 목표각은 관절 한계 안이다. 한계값은 확인 대기 W-1을 기다린다. | R:SAF-17 | 시험 | WSL | 확인 대기 | |
 | SAF-23 | 하드웨어 플러그인은 보내기 전에 명령을 다시 검증한다. 잘못된 명령은 댐핑으로 바꾼다. | R:SAF-18, CAN-19 | 시험, 실기 | 실기 | - | |
 | SAF-24 | 모터 과열 경고는 고장이 아니다. `/diagnostics`의 경고로 나간다. | R:SAF-19, 결정 6, 방침점검 2 | 시험, 실기 | 실기 | - | |
@@ -178,16 +178,16 @@ Control layer를 ROS 2 Jazzy와 ros2_control로 새로 만든다. 이 문서는 
 |---|---|---|---|---|---|---|
 | POL-01 | 정책 모델은 MoE-CTS s92d(model_65206)다. | 결정 6, C-14, POL-01 | 검사 | WSL | - | |
 | POL-02 | 추론 엔진은 ONNX Runtime이다. 엔진은 교체할 수 있는 인터페이스 뒤에 둔다. LibTorch에 의존하지 않는다. | R:POL-14, 방침점검 5, 결정 6, D-01 | 검사 | WSL | - | |
-| POL-03 | 정책은 50 Hz(제어 10틱)로 실행된다. 제어 주파수는 정책 주파수의 정수배다. | R:POL-01, POL-05, RT-09 | 시험 | WSL | - | |
-| POL-04 | 정책 요청은 제어 틱에 묶여 나가고, 결과는 정해진 틱 수 뒤에 적용된다. | R:POL-02, P2-2 | 시험 | WSL | - | |
-| POL-05 | 적용 틱까지 결과가 없으면 직전 목표를 유지하고 기한 초과로 센다. 늦게 온 결과는 쓰지 않는다. | R:POL-03, POL-17, POL-20 | 시험 | WSL | - | |
-| POL-06 | moe 계열 정책만 지원한다. | R:POL-04 | 검사 | WSL | - | |
-| POL-07 | 관측은 45개 × 10스텝 = 450개다. 항목이 바깥이고 스텝이 안쪽인 배치다. | R:POL-05, POL-06, POL-07 | 시험 | WSL | - | |
-| POL-08 | 관측 전처리(자르기 → 배율, 속도 명령 불감대)가 모델 규격과 같다. | R:POL-06, POL-06, POL-10 | 시험 | WSL | - | |
+| POL-03 | 정책은 50 Hz(제어 10틱)로 실행된다. 제어 주파수는 정책 주파수의 정수배다. | R:POL-01, POL-05, RT-09 | 시험 | WSL | 검증 | `CorePolicy.RequestsEveryTenTicksOnlyWhenNeeded`, `Spec.LoadsS92dAndMatchesFixtureContract`(`policy_period_ticks` 10, 정수) |
+| POL-04 | 정책 요청은 제어 틱에 묶여 나가고, 결과는 정해진 틱 수 뒤에 적용된다. | R:POL-02, P2-2 | 시험 | WSL | 검증 | `CorePolicy.RequestCarriesThisTickObservation`, `CorePolicy.ResultAppliedExactlyAtDelayTick` |
+| POL-05 | 적용 틱까지 결과가 없으면 직전 목표를 유지하고 기한 초과로 센다. 늦게 온 결과는 쓰지 않는다. | R:POL-03, POL-17, POL-20 | 시험 | WSL | 검증 | `CorePolicy.LateResultIsDiscardedAndCounted`, `CorePolicy.StaleResultsAreNeverApplied` |
+| POL-06 | moe 계열 정책만 지원한다. | R:POL-04 | 검사 | WSL | 검증 | 검사: 정책 규격은 `config/policy/moe_s92d_65206.yaml` 하나. `PolicyModel.WrongInputDimensionFailsToLoad`(다른 입력 차원의 모델은 적재 거부) |
+| POL-07 | 관측은 45개 × 10스텝 = 450개다. 항목이 바깥이고 스텝이 안쪽인 배치다. | R:POL-05, POL-06, POL-07 | 시험 | WSL | 검증 | `Observation.LayoutIsTermMajor`, `Observation.OldestStepComesFirst`, `Spec.LoadsS92dAndMatchesFixtureContract` |
+| POL-08 | 관측 전처리(자르기 → 배율, 속도 명령 불감대)가 모델 규격과 같다. | R:POL-06, POL-06, POL-10 | 시험 | WSL | 검증 | `Observation.ClipsBeforeScaling`, `Observation.DeadzoneZeroesXyButKeepsYaw`, `Observation.MatchesFixtureTrace`, `PolicyModel.FullPathMatchesFixtureTrace` |
 | POL-09 | 출력 변환은 `기준각 + 배율 × 액션`이고 정책용 관절 한계로 자른다. 게인은 모델의 고정값이다. 목표 속도는 0이다. | R:POL-07, POL-12, POL-13 | 시험 | WSL | - | |
 | POL-10 | 모델별 수치는 모델 규격 파일에서 읽는다. 모델을 바꿀 때 코드를 고치지 않는다. | R:POL-08, P3-6 | 시험, 검사 | WSL | - | |
 | POL-11 | 신경망 출력과 전체 경로(관측 → 목표각)가 모델 패키지의 정답 자료와 일치한다. | R:POL-09, POL-04 | 시험 | WSL | - | |
-| POL-12 | 합류를 시작할 때 정책의 이력을 현재 관측으로 다시 채우고 직전 액션을 0으로 둔다. 0으로 채우지 않는다. | R:POL-10, POL-11, POL-18, P2-8 | 시험 | WSL | - | |
+| POL-12 | 합류를 시작할 때 정책의 이력을 현재 관측으로 다시 채우고 직전 액션을 0으로 둔다. 0으로 채우지 않는다. | R:POL-10, POL-11, POL-18, P2-8 | 시험 | WSL | 검증 | `CorePolicy.FirstJoinRequestHasResetFlag`, `PolicyRunner.ResetFlagResetsPolicy`, `Policy.ResetClearsHistoryAndLastAction`, `Observation.FirstPushFillsWholeHistory` |
 | POL-13 | 모델 파일의 해시나 차원이 규격과 다르면 기동이 실패한다. 프로세스는 죽지 않고 오류를 보고한다. | R:POL-11, POL-01, POL-02, P2-9 | 시험 | WSL | - | |
 | POL-14 | 적재한 모델의 경로와 해시를 로그와 `/diagnostics`에 낸다. | POL-03, DIAG-09 | 시뮬 | WSL | - | |
 | POL-15 | 정책 스레드가 늦어도 500 Hz 루프가 막히지 않는다. | R:POL-12, RT-01 | 시험, 측정 | WSL+실기 | - | |
@@ -197,14 +197,14 @@ Control layer를 ROS 2 Jazzy와 ros2_control로 새로 만든다. 이 문서는 
 
 | ID | 요구사항 | 출처 | 검증 | 구분 | 상태 | 증거 |
 |---|---|---|---|---|---|---|
-| PUB-01 | `joint_state_broadcaster`가 `/joint_states`를 발행한다. | R:PUB-01, NET-07 | 시뮬 | WSL | - | |
-| PUB-02 | `imu_sensor_broadcaster`가 `/imu/data`를 발행한다. | R:PUB-02, IMU-09 | 시뮬 | WSL | - | |
+| PUB-01 | `joint_state_broadcaster`가 `/joint_states`를 발행한다. | R:PUB-01, NET-07 | 시뮬 | WSL | 검증 | 시뮬: `check_stand.py` 3단계(STAND 5초에 `/joint_states` 2,500건 남짓, 기준 100건 이상). spawner `joint_state_broadcaster`(`sim.launch.py`) |
+| PUB-02 | `imu_sensor_broadcaster`가 `/imu/data`를 발행한다. | R:PUB-02, IMU-09 | 시뮬 | WSL | 검증 | 시뮬: `check_stand.py` 3단계(`/imu/data` 100건 이상, 중력 z < −0.97). spawner `imu_sensor_broadcaster`를 `/imu/data`로 이름 바꿈(`sim.launch.py`) |
 | PUB-03 | `/diagnostics`를 발행한다: 루프 주기·실행 시간, 하드웨어 통신 통계, 고장 코드, 모터 과열 경고, rms 토크 경고, IMU 수신 통계, 전원보드 상태. | R:PUB-03, 방침점검 2, 결정 6, DIAG-10 | 시뮬, 실기 | WSL+실기 | - | |
 | PUB-04 | `/quad_state`를 발행한다: 현재 상태, 고장 코드, 마지막 정지 사유. 과열 경고는 넣지 않는다. | R:PUB-04, 결정 6, MOT-13 | 시뮬 | WSL | - | |
 | PUB-05 | `/quad_state`에 정책이 실제로 본 속도 명령(불감대 적용 뒤)과 정책 기한 초과 횟수가 들어 있다. | R:PUB-05, POL-16, P2-11 | 시뮬 | WSL | - | |
 | PUB-06 | 관절별 온도·고장·모드·피드백 나이가 `/dynamic_joint_states`로 나간다. | R:PUB-06, CAN-27 | 시뮬, 실기 | WSL+실기 | - | |
-| PUB-07 | 개발용으로 관절별 목표각, kp, kd, 정책 원시 액션을 발행한다(`/quad_debug`). | R:PUB-07, POL-16 | 시뮬 | WSL | - | |
-| PUB-08 | `/robot_description`과 관절의 `/tf`를 발행한다. | R:PUB-09 | 시뮬 | WSL | - | |
+| PUB-07 | 개발용으로 관절별 목표각, kp, kd, 정책 원시 액션을 발행한다(`/quad_debug`). | R:PUB-07, POL-16 | 시뮬 | WSL | 검증 | 시뮬: `check_stand.py` 3단계(`/quad_debug`의 목표각 = 기립 자세, kp로 처짐 확인, kd > 0). `QuadControllerTest.ImuReachesThePolicyInPlace`(`action_raw`를 정책 출력과 대조) |
+| PUB-08 | `/robot_description`과 관절의 `/tf`를 발행한다. | R:PUB-09 | 시뮬 | WSL | 검증 | 시뮬: `check_stand.py` 3단계(`/tf`에 관절 12개의 프레임, `/robot_description` 수신) |
 | PUB-09 | 관절 이름은 URDF와 같고 순서는 [FL, FR, RL, RR] × [hip_roll, hip_pitch, knee_pitch]다. | R:PUB-10, POL-06 | 시험, 검사 | WSL+실기 | - | |
 | PUB-10 | 토픽·서비스 이름은 `/cmd_vel`, `/set_locomotion_mode`, `/joint_states`, `/imu/data`, `/quad_state`, `/diagnostics`, `/battery_state`, `/power_status`다. | R:PUB-11 | 검사 | 검사 | - | |
 | PUB-11 | 제어기는 `/odom`을 내지 않는다. | R:PUB-12 | 검사 | 검사 | - | |
@@ -252,11 +252,11 @@ Control layer를 ROS 2 Jazzy와 ros2_control로 새로 만든다. 이 문서는 
 
 | ID | 요구사항 | 출처 | 검증 | 구분 | 상태 | 증거 |
 |---|---|---|---|---|---|---|
-| SIM-01 | MuJoCo 하드웨어 플러그인은 `mujoco_ros2_control`을 쓴다. | R:SIM-01 | 시뮬 | WSL | - | |
-| SIM-02 | MuJoCo 모델의 관절 이름, 토크 범위가 URDF·모터 사양과 같다. | R:SIM-02 | 시험 | WSL | - | |
-| SIM-03 | 모터 안의 PD(kp·kd 명령)가 시뮬레이션에서도 같은 식으로 반영된다. | R:SIM-03 | 시험, 시뮬 | WSL | - | |
-| SIM-04 | MuJoCo에서 Passive ↔ Stand가 서비스 호출로 수행된다. | R:SIM-04 | 시뮬 | WSL | - | |
-| SIM-05 | MuJoCo에서 s92d 정책으로 기립 → 보행 → 복귀 → 착석이 수행된다. | R:SIM-05, 결정 6 | 시뮬 | WSL | - | |
+| SIM-01 | MuJoCo 하드웨어 플러그인은 `mujoco_ros2_control`을 쓴다. | R:SIM-01 | 시뮬 | WSL | 검증 | 검사: `quad.ros2_control.xacro` 46행 `mujoco_ros2_control/MujocoSystemInterface`, `sim.launch.py`. 시뮬: `check_stand.py`, `check_walk.py`, `acceptance.py` |
+| SIM-02 | MuJoCo 모델의 관절 이름, 토크 범위가 URDF·모터 사양과 같다. | R:SIM-02 | 시험 | WSL | 검증 | `src/quad_description/test/check_mjcf.py`(관절 12개 이름, 토크 범위 60/120/120 N·m, URDF와 몸체·축·질량 대조; 2026-12-18 OK) |
+| SIM-03 | 모터 안의 PD(kp·kd 명령)가 시뮬레이션에서도 같은 식으로 반영된다. | R:SIM-03 | 시험, 시뮬 | WSL | 검증 | `MitTorque.MatchesMotorFormula`, `MitTorque.AddsFeedForward`, `MitTorque.ClampsToLimit`, `MitTorque.PureDamping`. 시뮬: `check_stand.py` 3단계(STAND에서 \|q − (q_stand − τ/kp)\| 0.003 rad, 기준 0.05) |
+| SIM-04 | MuJoCo에서 Passive ↔ Stand가 서비스 호출로 수행된다. | R:SIM-04 | 시뮬 | WSL | 검증 | 시뮬: `check_stand.py`(2단계 PASSIVE → STAND, 6b단계 STAND → PASSIVE), `acceptance.py` V-10 10/10(`docs/notes/a-sim-results.md`) |
+| SIM-05 | MuJoCo에서 s92d 정책으로 기립 → 보행 → 복귀 → 착석이 수행된다. | R:SIM-05, 결정 6 | 시뮬 | WSL | 검증 | 시뮬: `acceptance.py` V-10 10/10(Init → Passive → Stand → Walk → Stand → Passive), `check_walk.py`(`docs/notes/a-sim-results.md`). 무릎 속도 고장이 가끔 난다(같은 문서 V-13) |
 | SIM-06 | 시뮬레이션에 없는 상태 값(온도, 고장, 모드, 나이)은 정상값으로 채운다. | R:SIM-06 | 시뮬 | WSL | - | |
 
 ## PWR · Power bridge

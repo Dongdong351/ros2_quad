@@ -100,10 +100,11 @@ std::vector<Row> all_but(std::vector<Row> skip) {
   return rows;
 }
 
-void expect_damping(const TickOutput& out, const std::string& where) {
+void expect_damping(const TickOutput& out, const std::string& where) {   // SAF-03
   for (int i = 0; i < kNumJoints; ++i) {
     EXPECT_EQ(out.joints[i].kp, 0.0) << where << ", joint " << i;
     EXPECT_GT(out.joints[i].kd, 0.0) << where << ", joint " << i;
+    EXPECT_EQ(out.joints[i].dq, 0.0) << where << ", joint " << i;
   }
 }
 

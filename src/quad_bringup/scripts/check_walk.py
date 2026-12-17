@@ -41,8 +41,11 @@ class WalkCheck(Check):
         self.poses = []  # (sim time, pose) from /sim/odom since the last clear_log()
         self.received = []  # wall time each message in self.states arrived
         self.last_cmd = None  # wall time of the last /cmd_vel published
-        self.node.create_subscription(Odometry, "/sim/odom", lambda m: self.poses.append((self.stamp(m), m.pose.pose)), 50)
+        self.node.create_subscription(Odometry, "/sim/odom", self.on_odom, 50)
         self.cmd = self.node.create_publisher(Twist, "/cmd_vel", 10)
+
+    def on_odom(self, msg):
+        self.poses.append((self.stamp(msg), msg.pose.pose))
 
     def on_state(self, msg):
         super().on_state(msg)
@@ -53,10 +56,7 @@ class WalkCheck(Check):
         self.poses, self.received = [], []
 
     def step1(self):
-        if self.wait_for(lambda: self.state is not None, 10.0) is None:
-            fail("1: no /quad_state within 10 s")
-        if self.state.state != S.STATE_PASSIVE or self.state.fault_code != 0:
-            fail(f"1: state {STATE_NAMES.get(self.state.state)}, fault {self.state.fault_code}, expected PASSIVE and 0")
+        self.wait_passive("1")
         if self.wait_for(lambda: self.cmd.get_subscription_count() > 0, 5.0) is None:
             fail("1: nobody subscribes to /cmd_vel within 5 s")
         seconds = self.go(M.MODE_WALK, "1 MODE_WALK", S.STATE_STAND_UP, S.STATE_WALK, 60.0)
