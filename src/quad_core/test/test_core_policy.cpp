@@ -932,17 +932,59 @@ TEST(CorePolicy, AlignJoinNeedsPolicyEnabledAndFreshImu) {
     }
   }
   {
+    // 기립 중에 지킨 Walk 요청은 Stand에 닿을 때 판정한다(규칙 3). IMU가 낡았으면 취소하고 기다리지 않는다(규칙 4).
     Rig rig;
     const Edit stale = [&](TickInput& in) { in.imu.age_s = rig.config.safety.imu_stale_s * 1.5; };
     rig.request(Mode::Walk);
+    ASSERT_EQ(rig.step().status.state, State::StandUp);
     rig.run_until(State::Stand, stale);
     for (int n = 0; n < 500; ++n) {
       const TickOutput out = rig.step(stale);
       ASSERT_EQ(out.status.state, State::Stand);
-      EXPECT_EQ(out.status.goal, Mode::Walk);
+      EXPECT_EQ(out.status.goal, Mode::Stand);
+      EXPECT_EQ(out.status.cancelled_request_count, 1u);   // 한 번만 센다
     }
-    EXPECT_EQ(rig.step().status.state, State::AlignJoin);   // 신선해진 틱에 들어간다
+    for (int n = 0; n < 1000; ++n) ASSERT_EQ(rig.step().status.state, State::Stand);   // 신선해져도 걷지 않는다
   }
+}
+
+// T-05의 조건이 안 맞는 Walk 요청: Stand에 머물고 목표는 Stand로 돌아간다. 조건이 돌아와도 걷지 않는다.
+void expect_walk_request_cancelled(const Edit& bad, const std::string& name) {
+  Rig rig;
+  rig.request(Mode::Stand);
+  ASSERT_EQ(rig.run_until(State::Stand).status.state, State::Stand);
+  rig.run(10);
+  rig.request(Mode::Walk);
+  const TickOutput out = rig.step(bad);
+  EXPECT_EQ(out.status.state, State::Stand) << name;
+  EXPECT_EQ(out.status.goal, Mode::Stand) << name;
+  EXPECT_EQ(out.status.cancelled_request_count, 1u) << name;
+  for (int n = 0; n < 1000; ++n) {
+    const TickOutput later = rig.step();
+    ASSERT_EQ(later.status.state, State::Stand) << name;
+    EXPECT_EQ(later.status.goal, Mode::Stand) << name;
+    EXPECT_EQ(later.status.cancelled_request_count, 1u) << name;
+  }
+}
+
+TEST(CorePolicy, T05_WalkRequestWithoutImuIsCancelled) {
+  expect_walk_request_cancelled([](TickInput& in) { in.imu.age_s = 1.0; }, "IMU 1 s old");
+}
+
+TEST(CorePolicy, T05_WalkRequestBeforePolicyReadyIsCancelled) {
+  expect_walk_request_cancelled([](TickInput& in) { in.policy_ready = false; }, "policy not ready");
+}
+
+TEST(CorePolicy, T09_SettleNeedsHalfASecondOfZeroCommand) {
+  Rig rig;
+  walk_at_full_speed(rig);
+  rig.request(Mode::Stand);
+  rig.run_until(State::Return);
+  const auto& h = rig.history;
+  size_t zero = h.size() - 1;   // 명령 0이 시작된 틱
+  while (h.at(zero - 1).status.velocity_command == kZero) --zero;
+  EXPECT_EQ(h.size() - 1 - zero, size_t(std::lround(0.5 / rig.config.dt)));   // 0.5초를 채운 다음 틱에 Return
+  for (size_t k = zero; k + 1 < h.size(); ++k) ASSERT_EQ(h.at(k).status.state, State::Walk) << k;
 }
 
 TEST(CorePolicy, StaleResultsAreNeverApplied) {

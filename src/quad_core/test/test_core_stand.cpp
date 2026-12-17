@@ -362,17 +362,74 @@ TEST(CoreStand, GoalChangeDuringStandUpIsAppliedAfterwards) {
     EXPECT_NEAR(trace[stand_first].joints[i].q, rig.core.stand_pose()[i], 1e-6) << i;
 }
 
-TEST(CoreStand, WalkGoalWithoutPolicyStopsAtStand) {
+TEST(CoreStand, WalkGoalWithoutPolicyStopsAtStand) {   // T-05: 정책이 없으면 Stand에 닿은 뒤 Walk 요청을 취소한다
   Config c = default_config();
   c.policy.enabled = false;
   Rig rig(c);
   rig.request(Mode::Walk);
   const auto up = rig.run_until(State::Stand);
   EXPECT_EQ(state_sequence(up), (std::vector<State>{State::StandUp, State::Stand}));
+  EXPECT_EQ(up.back().status.cancelled_request_count, 0u);
   for (const auto& out : rig.run(2000)) {
     ASSERT_EQ(out.status.state, State::Stand);
-    EXPECT_EQ(out.status.goal, Mode::Walk);
+    EXPECT_EQ(out.status.goal, Mode::Stand);
+    EXPECT_EQ(out.status.cancelled_request_count, 1u);
     EXPECT_FALSE(out.policy_request.has_value());
+  }
+}
+
+TEST(CoreStand, T03_StandRequestWithoutImuIsCancelled) {
+  const std::vector<std::pair<std::string, Edit>> bad_imu = {
+      {"IMU 1 s old", [](TickInput& in) { in.imu.age_s = 1.0; }},
+      {"zero quaternion", [](TickInput& in) { in.imu.orientation = Eigen::Quaterniond(0, 0, 0, 0); }}};
+  for (const auto& [name, edit] : bad_imu) {
+    Rig rig;
+    rig.run(5);
+    rig.request(Mode::Stand);
+    const TickOutput out = rig.step(edit);
+    EXPECT_EQ(out.status.state, State::Passive) << name;
+    EXPECT_EQ(out.status.goal, Mode::Passive) << name;
+    EXPECT_EQ(out.status.cancelled_request_count, 1u) << name;
+    expect_damping(out, rig.config, name);
+    for (const auto& later : rig.run(1000)) {   // IMU가 돌아와도 일어나지 않는다
+      ASSERT_EQ(later.status.state, State::Passive) << name;
+      EXPECT_EQ(later.status.goal, Mode::Passive) << name;
+      EXPECT_EQ(later.status.cancelled_request_count, 1u) << name;
+    }
+  }
+}
+
+// 관절 7(RL 힙 피치)과 1(FL 힙 피치)의 실측각을 목표에서 offset만큼 떨어뜨린 채로 기립한다.
+std::vector<TickOutput> stand_up_with_offset(Rig& rig, double offset7, double offset1) {
+  rig.request(Mode::Stand);
+  std::vector<TickOutput> trace;
+  do trace.push_back(rig.step([&](TickInput& in) { in.joints[7].q += offset7; in.joints[1].q += offset1; }));
+  while (trace.back().status.state == State::StandUp && trace.size() < kMaxTicks);
+  return trace;
+}
+
+TEST(CoreStand, T04_BlockedLegIsStandUpFailed) {
+  Rig rig;
+  const auto trace = stand_up_with_offset(rig, 0.30, 0.25);   // 둘 다 기준(0.22)을 넘는다. 가장 큰 차이를 알린다
+  ASSERT_GE(trace.size(), 2u);
+  const TickOutput& last_up = trace[trace.size() - 2];   // 기립의 마지막 틱까지 출력하고, 그다음 틱에 판정한다
+  EXPECT_EQ(last_up.status.state, State::StandUp);
+  EXPECT_DOUBLE_EQ(last_up.status.progress, 1.0);
+  const TickOutput& out = trace.back();
+  EXPECT_EQ(out.status.state, State::Error);
+  EXPECT_EQ(out.status.fault, Fault::StandUpFailed);
+  EXPECT_EQ(out.status.fault_joint, 7);
+  EXPECT_EQ(out.status.goal, Mode::Passive);
+  expect_damping(out, rig.config, "Error tick");
+}
+
+TEST(CoreStand, T04_DroopWithinLimitReachesStand) {
+  Rig rig;
+  const auto trace = stand_up_with_offset(rig, 0.15, -0.15);
+  EXPECT_EQ(state_sequence(trace), (std::vector<State>{State::StandUp, State::Stand}));
+  for (const auto& out : rig.run(500)) {
+    ASSERT_EQ(out.status.state, State::Stand);
+    ASSERT_EQ(out.status.fault, Fault::None);
   }
 }
 

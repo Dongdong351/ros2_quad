@@ -34,6 +34,9 @@ struct Config {
   JointArray stand_kp{}, stand_kd{}, damping_kd{};
   JointArray ready_pose{};
   double stand_drop{0.25};
+  // Stand-up fails when a joint ends farther than this from its last target (FSM-26). Provisional (W-16):
+  // c14 simulation droop 0.12 + 0.1; to be replaced by the droop measured with s92d in simulation.
+  double stand_error_max{0.22};
   double ready_max_velocity{0.1}, ready_max_acceleration{1.0};
   double align_max_velocity{0.5}, align_max_acceleration{0.5};
   double gain_ramp_s{0.5}, rise_s{3.0}, sit_s{3.0}, join_s{1.0}, return_s{2.0};

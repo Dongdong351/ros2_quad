@@ -69,6 +69,7 @@ quad_core::Config load_config(const rclcpp::node_interfaces::NodeParametersInter
   read(p, "damping_kd", c.damping_kd);
   read(p, "ready_pose", c.ready_pose);
   read(p, "stand_drop", c.stand_drop);
+  read(p, "stand_error_max", c.stand_error_max);
   read(p, "ready_max_velocity", c.ready_max_velocity);
   read(p, "ready_max_acceleration", c.ready_max_acceleration);
   read(p, "align_max_velocity", c.align_max_velocity);

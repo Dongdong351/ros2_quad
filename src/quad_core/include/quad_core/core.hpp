@@ -31,6 +31,7 @@ class Core {
   void transition(const TickInput& input);
   void enter(State state, const TickInput& input);
   void enter_error(Fault fault, int joint);
+  void cancel(Mode stay);   // drop the goal request, back to the goal of the state the robot stays in
   void abort_align();
   uint32_t move_ticks(double max_velocity, double max_acceleration) const;   // start_q_ → move_goal_
   Fault apply_policy(const TickInput& input);   // Fault::None, PolicyLate or PolicyInvalid
@@ -53,6 +54,7 @@ class Core {
   State state_{State::Init};
   Mode goal_{Mode::Passive};
   uint32_t last_sequence_{};
+  uint32_t cancelled_{};   // Status::cancelled_request_count
   Fault fault_{Fault::None}, last_stop_{Fault::None};
   int fault_joint_{-1};
 

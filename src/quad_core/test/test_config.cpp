@@ -99,6 +99,13 @@ TEST(Config, RejectsNonPositiveInitAndSettleTimes) {
     EXPECT_NE(validate(c), std::nullopt) << v;
   }
 }
+TEST(Config, StandErrorMax) {   // W-16 임시값: c14 처짐 0.12 + 0.1
+  EXPECT_EQ(default_config().stand_error_max, 0.22);
+  for (double v : {0.0, -0.1, std::numeric_limits<double>::quiet_NaN()}) {
+    auto c = default_config(); c.stand_error_max = v;
+    EXPECT_NE(validate(c), std::nullopt) << v;
+  }
+}
 TEST(Config, SettleWindowFitsTheBuffer) {   // 고리 버퍼는 250틱
   auto c = default_config(); c.safety.settle_window_s = 250 * c.dt;
   EXPECT_EQ(validate(c), std::nullopt);

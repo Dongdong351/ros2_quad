@@ -63,7 +63,7 @@ std::optional<std::string> validate(const Config& c) {
   }
 
   const std::initializer_list<std::pair<const char*, double>> must_be_positive = {
-      {"stand_drop", c.stand_drop},
+      {"stand_drop", c.stand_drop}, {"stand_error_max", c.stand_error_max},
       {"ready_max_velocity", c.ready_max_velocity}, {"ready_max_acceleration", c.ready_max_acceleration},
       {"align_max_velocity", c.align_max_velocity}, {"align_max_acceleration", c.align_max_acceleration},
       {"gain_ramp_s", c.gain_ramp_s}, {"rise_s", c.rise_s}, {"sit_s", c.sit_s}, {"join_s", c.join_s},

@@ -105,6 +105,7 @@ TickOutput Core::tick(const TickInput& input) {
   status.policy_deadline_miss_count = misses_;
   status.applied_policy_tick = applied_.request_tick;
   status.init_waiting = state_ == State::Init ? waiting_ : 0;
+  status.cancelled_request_count = cancelled_;
 
   // 6. Policy request, built from this tick's input. A tick that ended in Error asks for nothing.
   if ((state_ == State::Walk || (joining && state_ == State::AlignJoin)) &&
@@ -123,16 +124,35 @@ void Core::transition(const TickInput& input) {
       if (init_ok_ticks_ >= ticks(config_.init_hold_s, config_.dt)) enter(State::Passive, input);
       else if (elapsed_ >= ticks(config_.init_timeout_s, config_.dt)) enter_error(Fault::InitTimeout, -1);
       break;
+    // A request whose conditions do not hold is cancelled, not kept: kept, it would start the robot moving the
+    // moment the missing input came back (FSM-25).
     case State::Passive:
-      if (goal_ == Mode::Stand || goal_ == Mode::Walk) enter(State::StandUp, input);
+      if (goal_ == Mode::Passive) break;
+      if (imu_ok(input.imu, config_.safety)) enter(State::StandUp, input);
+      else cancel(Mode::Passive);
       break;
     case State::StandUp:
-      if (done()) enter(State::Stand, input);
+      if (done()) {
+        // FSM-26: compare the last tick's targets with the angles measured after it; report the worst joint.
+        int worst = -1;
+        double error = config_.stand_error_max;
+        for (int i = 0; i < kNumJoints; ++i) {
+          const double e = std::abs(input.joints[i].q - last_q_[i]);
+          if (e > error) {
+            error = e;
+            worst = i;
+          }
+        }
+        if (worst >= 0) enter_error(Fault::StandUpFailed, worst);
+        else enter(State::Stand, input);
+      }
       break;
     case State::Stand:
       if (goal_ == Mode::Passive) enter(State::SitDown, input);
-      else if (goal_ == Mode::Walk && config_.policy.enabled && input.imu.age_s <= config_.safety.imu_stale_s)
+      else if (goal_ != Mode::Walk) break;
+      else if (config_.policy.enabled && input.policy_ready && imu_ok(input.imu, config_.safety))
         enter(State::AlignJoin, input);
+      else cancel(Mode::Stand);
       break;
     case State::AlignJoin:
       // Only the pose move (phase ①) can be turned back; once phase ② has begun the join runs to the end.
@@ -208,6 +228,11 @@ void Core::enter_error(Fault fault, int joint) {
   fault_joint_ = joint;
   elapsed_ = total_ = 0;
   progress_from_ = 0;
+}
+
+void Core::cancel(Mode stay) {
+  goal_ = stay;
+  ++cancelled_;
 }
 
 void Core::abort_align() {
