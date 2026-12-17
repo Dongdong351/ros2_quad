@@ -8,7 +8,6 @@ namespace quad_controller {
 
 namespace {
 
-constexpr double kOverheatC = 135.0;   // DESIGN.md 11.4 warning temperature (W-9)
 // quad_msgs/QuadState STATE_* names, indexed by quad_core::State.
 constexpr std::array<const char*, 9> kStateNames = {"PASSIVE", "STAND_UP", "STAND",    "ALIGN_JOIN", "WALK",
                                                     "RETURN",  "SIT_DOWN", "ERROR", "INIT"};
@@ -27,7 +26,7 @@ diagnostic_msgs::msg::DiagnosticStatus make_status(const DiagnosticSnapshot& sna
   char temperature[32];
   std::snprintf(temperature, sizeof temperature, "%.1f", snapshot.max_motor_temperature);
   const bool error = snapshot.state == quad_core::State::Error;
-  const bool hot = !(snapshot.max_motor_temperature < kOverheatC);   // NaN included
+  const bool hot = !(snapshot.max_motor_temperature < snapshot.motor_warning_temperature);   // NaN included
 
   DiagnosticStatus status;
   status.name = "quad_controller: state";

@@ -10,6 +10,9 @@
 #include <optional>
 #include <string>
 #include <thread>
+
+#include <cstdarg>
+#include <cstdio>
 #include <vector>
 
 #include "diagnostic_msgs/msg/diagnostic_array.hpp"
@@ -20,6 +23,7 @@
 #include "quad_core/kinematics.hpp"
 #include "quad_policy/policy.hpp"
 #include "rclcpp/rclcpp.hpp"
+#include "rcutils/logging.h"
 
 // QuadController with fake hardware interfaces, as the controller manager drives it: init, configure, assign the
 // interfaces, activate, update every 2 ms. Mode requests go through the real /set_locomotion_mode service.
@@ -29,6 +33,8 @@ using quad_msgs::msg::QuadDebug;
 using quad_msgs::msg::QuadState;
 using Req = quad_msgs::srv::SetLocomotionMode::Request;
 using quad_core::State;
+using diagnostic_msgs::msg::DiagnosticArray;
+using diagnostic_msgs::msg::DiagnosticStatus;
 namespace hi = hardware_interface;
 
 namespace {
@@ -95,6 +101,10 @@ class QuadControllerTest : public ::testing::Test {
 
     probe_ = std::make_shared<rclcpp::Node>("probe");
     state_sub_ = probe_->create_subscription<QuadState>("/quad_state", 100, [this](const QuadState& m) { last_ = m; });
+    diagnostics_sub_ = probe_->create_subscription<DiagnosticArray>("/diagnostics", 10, [this](const DiagnosticArray& m) {
+      for (const auto& status : m.status)
+        if (status.name == "quad_controller: state") statuses_.push_back(status);
+    });
     debug_sub_ =
         probe_->create_subscription<QuadDebug>("/quad_debug", 100, [this](const QuadDebug& m) { debug_.push_back(m); });
     client_ = probe_->create_client<quad_msgs::srv::SetLocomotionMode>("/set_locomotion_mode");
@@ -208,6 +218,22 @@ class QuadControllerTest : public ::testing::Test {
       follow();
     }
   }
+  // Updates every 2 ms of wall time, spinning in between, so the 1 Hz diagnostics timer always finds a fresh tick.
+  // Returns when done() holds or after `duration`, with done().
+  bool run_for(std::chrono::milliseconds duration, const std::function<bool()>& done = [] { return false; }) {
+    const auto end = std::chrono::steady_clock::now() + duration;
+    while (!done() && std::chrono::steady_clock::now() < end) {
+      update();
+      executor_.spin_some();
+      std::this_thread::sleep_for(2ms);
+    }
+    return done();
+  }
+  static std::string value(const DiagnosticStatus& status, const std::string& key) {
+    for (const auto& kv : status.values)
+      if (kv.key == key) return kv.value;
+    return "(missing)";
+  }
   // Steps until the controller is in `state`; false after `ticks` steps.
   bool step_until(State state, int ticks = 10000) {
     for (int n = 0; n < ticks && controller_->state() != state; ++n) step();
@@ -300,6 +326,8 @@ class QuadControllerTest : public ::testing::Test {
   rclcpp::executors::SingleThreadedExecutor executor_;
   std::optional<QuadState> last_;
   std::vector<QuadDebug> debug_;
+  rclcpp::Subscription<DiagnosticArray>::SharedPtr diagnostics_sub_;
+  std::vector<DiagnosticStatus> statuses_;   // "quad_controller: state" from /diagnostics
 };
 
 }  // namespace
@@ -539,12 +567,12 @@ TEST_F(QuadControllerTest, CommandAgeUsesSteadyClock) {
   update(50);
   const QuadState fresh = state_after_update();
   EXPECT_EQ(fresh.state, QuadState::STATE_WALK);
-  EXPECT_GT(fresh.velocity_command[2], 0.1f);   // 51 ticks at 1.5 rad/s²: 0.153
+  EXPECT_GT(fresh.velocity_command[2], 0.1f);   // 51 ticks or more since it arrived, at 1.5 rad/s²: 0.153 or more
 
   // 600 ms later, with a ROS time that says it has just arrived: the command is old and goes to 0 (CMD-02, CMD-03).
   std::this_thread::sleep_for(600ms);
   offset_ = arrived - controller_->get_node()->now();
-  update(100);   // from about 0.15 at 2 · 1.5 rad/s²: 0 within 30 ticks
+  update(100);   // from 0.3 at most, at 2 · 1.5 rad/s²: 0 within 50 ticks
   const QuadState stale = state_after_update();
   EXPECT_EQ(stale.state, QuadState::STATE_WALK);
   EXPECT_EQ(stale.velocity_command[2], 0.0f);
@@ -716,31 +744,87 @@ TEST_F(QuadControllerTest, ReactivationStartsInInit) {
 // PUB-03: the 1 Hz /diagnostics status shows the latest tick, the joint temperatures and the cancelled requests.
 TEST_F(QuadControllerTest, DiagnosticsShowTheLatestTick) {
   start();
-  std::optional<diagnostic_msgs::msg::DiagnosticStatus> status;
-  const auto sub = probe_->create_subscription<diagnostic_msgs::msg::DiagnosticArray>(
-      "/diagnostics", 10, [&](const diagnostic_msgs::msg::DiagnosticArray& msg) {
-        for (const auto& s : msg.status)
-          if (s.name == "quad_controller: state") status = s;
-      });
-  const auto value = [&](const std::string& key) {
-    for (const auto& kv : status->values)
-      if (kv.key == key) return kv.value;
-    return std::string("(missing)");
-  };
   ASSERT_TRUE(activate());
   update(kInitTicks);
   ASSERT_EQ(state_after_update().state, QuadState::STATE_PASSIVE);
   set("imu/orientation.w", 0);   // Passive does not check the IMU, but a stand-up needs it (T-03)
   ASSERT_TRUE(request(Req::MODE_STAND));
   update(2);
-  const auto cancelled = [&] { return status && value("cancelled_requests") == "1"; };
+  const auto cancelled = [&] { return !statuses_.empty() && value(statuses_.back(), "cancelled_requests") == "1"; };
   for (int n = 0; n < 300 && !cancelled(); ++n) {
     executor_.spin_some();
     std::this_thread::sleep_for(10ms);
   }
   ASSERT_TRUE(cancelled()) << "no /diagnostics with the cancelled request within 3 s";
-  EXPECT_EQ(status->level, diagnostic_msgs::msg::DiagnosticStatus::OK);
-  EXPECT_EQ(value("state"), "PASSIVE");
-  EXPECT_EQ(value("max_motor_temperature"), "41.0");   // joint 11
-  EXPECT_EQ(value("waiting_for"), "");
+  const DiagnosticStatus& status = statuses_.back();
+  EXPECT_EQ(status.level, DiagnosticStatus::OK);
+  EXPECT_EQ(value(status, "state"), "PASSIVE");
+  EXPECT_EQ(value(status, "max_motor_temperature"), "41.0");   // joint 11
+  EXPECT_EQ(value(status, "waiting_for"), "");
+}
+
+// W-9: the warning temperature is a parameter. At the default 135 °C, 41 °C is OK (DiagnosticsShowTheLatestTick);
+// with the parameter at 41 it warns.
+TEST_F(QuadControllerTest, WarningTemperatureIsAParameter) {
+  start({{"motor_warning_temperature", 41.0}});
+  ASSERT_TRUE(activate());
+  update(kInitTicks);
+  ASSERT_EQ(state_after_update().state, QuadState::STATE_PASSIVE);
+  const auto passive = [&] { return !statuses_.empty() && value(statuses_.back(), "state") == "PASSIVE"; };
+  ASSERT_TRUE(run_for(3s, passive));
+  EXPECT_EQ(statuses_.back().level, DiagnosticStatus::WARN) << statuses_.back().message;   // joint 11 at 41.0
+
+  set(kNames[11] + "/temperature", 40.9);
+  statuses_.clear();
+  ASSERT_TRUE(run_for(3s, passive));
+  EXPECT_EQ(statuses_.back().level, DiagnosticStatus::OK) << statuses_.back().message;
+  EXPECT_EQ(value(statuses_.back(), "max_motor_temperature"), "40.9");
+}
+
+// FSM-25: a cancelled request is logged once, from the diagnostics timer; a count that stays the same logs nothing.
+TEST_F(QuadControllerTest, CancelledRequestIsLoggedOnce) {
+  start();
+  ASSERT_TRUE(activate());
+  update(kInitTicks);
+  ASSERT_EQ(state_after_update().state, QuadState::STATE_PASSIVE);
+  set("imu/orientation.w", 0);   // a stand-up needs the IMU (T-03): STAND is cancelled
+
+  static std::vector<std::string> lines;   // the timer logs on this thread, inside spin_some()
+  lines.clear();
+  const rcutils_logging_output_handler_t previous = rcutils_logging_get_output_handler();
+  rcutils_logging_set_output_handler([](const rcutils_log_location_t*, int, const char* name,
+                                        rcutils_time_point_value_t, const char* format, va_list* args) {
+    char text[512];
+    va_list copy;
+    va_copy(copy, *args);
+    std::vsnprintf(text, sizeof text, format, copy);
+    va_end(copy);
+    if (std::string(name) == "quad_controller" && std::string(text).find("취소") != std::string::npos)
+      lines.push_back(text);
+  });
+  const bool requested = request(Req::MODE_STAND);
+  statuses_.clear();
+  run_for(3500ms);
+  rcutils_logging_set_output_handler(previous);
+  ASSERT_TRUE(requested);
+  ASSERT_GE(statuses_.size(), 3u) << "the timer must have run at least twice after the first report";
+  EXPECT_EQ(value(statuses_.back(), "cancelled_requests"), "1");
+  ASSERT_EQ(lines.size(), 1u);
+  EXPECT_NE(lines[0].find("1개"), std::string::npos) << lines[0];
+}
+
+// A second configure keeps the one diagnostics timer: two would publish twice a second.
+TEST_F(QuadControllerTest, ReconfigureKeepsOneDiagnosticsTimer) {
+  start();
+  ASSERT_TRUE(activate());
+  ASSERT_EQ(controller_->get_node()->deactivate().label(), "inactive");
+  ASSERT_EQ(controller_->get_node()->cleanup().label(), "unconfigured");
+  std::this_thread::sleep_for(500ms);   // a second timer would fire half a period after the first
+  ASSERT_EQ(controller_->configure().label(), "inactive");
+  ASSERT_TRUE(activate());
+  run_for(500ms);
+  statuses_.clear();
+  run_for(4s);
+  EXPECT_GE(statuses_.size(), 3u);
+  EXPECT_LE(statuses_.size(), 5u);
 }

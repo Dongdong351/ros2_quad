@@ -61,6 +61,7 @@ CallbackReturn QuadController::on_init() {
     auto_declare<std::string>("command_prefix", "");   // "mit_sim/" in simulation
     auto_declare<bool>("has_motor_status", true);      // false in simulation
     if (!get_node()->has_parameter("state_publish_rate")) get_node()->declare_parameter("state_publish_rate", 50.0);
+    auto_declare<double>("motor_warning_temperature", 135.0);   // °C, /diagnostics WARN (W-9 provisional)
     auto_declare<std::string>("policy.spec_file", "");     // empty: no policy
     auto_declare<std::string>("policy.package_dir", "");   // directory of the spec's model_file
     auto_declare<std::string>("policy.mode", "threaded");  // or "inline"
@@ -113,6 +114,8 @@ CallbackReturn QuadController::on_configure(const rclcpp_lifecycle::State&) {
     if (joints_.size() != kNumJoints)
       throw std::invalid_argument("'joints' must have 12 names, got " + std::to_string(joints_.size()));
     if (!(rate > 0 && std::isfinite(rate))) throw std::invalid_argument("'state_publish_rate' must be positive");
+    motor_warning_c_ = node->get_parameter("motor_warning_temperature").as_double();
+    if (!std::isfinite(motor_warning_c_)) throw std::invalid_argument("'motor_warning_temperature' must be finite");
     const std::string spec_file = node->get_parameter("policy.spec_file").as_string();
     const std::string package_dir = node->get_parameter("policy.package_dir").as_string();
     const std::string mode = node->get_parameter("policy.mode").as_string();
@@ -169,8 +172,11 @@ CallbackReturn QuadController::on_configure(const rclcpp_lifecycle::State&) {
       node->create_publisher<quad_msgs::msg::QuadState>("/quad_state", rclcpp::QoS(10)));
   debug_pub_ = std::make_unique<realtime_tools::RealtimePublisher<quad_msgs::msg::QuadDebug>>(
       node->create_publisher<quad_msgs::msg::QuadDebug>("/quad_debug", rclcpp::QoS(10)));
-  diagnostics_pub_ = node->create_publisher<diagnostic_msgs::msg::DiagnosticArray>("/diagnostics", rclcpp::QoS(10));
-  diagnostics_timer_ = node->create_wall_timer(std::chrono::seconds(1), [this] { publish_diagnostics(); });
+  // Once per node: a timer replaced here could still be running publish_diagnostics() on another executor thread.
+  if (!diagnostics_timer_) {
+    diagnostics_pub_ = node->create_publisher<diagnostic_msgs::msg::DiagnosticArray>("/diagnostics", rclcpp::QoS(10));
+    diagnostics_timer_ = node->create_wall_timer(std::chrono::seconds(1), [this] { publish_diagnostics(); });
+  }
   // Copying a detail into this string in update() then never allocates.
   state_pub_->lock();
   state_pub_->msg_.last_stop_detail.reserve(longest);
@@ -374,6 +380,7 @@ return_type QuadController::update(const rclcpp::Time& time, const rclcpp::Durat
   for (const auto& joint : input.joints)   // a NaN, once seen, stays
     if (std::isnan(joint.temperature) || joint.temperature > snapshot.max_motor_temperature)
       snapshot.max_motor_temperature = joint.temperature;
+  snapshot.motor_warning_temperature = motor_warning_c_;
   snapshot.activation = activation_;
   diagnostics_.write(snapshot);
   return return_type::OK;

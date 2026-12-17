@@ -24,6 +24,7 @@ DiagnosticSnapshot passive() {
   DiagnosticSnapshot s;
   s.state = State::Passive;
   s.max_motor_temperature = 40.0;
+  s.motor_warning_temperature = 135.0;
   return s;
 }
 
@@ -73,7 +74,7 @@ TEST(Diagnostics, ErrorIsErrorLevelWithStopReason) {
   EXPECT_EQ(value(cleared, "last_stop"), "STAND_UP_FAILED");
 }
 
-// SAF-24: 135 °C and above is a warning, never a fault; an unreadable (NaN) temperature counts as hot.
+// SAF-24: motor_warning_temperature (135 °C) and above is a warning, never a fault; an unreadable (NaN) temperature counts as hot.
 TEST(Diagnostics, OverheatIsWarningNotError) {
   DiagnosticSnapshot s = passive();
   s.max_motor_temperature = 134.9;
@@ -89,4 +90,12 @@ TEST(Diagnostics, OverheatIsWarningNotError) {
   s.state = State::Error;
   s.max_motor_temperature = 150.0;
   EXPECT_EQ(make_status(s).level, DiagnosticStatus::ERROR);
+
+  // The limit is the snapshot's, not a fixed 135.
+  s.state = State::Passive;
+  s.max_motor_temperature = 125.0;
+  s.motor_warning_temperature = 120.0;
+  EXPECT_EQ(make_status(s).level, DiagnosticStatus::WARN);
+  s.motor_warning_temperature = 125.5;
+  EXPECT_EQ(make_status(s).level, DiagnosticStatus::OK);
 }

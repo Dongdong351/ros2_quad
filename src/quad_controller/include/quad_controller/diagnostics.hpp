@@ -24,10 +24,12 @@ struct DiagnosticSnapshot {
   uint8_t init_waiting{};   // quad_core::Status::InitWait bits
   uint32_t cancelled_requests{}, loop_overruns{}, policy_deadline_misses{};
   double max_motor_temperature{};   // °C over the 12 joints; NaN if any joint reads NaN
+  double motor_warning_temperature{};   // °C, the parameter of that name
   uint32_t activation{};            // which activation the tick belongs to: Core restarts its counts with each
 };
 
-// "quad_controller: state". ERROR in Error; WARN in Init, or at 135 °C and above (W-9; a NaN temperature too); else OK.
+// "quad_controller: state". ERROR in Error; WARN in Init, or at motor_warning_temperature and above (a NaN
+// temperature too); else OK.
 diagnostic_msgs::msg::DiagnosticStatus make_status(const DiagnosticSnapshot& snapshot);
 
 }  // namespace quad_controller

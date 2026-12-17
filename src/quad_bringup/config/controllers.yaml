@@ -10,6 +10,12 @@ controller_manager:
     mit_sim:                         # sim.launch.py only
       type: quad_sim/MitToEffortController
 
+# The rest of quad_controller's parameters: quad_core.yaml.
+quad_controller:
+  ros__parameters:
+    # °C, a /diagnostics warning, never a fault (SAF-24). Provisional: DESIGN 11.4's value, its basis unconfirmed (W-9)
+    motor_warning_temperature: 135.0
+
 imu_sensor_broadcaster:
   ros__parameters:
     sensor_name: imu

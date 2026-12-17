@@ -58,6 +58,7 @@ class QuadController : public controller_interface::ControllerInterface {
   bool has_motor_status_{true};
   bool use_sim_time_{false};
   uint64_t publish_every_{1};   // ticks between /quad_state messages
+  double motor_warning_c_{};    // motor_warning_temperature
 
   quad_core::Config config_;
   std::optional<quad_core::Core> core_;
