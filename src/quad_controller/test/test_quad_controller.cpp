@@ -11,6 +11,7 @@
 #include <thread>
 #include <vector>
 
+#include "geometry_msgs/msg/twist.hpp"
 #include "hardware_interface/loaned_command_interface.hpp"
 #include "hardware_interface/loaned_state_interface.hpp"
 #include "quad_controller/quad_controller.hpp"
@@ -94,6 +95,9 @@ class QuadControllerTest : public ::testing::Test {
     debug_sub_ =
         probe_->create_subscription<QuadDebug>("/quad_debug", 100, [this](const QuadDebug& m) { debug_.push_back(m); });
     client_ = probe_->create_client<quad_msgs::srv::SetLocomotionMode>("/set_locomotion_mode");
+    cmd_vel_pub_ = probe_->create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", 10);
+    cmd_vel_sub_ = probe_->create_subscription<geometry_msgs::msg::Twist>(
+        "/cmd_vel", 10, [this](const geometry_msgs::msg::Twist&) { heard_ = true; });
     executor_.add_node(controller_->get_node()->get_node_base_interface());
     executor_.add_node(probe_);
   }
@@ -110,9 +114,9 @@ class QuadControllerTest : public ::testing::Test {
   }
   bool activate() { return controller_->get_node()->activate().label() == "active"; }
   rclcpp::Time update(int ticks = 1) {
-    rclcpp::Time time = controller_->get_node()->now();
+    rclcpp::Time time = controller_->get_node()->now() + offset_;
     for (int n = 0; n < ticks; ++n) {
-      time = controller_->get_node()->now();
+      time = controller_->get_node()->now() + offset_;
       EXPECT_EQ(controller_->update(time, rclcpp::Duration(2ms)), controller_interface::return_type::OK);
     }
     return time;
@@ -154,6 +158,36 @@ class QuadControllerTest : public ::testing::Test {
     if (message) *message = reply->message;
     return reply->accepted;
   }
+  // One /cmd_vel through the topic, spun until it has arrived (the probe hears it as well).
+  void send_velocity(double vx, double vy, double wz) {
+    ASSERT_TRUE(spin_until([this] { return cmd_vel_pub_->get_subscription_count() >= 2; }));
+    geometry_msgs::msg::Twist msg;
+    msg.linear.x = vx;
+    msg.linear.y = vy;
+    msg.angular.z = wz;
+    heard_ = false;
+    cmd_vel_pub_->publish(msg);
+    ASSERT_TRUE(spin_until([this] { return heard_; }));
+    executor_.spin_some();
+  }
+  // The plant follows the commanded positions exactly.
+  void follow() {
+    for (int i = 0; i < kJoints; ++i) set(kNames[i] + "/position", command(i, "position"));
+  }
+  // From Passive with the inline policy, the plant following.
+  void reach_walk() {
+    ASSERT_TRUE(request(Req::MODE_WALK));
+    for (int n = 0; n < 200; ++n) {
+      for (int k = 0; k < 50; ++k) {
+        update();
+        follow();
+      }
+      const QuadState state = state_after_update();
+      ASSERT_EQ(state.fault_code, 0);
+      if (state.state == QuadState::STATE_WALK) return;
+    }
+    FAIL() << "Walk not reached";
+  }
   // Damping on every joint: kp 0, kd = damping_kd, finite position, no velocity or torque.
   void expect_damping(const std::string& where) {
     for (int i = 0; i < kJoints; ++i) {
@@ -172,6 +206,10 @@ class QuadControllerTest : public ::testing::Test {
   rclcpp::Subscription<QuadState>::SharedPtr state_sub_;
   rclcpp::Subscription<QuadDebug>::SharedPtr debug_sub_;
   rclcpp::Client<quad_msgs::srv::SetLocomotionMode>::SharedPtr client_;
+  rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_pub_;
+  rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_sub_;
+  bool heard_{};
+  rclcpp::Duration offset_{0, 0};   // added to the ROS time of every update()
   rclcpp::executors::SingleThreadedExecutor executor_;
   std::optional<QuadState> last_;
   std::vector<QuadDebug> debug_;
@@ -379,4 +417,46 @@ TEST_F(QuadControllerTest, ImuReachesThePolicyInPlace) {
       {"angular velocity y/z", action(q, {w[0], w[2], w[1]})},
   };
   for (const auto& [name, a] : swaps) EXPECT_GT(distance(a), 1e-3) << name;
+}
+
+// PUB-05: /quad_state shows the command the policy sees, after the policy's dead zone (0.15 m/s on xy, yaw kept).
+TEST_F(QuadControllerTest, StateShowsCommandAfterDeadzone) {
+  start({{"policy.spec_file", std::string(QUAD_POLICY_YAML)}, {"policy.package_dir", std::string(QUAD_MODEL_DIR)},
+         {"policy.mode", "inline"}});
+  ASSERT_TRUE(activate());
+  update(kInitTicks);
+  reach_walk();
+  send_velocity(0.10, 0.05, 0.3);
+  update(150);   // wz reaches 0.3 after 100 ticks at 1.5 rad/s²
+  const QuadState state = state_after_update();
+  EXPECT_EQ(state.state, QuadState::STATE_WALK);
+  EXPECT_EQ(state.velocity_command[0], 0.0f);
+  EXPECT_EQ(state.velocity_command[1], 0.0f);
+  EXPECT_FLOAT_EQ(state.velocity_command[2], 0.3f);
+}
+
+// RT-07: the age of /cmd_vel is steady time since it arrived, whatever the ROS time given to update() says.
+TEST_F(QuadControllerTest, CommandAgeUsesSteadyClock) {
+  start({{"policy.spec_file", std::string(QUAD_POLICY_YAML)}, {"policy.package_dir", std::string(QUAD_MODEL_DIR)},
+         {"policy.mode", "inline"}});
+  ASSERT_TRUE(activate());
+  update(kInitTicks);
+  reach_walk();
+
+  // The ROS clock jumps an hour back: a command that has just arrived is still new.
+  offset_ = rclcpp::Duration(-3600s);
+  send_velocity(0, 0, 0.5);   // yaw: /quad_state shows it without a dead zone
+  const rclcpp::Time arrived = controller_->get_node()->now();
+  update(50);
+  const QuadState fresh = state_after_update();
+  EXPECT_EQ(fresh.state, QuadState::STATE_WALK);
+  EXPECT_GT(fresh.velocity_command[2], 0.1f);   // 51 ticks at 1.5 rad/s²: 0.153
+
+  // 600 ms later, with a ROS time that says it has just arrived: the command is old and goes to 0 (CMD-02, CMD-03).
+  std::this_thread::sleep_for(600ms);
+  offset_ = arrived - controller_->get_node()->now();
+  update(100);   // from about 0.15 at 2 · 1.5 rad/s²: 0 within 30 ticks
+  const QuadState stale = state_after_update();
+  EXPECT_EQ(stale.state, QuadState::STATE_WALK);
+  EXPECT_EQ(stale.velocity_command[2], 0.0f);
 }

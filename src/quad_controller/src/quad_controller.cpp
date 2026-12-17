@@ -1,6 +1,7 @@
 #include "quad_controller/quad_controller.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <exception>
 #include <limits>
@@ -8,6 +9,7 @@
 
 #include "pluginlib/class_list_macros.hpp"
 #include "quad_controller/config_loader.hpp"
+#include "quad_policy/observation.hpp"
 #include "quad_policy/policy.hpp"
 
 namespace quad_controller {
@@ -44,6 +46,12 @@ uint8_t to_code(double v) { return v >= 0 && v <= 255 && v == std::floor(v) ? st
 uint32_t to_age(double v) {
   return v >= 0 && v <= std::numeric_limits<uint32_t>::max() ? static_cast<uint32_t>(std::ceil(v))
                                                               : std::numeric_limits<uint32_t>::max();
+}
+
+// RT-07: command ages on the monotonic clock, never on the ROS clock, which a simulation or an NTP step can move.
+int64_t steady_ns() {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+      .count();
 }
 
 }  // namespace
@@ -132,6 +140,7 @@ CallbackReturn QuadController::on_configure(const rclcpp_lifecycle::State&) {
       throw std::invalid_argument("dt " + std::to_string(config_.dt) + " does not match the update rate " +
                                   std::to_string(get_update_rate()) + " Hz");
     core_.emplace(config_);   // validates the config and checks the stand pose
+    command_deadzone_xy_ = policy ? policy->spec().command_deadzone_xy : 0.0;
     policy_ = policy ? std::make_unique<PolicyRunner>(std::move(policy), mode == "inline" ? PolicyRunner::Mode::Inline
                                                                                          : PolicyRunner::Mode::Threaded)
                      : nullptr;
@@ -151,7 +160,7 @@ CallbackReturn QuadController::on_configure(const rclcpp_lifecycle::State&) {
 
   cmd_vel_sub_ = node->create_subscription<geometry_msgs::msg::Twist>(
       "/cmd_vel", rclcpp::QoS(10), [this](const geometry_msgs::msg::Twist& msg) {
-        velocity_.writeFromNonRT({msg.linear.x, msg.linear.y, msg.angular.z, get_node()->now().nanoseconds(), true});
+        velocity_.writeFromNonRT({msg.linear.x, msg.linear.y, msg.angular.z, steady_ns(), true});
       });
   set_mode_srv_ = node->create_service<SetMode>(
       "/set_locomotion_mode",
@@ -317,9 +326,7 @@ return_type QuadController::update(const rclcpp::Time& time, const rclcpp::Durat
     command.vx = velocity->vx;
     command.vy = velocity->vy;
     command.wz = velocity->wz;
-    // Absolute, so that a clock jumping backwards makes the command stale instead of fresh.
-    command.velocity_age_s =
-        std::abs(static_cast<double>(time.nanoseconds()) - static_cast<double>(velocity->received_ns)) * 1e-9;
+    command.velocity_age_s = static_cast<double>(steady_ns() - velocity->received_ns) * 1e-9;
   }   // else velocity_age_s stays 1e9
 
   if (policy_) input.policy = policy_->take_result();
@@ -365,7 +372,9 @@ void QuadController::publish(const rclcpp::Time& time, const quad_core::TickInpu
     }
     msg.motor_overheat_warning = overheat;
     msg.max_motor_temperature = static_cast<float>(hottest);
-    for (int k = 0; k < 3; ++k) msg.velocity_command[k] = static_cast<float>(status.velocity_command[k]);
+    // PUB-05: what the policy sees, after its dead zone.
+    const auto command = quad_policy::apply_command_deadzone(status.velocity_command, command_deadzone_xy_);
+    for (int k = 0; k < 3; ++k) msg.velocity_command[k] = static_cast<float>(command[k]);
     msg.loop_overrun_count = loop_overrun_count_;
     msg.policy_deadline_miss_count = status.policy_deadline_miss_count;
     state_pub_->unlockAndPublish();

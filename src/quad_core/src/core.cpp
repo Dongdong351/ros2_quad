@@ -23,10 +23,14 @@ uint32_t ticks(double seconds, double dt) {
   const double n = seconds / dt, whole = std::round(n);
   return std::max<uint32_t>(1, static_cast<uint32_t>(std::abs(n - whole) <= 1e-9 * whole ? whole : std::ceil(n)));
 }
+// Before any member is built: the command filter's RateLimiter would throw its own, vaguer message.
+const Config& validated(const Config& config) {
+  if (const auto error = validate(config)) throw std::invalid_argument("quad_core config: " + *error);
+  return config;
+}
 }  // namespace
 
-Core::Core(const Config& config) : config_(config), monitor_(config), filter_(config.command) {
-  if (const auto error = validate(config)) throw std::invalid_argument("quad_core config: " + *error);
+Core::Core(const Config& config) : config_(validated(config)), monitor_(config), filter_(config.command) {
   for (int leg = 0; leg < kNumLegs; ++leg) {
     ready_feet_[leg] = foot_position(config.legs[leg], leg_q(config.ready_pose, leg));
     // The rise starts from the IK solution of the ready feet; any other solution would jump on its first tick.
@@ -69,7 +73,9 @@ TickOutput Core::tick(const TickInput& input) {
 
   // The filter runs every tick and passes the user's command only in Walk with the goal Walk; otherwise it ramps to 0.
   velocity_ = filter_.update(user, state_ == State::Walk && goal_ == Mode::Walk, config_.dt);
-  const bool still = state_ == State::Walk && velocity_ == std::array<double, 3>{};
+  // "명령 0" of ACCEPTANCE.md 2.1: RateLimiter may land a rounding error away from its goal.
+  const bool still = state_ == State::Walk && std::abs(velocity_[0]) <= 1e-6 && std::abs(velocity_[1]) <= 1e-6 &&
+                     std::abs(velocity_[2]) <= 1e-6;
   still_ticks_ = still ? still_ticks_ + (still_ticks_ < UINT32_MAX) : 0;
 
   // 3. Policy result. 4. Motion. 5. Output synthesis: clamp to the machine limits; anything non-finite becomes damping.

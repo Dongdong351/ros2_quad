@@ -685,6 +685,23 @@ TEST(CoreStand, ConstructorRejectsBadConfig) {
   EXPECT_NO_THROW(Core{default_config()});
 }
 
+// 속도 제한기(control_toolbox::RateLimiter)도 잘못된 한계에 던지지만, 메시지는 Core의 것이어야 한다.
+TEST(CoreStand, BadCommandLimitGivesCoreMessage) {
+  for (const auto& [name, edit] : std::vector<std::pair<std::string, std::function<void(Config&)>>>{
+           {"command.vx_max", [](Config& c) { c.command.vx_max = -0.4; }},
+           {"command.wz_accel", [](Config& c) { c.command.wz_accel = -1.5; }},
+           {"command.decel_ratio", [](Config& c) { c.command.decel_ratio = -2.0; }}}) {
+    Config c = default_config();
+    edit(c);
+    try {
+      Core core{c};
+      ADD_FAILURE() << name << ": no throw";
+    } catch (const std::invalid_argument& e) {
+      EXPECT_EQ(std::string(e.what()), "quad_core config: " + name + " must be positive");
+    }
+  }
+}
+
 // 작업 10 검토 보강: 단계 시간은 한계에서 올림한 틱 수이고, 나누어떨어지는 시간은 정확하다.
 TEST(CoreStand, ToReadyRespectsReadyMaxVelocity) {
   Rig rig;

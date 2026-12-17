@@ -538,6 +538,20 @@ TEST(CorePolicy, VelocityCommandOnlyInWalk) {
   EXPECT_EQ(h.back().status.velocity_command, (std::array<double, 3>{0.4, 0, 0}));
 }
 
+// Review Focus 5: a command sent since Passive does not make Walk start with a jump.
+TEST(CorePolicy, CommandSentBeforeWalkRampsFromZero) {
+  Rig rig;
+  rig.command.vx = 0.4;
+  rig.command.velocity_age_s = 0;
+  rig.run(100);   // in Passive
+  rig.reach_walk();
+  const auto& h = rig.history;
+  ASSERT_EQ(h.at(rig.passive_tick).status.state, State::Passive);
+  const double first = h.back().status.velocity_command[0];
+  EXPECT_GT(first, 0.0);
+  EXPECT_LE(first, 0.66 * 0.002);
+}
+
 TEST(CorePolicy, StaleVelocityCommandBecomesZero) {
   Rig rig;
   rig.command.vx = 0.4;

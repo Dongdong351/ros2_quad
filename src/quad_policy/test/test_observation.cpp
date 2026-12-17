@@ -81,6 +81,15 @@ TEST(Observation, DeadzoneZeroesXyButKeepsYaw) {
   EXPECT_EQ(newest_command({0.15, 0.0, -0.2}), (std::array<float, 3>{0.0f, 0.0f, -0.2f}));   // inclusive
 }
 
+// The same rule as the observation, for /quad_state (PUB-05).
+TEST(Observation, ApplyCommandDeadzone) {
+  using C = std::array<double, 3>;
+  EXPECT_EQ(apply_command_deadzone({0.10, 0.05, 0.3}, 0.15), (C{0, 0, 0.3}));
+  EXPECT_EQ(apply_command_deadzone({0.15, 0.0, -0.2}, 0.15), (C{0, 0, -0.2}));   // inclusive
+  EXPECT_EQ(apply_command_deadzone({0.0, -0.2, 0.3}, 0.15), (C{0, -0.2, 0.3}));
+  EXPECT_EQ(apply_command_deadzone({0.12, 0.12, 0.0}, 0.15), (C{0.12, 0.12, 0}));   // radial, not per axis
+}
+
 TEST(Observation, FirstPushFillsWholeHistory) {
   const Spec spec = s92d_spec();
   ObservationBuilder b(spec);

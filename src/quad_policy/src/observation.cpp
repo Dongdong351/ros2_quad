@@ -9,14 +9,18 @@ namespace {
 constexpr std::array<int, 6> kTermSize{3, 3, 3, 12, 12, 12};
 }  // namespace
 
+std::array<double, 3> apply_command_deadzone(std::array<double, 3> command, double deadzone_xy) {
+  if (std::hypot(command[0], command[1]) <= deadzone_xy) command[0] = command[1] = 0;
+  return command;
+}
+
 ObservationBuilder::ObservationBuilder(const Spec& spec)
     : spec_(spec), flat_(std::size_t(kObsTermDim) * std::max(spec.history_length, 0)) {}
 
 void ObservationBuilder::reset() { fill_ = true; }
 
 void ObservationBuilder::push(const Sample& s, const std::array<float, 12>& last_action) {
-  std::array<double, 3> command = s.velocity_command;
-  if (std::hypot(command[0], command[1]) <= spec_.command_deadzone_xy) command[0] = command[1] = 0;
+  const std::array<double, 3> command = apply_command_deadzone(s.velocity_command, spec_.command_deadzone_xy);
 
   std::array<float, kObsTermDim> frame;
   std::size_t k = 0;

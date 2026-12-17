@@ -6,6 +6,7 @@ add_compile_options(-Wall -Wextra -Wpedantic)
 
 find_package(ament_cmake REQUIRED)
 find_package(Eigen3 REQUIRED)
+find_package(control_toolbox REQUIRED)
 
 add_library(quad_core STATIC src/config.cpp src/kinematics.cpp src/trajectory.cpp
   src/command_filter.cpp src/safety_monitor.cpp src/core.cpp)
@@ -14,7 +15,7 @@ set_target_properties(quad_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(quad_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include/${PROJECT_NAME}>)
-target_link_libraries(quad_core PUBLIC Eigen3::Eigen)
+target_link_libraries(quad_core PUBLIC Eigen3::Eigen control_toolbox::rate_limiter)
 
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
 install(TARGETS quad_core EXPORT export_quad_core ARCHIVE DESTINATION lib)
@@ -42,5 +43,5 @@ if(BUILD_TESTING)
 endif()
 
 ament_export_targets(export_quad_core HAS_LIBRARY_TARGET)
-ament_export_dependencies(Eigen3)
+ament_export_dependencies(Eigen3 control_toolbox)
 ament_package()

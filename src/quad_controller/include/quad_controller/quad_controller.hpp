@@ -41,7 +41,7 @@ class QuadController : public controller_interface::ControllerInterface {
   controller_interface::return_type update(const rclcpp::Time& time, const rclcpp::Duration& period) override;
 
  private:
-  struct Velocity { double vx{}, vy{}, wz{}; int64_t received_ns{}; bool received{}; };
+  struct Velocity { double vx{}, vy{}, wz{}; int64_t received_ns{}; bool received{}; };   // steady_clock
   using SetMode = quad_msgs::srv::SetLocomotionMode;
 
   void on_set_mode(const std::shared_ptr<SetMode::Request>& request, const std::shared_ptr<SetMode::Response>& response);
@@ -63,6 +63,7 @@ class QuadController : public controller_interface::ControllerInterface {
   quad_core::JointArray last_q_{};   // last commanded position, for on_deactivate
 
   std::unique_ptr<PolicyRunner> policy_;   // null without a policy
+  double command_deadzone_xy_{};            // the policy's; 0 without a policy
   std::optional<quad_core::PolicyOutput> taken_;   // the last result taken from policy_
   quad_core::JointArray applied_action_raw_{};   // action_raw of the result Core applied last
 

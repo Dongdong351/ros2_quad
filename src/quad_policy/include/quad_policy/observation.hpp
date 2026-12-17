@@ -12,6 +12,9 @@ namespace quad_policy {
 struct Sample { std::array<double, 3> angular_velocity{}, projected_gravity{}, velocity_command{};
                 std::array<double, 12> q{}, dq{}; };
 
+// The command the policy sees: x and y become 0 when |(x, y)| <= deadzone_xy, yaw is kept.
+std::array<double, 3> apply_command_deadzone(std::array<double, 3> command, double deadzone_xy);
+
 // Policy input history (DESIGN.md 12.3): term-major, oldest step first inside each term.
 // push() does not allocate; the buffer is sized at construction.
 class ObservationBuilder {
