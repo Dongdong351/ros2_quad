@@ -914,19 +914,7 @@ TEST(CorePolicy, TargetsContinuousAcrossJoinAndReturn) {
     ASSERT_EQ(state_sequence(h), (std::vector<State>{State::Init, State::Passive, State::StandUp, State::Stand,
                                                       State::AlignJoin, State::Walk, State::Return, State::Stand}))
         << "away " << away;
-    const size_t align = first_of(h, State::AlignJoin);
-    for (size_t k = 1; k < h.size(); ++k) {
-      for (int i = 0; i < kNumJoints; ++i) {
-        const JointCommand& a = h.at(k - 1).joints[i];
-        const JointCommand& b = h.at(k).joints[i];
-        const std::string where = "away " + std::to_string(away) + ", tick " + std::to_string(k) + ", joint " +
-                                  std::to_string(i);
-        EXPECT_LE(std::abs(b.q - a.q), 0.01) << where;
-        if (k <= align) continue;
-        EXPECT_LE(std::abs(b.kp - a.kp), 0.01 * c.stand_kp[i]) << where;
-        EXPECT_LE(std::abs(b.kd - a.kd), 0.01 * c.stand_kd[i]) << where;
-      }
-    }
+    EXPECT_EQ(first_jump(h, c), "") << "away " << away;   // V-06: 단계마다 설정된 한계(support.hpp)
     EXPECT_EQ(targets(h.back()), rig.core.stand_pose()) << "away " << away;
   }
 }

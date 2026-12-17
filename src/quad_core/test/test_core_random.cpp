@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <exception>
 #include <fstream>
 #include <iostream>
@@ -64,6 +65,7 @@ struct Outcome {
   std::map<int, uint64_t> taken;         // T-nn → how often, all seeds
   std::set<std::string> edges;           // "From To" of every state change taken
   std::map<std::string, uint64_t> ticks;   // ticks spent in each state, all seeds
+  std::map<int, uint64_t> errors;          // entries to Error by fault code, all seeds
 };
 
 // The operator, the plant and the policy are random, but steered: requests mostly come once the robot has settled,
@@ -91,6 +93,8 @@ std::string run_seed(uint64_t seed, Outcome& outcome) {
   int outage = -1;
   uint64_t outage_until = 0;
   State state = State::Init;
+  int64_t init_from = -1;   // the tick whose output first showed this Init; the Core starts in Init before tick 0
+  const int64_t init_timeout = std::lround(c.init_timeout_s / c.dt);
   Mode goal = Mode::Passive;   // the Core's goal, as last reported
   bool entered_init = true;
 
@@ -211,8 +215,15 @@ std::string run_seed(uint64_t seed, Outcome& outcome) {
       if (id == 0)
         return at() + "transition " + name(state) + " -> " + name(next) + " (fault " +
                std::to_string(int(out.status.fault)) + ") is in no row of the table";
+      // The cause of each transition is on the tick it happens.
       if (id == 14 && !in.command.clear_request) return at() + "left Error without a clear request";
+      if (id == 13 && !in.command.damping_request) return at() + "OPERATOR_STOP without a soft stop request";
+      // T-02 after exactly init_timeout_s of ticks that began in Init (W-14).
+      if (id == 2 && int64_t(tick) - init_from != init_timeout)
+        return at() + "INIT_TIMEOUT after " + std::to_string(int64_t(tick) - init_from) + " ticks in Init";
+      if (next == State::Init) init_from = int64_t(tick);
       ++outcome.taken[id];
+      if (next == State::Error) ++outcome.errors[int(out.status.fault)];
       outcome.edges.insert(std::string(name(state)) + " " + name(next));
       entered_init = next == State::Init;
     }
@@ -243,11 +254,16 @@ std::string run_seed(uint64_t seed, Outcome& outcome) {
   return "";
 }
 
+// transitions.txt is written only by a run that passed (no broken invariant, every T-nn taken), so a failed run
+// leaves no list behind, not even one from an earlier build.
 Outcome run_all() {
+  std::remove(QUAD_CORE_TRANSITIONS_FILE);
   Outcome outcome;
   for (uint64_t seed = 1; seed <= kSeeds && outcome.failure.empty(); ++seed) outcome.failure = run_seed(seed, outcome);
-  std::ofstream file(QUAD_CORE_TRANSITIONS_FILE);   // std::set: sorted
-  for (const std::string& edge : outcome.edges) file << edge << '\n';
+  if (outcome.failure.empty() && outcome.taken.size() == 14) {
+    std::ofstream file(QUAD_CORE_TRANSITIONS_FILE);   // std::set: sorted
+    for (const std::string& edge : outcome.edges) file << edge << '\n';
+  }
   return outcome;
 }
 
@@ -269,6 +285,8 @@ TEST(CoreRandom, MillionTicksKeepInvariants) {
   RecordProperty("transition_counts", counts.str());
   std::cout << "transitions taken:" << counts.str() << "\nticks per state:";
   for (const auto& [state, n] : outcome().ticks) std::cout << ' ' << state << ' ' << n;
+  std::cout << "\nentries to Error by fault code:";
+  for (const auto& [fault, n] : outcome().errors) std::cout << ' ' << fault << ": " << n;
   std::cout << '\n';
   EXPECT_GT(transitions, 0u);
 }

@@ -1,8 +1,12 @@
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <string>
+#include <vector>
 
 #include "quad_core/config.hpp"
 
@@ -75,5 +79,106 @@ struct FakePolicy {
   int delay_ticks{1};
   bool silent{};
 };
+
+// V-06: the first tick of an output trace (trace[k] is tick k) where a target angle or a gain changes faster than the
+// config allows in that tick's phase, or "" if there is none. Phases are told by the state and the phase times:
+//  - the ready move (Stand-up between gain ramp and rise) and the align move (Align·Join until it first reaches the
+//    reference pose): |Δq| <= max_velocity · dt and |Δ²q| <= max_acceleration · dt²;
+//  - the gain ramps (first gain_ramp_s of Stand-up, last gain_ramp_s of Sit-down): linear, kp and kd change by
+//    (end − start) / ramp ticks;
+//  - the join and the return blend the gains with min_jerk (slope at most 1.875) over join_s and return_s; blend_kp
+//    changes kp by at most |a − b| · max(a, b) / min(a, b) per unit of blend;
+//  - elsewhere the gains do not change, except in Walk, where the policy sets them (bound 0.01 · stand gains, as before).
+// The rise, the sit, the join and the return targets and Walk have only a time in the config, no speed limit: there
+// |Δq| <= 0.01 rad, the bound used so far. Error is not checked: it drops the gains at once, on purpose.
+inline std::string first_jump(const std::vector<TickOutput>& trace, const Config& c) {
+  const auto ticks = [&](double seconds) { return size_t(std::lround(seconds / c.dt)); };
+  const size_t ramp = ticks(c.gain_ramp_s), rise = ticks(c.rise_s), sit = ticks(c.sit_s);
+  const auto kp_blend = [](double a, double b, double weight_step) {
+    return weight_step * std::abs(a - b) * (a > 0 && b > 0 ? std::max(a, b) / std::min(a, b) : 1.0);
+  };
+  size_t first = 0, last = 0;   // the run of ticks in the current state
+  bool moving = false;          // Align·Join: still in the pose move
+  for (size_t k = 0; k < trace.size(); ++k) {
+    const State state = trace[k].status.state;
+    if (k == 0 || state != trace[k - 1].status.state) {
+      first = last = k;
+      while (last + 1 < trace.size() && trace[last + 1].status.state == state) ++last;
+      moving = state == State::AlignJoin;
+    }
+    if (k == 0 || state == State::Error) continue;
+    const size_t j = k - first, length = last - first + 1;
+    double dq = 0.01, ddq = -1;   // -1: no acceleration limit
+    JointArray dkp{}, dkd{};
+    const auto gain_ramp = [&] {
+      for (int i = 0; i < kNumJoints; ++i) {
+        dkp[i] = c.stand_kp[i] / ramp;
+        dkd[i] = std::abs(c.stand_kd[i] - c.damping_kd[i]) / ramp;
+      }
+    };
+    // A min_jerk blend over `seconds` from the gains of tick `from` to the gains of tick `to`.
+    const auto blend = [&](double seconds, const TickOutput& from, const TickOutput& to) {
+      const double w = 1.875 / ticks(seconds);
+      for (int i = 0; i < kNumJoints; ++i) {
+        dkp[i] = kp_blend(from.joints[i].kp, to.joints[i].kp, w);
+        dkd[i] = w * std::abs(from.joints[i].kd - to.joints[i].kd);
+      }
+    };
+    switch (state) {
+      case State::StandUp:
+        if (j < ramp) {
+          gain_ramp();
+        } else if (j + rise < length) {
+          dq = c.ready_max_velocity * c.dt;
+          ddq = c.ready_max_acceleration * c.dt * c.dt;
+        }
+        break;
+      case State::SitDown:
+        if (j >= sit) gain_ramp();
+        break;
+      case State::AlignJoin:
+        if (moving) {
+          dq = c.align_max_velocity * c.dt;
+          ddq = c.align_max_acceleration * c.dt * c.dt;
+          bool reached = true;
+          for (int i = 0; i < kNumJoints; ++i) reached = reached && trace[k].joints[i].q == c.policy.default_pose[i];
+          moving = !reached;
+        } else {
+          blend(c.join_s, trace[first - 1], trace[last]);
+        }
+        break;
+      case State::Return:
+        blend(c.return_s, trace[first - 1], trace[last]);
+        break;
+      case State::Walk:
+        for (int i = 0; i < kNumJoints; ++i) {
+          dkp[i] = 0.01 * c.stand_kp[i];
+          dkd[i] = 0.01 * c.stand_kd[i];
+        }
+        break;
+      default:
+        break;
+    }
+    for (int i = 0; i < kNumJoints; ++i) {
+      const JointCommand &a = trace[k - 1].joints[i], &b = trace[k].joints[i];
+      const auto at = [&] {
+        return "tick " + std::to_string(k) + " (state " + std::to_string(int(state)) + ", " + std::to_string(j) +
+               " ticks in), joint " + std::to_string(i) + ": ";
+      };
+      if (!(std::abs(b.q - a.q) <= dq + 1e-12))
+        return at() + "target moved " + std::to_string(std::abs(b.q - a.q)) + " > " + std::to_string(dq);
+      if (ddq >= 0 && k >= 2) {
+        const double accel = std::abs(b.q - 2 * a.q + trace[k - 2].joints[i].q);
+        if (!(accel <= ddq + 1e-12))
+          return at() + "target accelerated " + std::to_string(accel) + " > " + std::to_string(ddq);
+      }
+      if (!(std::abs(b.kp - a.kp) <= dkp[i] + 1e-9))
+        return at() + "kp changed " + std::to_string(std::abs(b.kp - a.kp)) + " > " + std::to_string(dkp[i]);
+      if (!(std::abs(b.kd - a.kd) <= dkd[i] + 1e-9))
+        return at() + "kd changed " + std::to_string(std::abs(b.kd - a.kd)) + " > " + std::to_string(dkd[i]);
+    }
+  }
+  return "";
+}
 
 }  // namespace quad_core

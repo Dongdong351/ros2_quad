@@ -259,27 +259,15 @@ TEST(CoreStand, FirstTargetEqualsActualWhenLeavingPassive) {
   }
 }
 
+// V-06: 목표각과 게인의 틱 사이 변화가 각 단계에 설정된 한계 이하다(first_jump, support.hpp).
 TEST(CoreStand, TargetsAndGainsAreContinuous) {
   const Config c = default_config();
-  const auto expect_continuous = [&](const std::vector<TickOutput>& trace, const std::string& name) {
-    for (size_t k = 1; k < trace.size(); ++k) {
-      for (int i = 0; i < kNumJoints; ++i) {
-        const JointCommand& a = trace[k - 1].joints[i];
-        const JointCommand& b = trace[k].joints[i];
-        const double ramp = c.dt / c.gain_ramp_s * 1.01;
-        EXPECT_LE(std::abs(b.q - a.q), 0.01) << name << ", tick " << k << ", joint " << i;
-        EXPECT_LE(std::abs(b.kp - a.kp), c.stand_kp[i] * ramp) << name << ", tick " << k << ", joint " << i;
-        EXPECT_LE(std::abs(b.kd - a.kd), std::abs(c.stand_kd[i] - c.damping_kd[i]) * ramp)
-            << name << ", tick " << k << ", joint " << i;
-      }
-    }
-  };
   const auto trace = stand_and_sit().trace;
   ASSERT_EQ(state_sequence(trace), (std::vector<State>{State::Passive, State::StandUp, State::Stand,
                                                          State::SitDown, State::Passive}));
-  expect_continuous(trace, "stand and sit");
+  EXPECT_EQ(first_jump(trace, c), "") << "stand and sit";
 
-  // V-06: 엎드린 실측 자세(무릎 ±1.97, 운용 한계 밖)에서 일어선다.
+  // 엎드린 실측 자세(무릎 ±1.97, 운용 한계 밖)에서 일어선다.
   JointArray lying = lying_pose(c);
   for (int leg = 0; leg < kNumLegs; ++leg) {
     const int knee = leg * kJointsPerLeg + 2;
@@ -290,8 +278,10 @@ TEST(CoreStand, TargetsAndGainsAreContinuous) {
   rig.request(Mode::Stand);
   const auto rest = rig.run_until(State::Stand);
   up.insert(up.end(), rest.begin(), rest.end());
+  const auto stand = rig.run(10);
+  up.insert(up.end(), stand.begin(), stand.end());
   ASSERT_EQ(state_sequence(up), (std::vector<State>{State::Passive, State::StandUp, State::Stand}));
-  expect_continuous(up, "from knees 1.97");
+  EXPECT_EQ(first_jump(up, c), "") << "from knees 1.97";
 }
 
 TEST(CoreStand, FeetStayInPlaceWhileRising) {

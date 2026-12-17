@@ -193,6 +193,9 @@ TEST(CoreFaults, EveryStateTimesEveryFault) {
        [](TickInput& i) { i.loop_overrun = true; }, all},
       // 2.4: Init takes a joint with a non-finite value as one that has not arrived yet, and judges nothing of it.
       {"non-finite joint value", Fault::InputInvalid, 0, [](TickInput& i) { i.joints[5].q = kNaN; }, all_but({kInit})},
+      // In Error a non-finite velocity also makes the joints "not still", so there the refused clear has two causes.
+      {"non-finite joint velocity", Fault::InputInvalid, 0,
+       [](TickInput& i) { i.joints[6].dq = std::numeric_limits<double>::infinity(); }, all_but({kInit})},
       {"joint feedback lost", Fault::JointFeedbackLost, 0,
        [&](TickInput& i) { i.joints[3].age_ticks = s.feedback_age_limit_ticks + 1; }, all_but({kInit})},
       {"motor mode", Fault::MotorNotRunning, 0, [](TickInput& i) { i.joints[7].mode = 0; }, all_but({kInit})},
@@ -201,6 +204,8 @@ TEST(CoreFaults, EveryStateTimesEveryFault) {
        all_but({kInit, kPassive, kError})},
       {"bad quaternion", Fault::InputInvalid, 0,
        [](TickInput& i) { i.imu.orientation = Eigen::Quaterniond(0, 0, 0, 0); }, all_but({kInit, kPassive, kError})},
+      {"NaN quaternion", Fault::InputInvalid, 0, [](TickInput& i) { i.imu.orientation.w() = kNaN; },
+       all_but({kInit, kPassive, kError})},
       {"IMU stale", Fault::ImuStale, 0, [](TickInput& i) { i.imu.age_s = 1.0; }, {kAlign, kJoin, kWalk}},
       // Where no result is due, one arrives anyway: an answer to a request that was never made.
       {"policy invalid", Fault::PolicyInvalid, 0,
