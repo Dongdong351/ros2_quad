@@ -1,4 +1,4 @@
-"""quad robot in MuJoCo (mujoco_ros2_control), starting from keyframe `ready`. Source ros2/wsl_env.sh first on WSL.
+"""quad robot in MuJoCo (mujoco_ros2_control), starting from keyframe `ready`. Source <repo>/wsl_env.sh first on WSL.
 
 ros2 launch quad_bringup sim.launch.py [headless:=true] [policy_package:=<policy package directory, "" for none>]
 """

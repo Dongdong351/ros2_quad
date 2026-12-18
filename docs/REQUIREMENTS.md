@@ -295,11 +295,11 @@ Control layer를 ROS 2 Jazzy와 ros2_control로 새로 만든다. 이 문서는 
 |---|---|---|---|---|---|---|
 | DEV-01 | 기존 ROS 2 패키지로 되는 것은 그것을 쓴다(controller manager, broadcaster, `robot_state_publisher`, `control_toolbox` 등). | R:DEV-01, 방침 | 검사 | 검사 | - | |
 | DEV-02 | 외부 패키지의 원본 소스를 수정하지 않는다. | R:DEV-02, 방침 | 검사 | 검사 | - | |
-| DEV-03 | 자체 메시지·서비스는 표준 메시지로 안 되는 것에만 두고 이유를 적는다. | R:DEV-03, 방침점검 2 | 검사 | 검사 | - | |
-| DEV-04 | 자체 개발 항목(IK·FK, 궤적, 상태 머신, 안전 감시, `MitToEffortController`, 정책 실행기·관측 조립, `quad_hardware`)마다 기존 패키지 검토 근거를 문서로 남긴다. RobStride용 기존 ros2_control 드라이버 검토도 포함한다. | R:DEV-04, 방침점검 2, 방침 3 | 검사 | 검사 | - | |
-| DEV-05 | 모든 패키지의 `package.xml`에 버전, 라이선스, 의존성을 적는다. 외부 라이브러리 목록과 라이선스를 문서로 둔다. | R:DEV-05, 방침점검 2 | 검사 | 검사 | - | |
-| DEV-06 | 회귀 시험 전체를 명령 하나로 돌릴 수 있다. | R:DEV-06, 방침 | 시험 | WSL | - | |
-| DEV-07 | 외부 패키지와 라이브러리의 버전을 고정하고 기록한다. 검증 없이 갱신하지 않는다. | 방침점검 2, 방침 | 검사 | 검사 | - | |
+| DEV-03 | 자체 메시지·서비스는 표준 메시지로 안 되는 것에만 두고 이유를 적는다. | R:DEV-03, 방침점검 2 | 검사 | 검사 | 검증 | 검사: `docs/DESIGN.md` 132행(자체 메시지마다 표준 메시지로 안 되는 이유), `src/quad_msgs/`(`QuadState`, `QuadDebug`, `PowerStatus`, `SetLocomotionMode` 네 개뿐) |
+| DEV-04 | 자체 개발 항목(IK·FK, 궤적, 상태 머신, 안전 감시, `MitToEffortController`, 정책 실행기·관측 조립, `quad_hardware`)마다 기존 패키지 검토 근거를 문서로 남긴다. RobStride용 기존 ros2_control 드라이버 검토도 포함한다. | R:DEV-04, 방침점검 2, 방침 3 | 검사 | 검사 | 구현 | 일부만 됐다. 검사: `docs/DESIGN.md` 4.5절 표(121-129행)에 자체 개발 항목마다 검토 기록이 있다. 두 칸이 **확인 필요**로 남았다: `MitToEffortController` 대신 `ros2_controllers`의 PID 계열을 쓸 수 있는지, RobStride용 기존 ros2_control 드라이버 검토(M4 전) |
+| DEV-05 | 모든 패키지의 `package.xml`에 버전, 라이선스, 의존성을 적는다. 외부 라이브러리 목록과 라이선스를 문서로 둔다. | R:DEV-05, 방침점검 2 | 검사 | 검사 | 검증 | 검사: `src/*/package.xml` 9개(모두 버전 0.1.0, 라이선스 `Proprietary`, 의존성), `docs/DEPENDENCIES.md`(외부 패키지·라이브러리·모델의 버전과 라이선스) |
+| DEV-06 | 회귀 시험 전체를 명령 하나로 돌릴 수 있다. | R:DEV-06, 방침 | 시험 | WSL | 검증 | 시험: `colcon test` 한 번(`README.md` 4절). 2026-12-18 `colcon test-result --all`: `246 tests, 0 errors, 0 failures, 0 skipped` |
+| DEV-07 | 외부 패키지와 라이브러리의 버전을 고정하고 기록한다. 검증 없이 갱신하지 않는다. | 방침점검 2, 방침 | 검사 | 검사 | 구현 | 일부만 됐다. 기록: `docs/DEPENDENCIES.md`(2026-12-18의 apt·pip 버전, 올리기 전 절차). 고정은 하지 않았다: apt는 `apt upgrade`가 그대로 올린다. `apt-mark hold`나 ROS 스냅샷 저장소를 쓸지는 정하지 않았다 |
 | DEV-08 | Jetson·JetPack 전용 기능에 의존하지 않는다. 대상 제어보드(CM5 또는 Intel + 확장 보드 + RT Linux, Ubuntu 24.04 + Jazzy)로 옮길 수 있다. 코어 번호, 장치 이름 같은 보드별 값은 설정으로 둔다. | R:DEV-07, 방침점검 3·5, 결정 6, D-02 | 검사 | 검사 | - | |
 | DEV-09 | Rust 코드를 복사하거나 Rust와의 호환 계층을 두지 않는다. 읽기만 한다. | 방침점검 4·5 | 검사 | 검사 | - | |
 | DEV-10 | 하드웨어 변경과 다른 로봇으로의 재사용을 고려해, 로봇별 값(관절 수·이름, 버스, 모터 종류, 한계)을 코드가 아닌 설명 파일과 설정에 둔다. | 방침 1.5 | 검사 | 검사 | - | |

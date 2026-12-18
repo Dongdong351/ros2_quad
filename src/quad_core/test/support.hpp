@@ -12,14 +12,14 @@
 
 namespace quad_core {
 
-// c14 정책 규격의 기준 자세와 게인(작업 17)
+// 배포 모델 s92d의 기준 자세와 게인(quad_bringup/config/policy/moe_s92d_65206.yaml)
 inline Config policy_config(int apply_delay_ticks = 1) {
   Config c = default_config();
   c.policy.enabled = true;
   c.policy.apply_delay_ticks = apply_delay_ticks;
-  c.policy.default_pose = {0.0, -0.8, 0.4, 0.0, 0.8, -0.4, 0.0, -0.8, 0.4, 0.0, 0.8, -0.4};
-  c.policy.kp = {60, 85, 80, 60, 85, 80, 60, 85, 80, 60, 85, 80};
-  c.policy.kd = {3.5, 2.2, 2.2, 3.5, 2.2, 2.2, 3.5, 2.2, 2.2, 3.5, 2.2, 2.2};
+  c.policy.default_pose = {0.0, -0.6, 0.3, 0.0, 0.6, -0.3, 0.0, -0.6, 0.3, 0.0, 0.6, -0.3};
+  c.policy.kp = {60, 85, 70, 60, 85, 70, 60, 85, 70, 60, 85, 70};
+  c.policy.kd = {3.5, 3.0, 3.0, 3.5, 3.0, 3.0, 3.5, 3.0, 3.0, 3.5, 3.0, 3.0};
   return c;
 }
 

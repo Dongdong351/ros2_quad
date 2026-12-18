@@ -741,6 +741,32 @@ TEST_F(QuadControllerTest, ReactivationStartsInInit) {
   EXPECT_EQ(timeout.last_stop_detail, "INIT_TIMEOUT");
 }
 
+// An Init that timed out is an Error like any other (T-02): once its cause is gone, a clear made after a whole still
+// window in Error goes back to Init (T-14), whose checks then pass (T-01).
+TEST_F(QuadControllerTest, InitTimeoutClearsThroughInitToPassive) {
+  start();
+  set("imu/orientation.w", 0);   // no valid IMU: Init waits for it until the timeout
+  ASSERT_TRUE(activate());
+  update(std::lround(kDefault.init_timeout_s / kDefault.dt) - 1);
+  const QuadState timeout = state_after_update();
+  ASSERT_EQ(timeout.state, QuadState::STATE_ERROR);
+  ASSERT_EQ(timeout.fault_code, QuadState::FAULT_INIT_TIMEOUT);
+
+  set("imu/orientation.w", 1);   // the cause goes away
+  ASSERT_TRUE(request(Req::MODE_CLEAR));   // the service takes it, but Core drops it: not still for a window yet
+  EXPECT_EQ(state_after_update().state, QuadState::STATE_ERROR);
+  update(kSettleTicks);
+  ASSERT_TRUE(request(Req::MODE_CLEAR));   // made again
+  const QuadState init = state_after_update();
+  EXPECT_EQ(init.state, QuadState::STATE_INIT);
+  EXPECT_EQ(init.fault_code, QuadState::FAULT_NONE);
+  update(kInitTicks);
+  const QuadState passive = state_after_update();
+  EXPECT_EQ(passive.state, QuadState::STATE_PASSIVE);
+  EXPECT_EQ(passive.fault_code, QuadState::FAULT_NONE);
+  EXPECT_EQ(passive.last_stop_code, QuadState::FAULT_INIT_TIMEOUT);
+}
+
 // PUB-03: the 1 Hz /diagnostics status shows the latest tick, the joint temperatures and the cancelled requests.
 TEST_F(QuadControllerTest, DiagnosticsShowTheLatestTick) {
   start();

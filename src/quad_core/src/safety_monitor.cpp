@@ -16,7 +16,7 @@ bool joint_arrived(const JointFeedback& joint, const SafetyLimits& limits) {
 }
 
 SafetyMonitor::SafetyMonitor(const Config& config) : config_(config) {
-  // Core validates the config only after this runs, so an invalid window is clamped here rather than trusted.
+  // Core validates the config before building this (core.cpp validated()); the clamp guards a direct use, as in tests.
   const double n = config.safety.settle_window_s / config.dt;
   window_ = n >= 1 ? static_cast<uint32_t>(std::lround(std::min<double>(n, kSettleWindowMaxTicks))) : 1;
 }

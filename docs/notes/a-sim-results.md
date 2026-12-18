@@ -19,6 +19,8 @@ ros2 run quad_bringup acceptance.py --only V-11                           # 하�
 - 번호마다 `sim.launch.py headless:=true`를 새로 띄우고 내린다. V-10은 왕복마다 새로 띄운다(10번). launch의 출력은 `$TMPDIR/acceptance-*/번호.log`에 남는다.
 - 하나라도 실패하면 종료 코드 1. launch가 죽거나 `/quad_state`가 5초 끊기면 그 번호의 실패로 적는다. Ctrl+C·SIGTERM에도 launch를 내리고 그때까지의 결과를 쓴다(아래 "스크립트 확인").
 - 시간은 모두 메시지 stamp의 시뮬레이션 시각이다. `/cmd_vel`은 실제 시각 500 ms로 끊기므로 10 Hz로 계속 보낸다.
+- 두 번째 실행 뒤(커밋 `f57b5d2`) `acceptance.py`는 V-16 메모리 판정의 단위만 바뀌었다. 지금은 증가량(MiB)을 10 MB(10^6 바이트) = 9.54 MiB와 비교한다. 두 번째 실행 때는 MiB 값을 10과 비교했다(기준보다 약 5 % 느슨). 그 실행의 증가 0.02 MiB는 어느 쪽으로도 통과다. 다른 판정과 절차는 같다.
+- JSON의 메모리 키는 이름이 `_mb`로 끝나지만(`rss_mb`, `rss_start_mb`, `rss_passive_mb`, `rss_growth_mb`, `rss_growth_from_passive_mb`) 값의 단위는 MiB다(`/proc/<pid>/status`의 VmRSS kB / 1024, `acceptance.py`의 `rss_mb()`). 아래 표의 MiB도 같다.
 - 환경: WSL2, ROS 2 Jazzy, `mujoco_ros2_control` 0.1.4, `update_rate` 500. 시험 중에는 다른 무거운 작업을 돌리지 않았다. 시뮬레이션은 실제 시각과 거의 같은 빠르기로 돈다(8 s 동안 시뮬레이션 8.055 s).
 
 ## 결과: 두 번째 전체 실행 (2026-12-18 10:03~, 합격)

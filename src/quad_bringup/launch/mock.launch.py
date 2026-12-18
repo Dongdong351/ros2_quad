@@ -1,4 +1,4 @@
-"""quad robot on mock_components/GenericSystem. Source ros2/wsl_env.sh first on WSL."""
+"""quad robot on mock_components/GenericSystem. Source <repo>/wsl_env.sh first on WSL."""
 from launch import LaunchDescription
 from launch.substitutions import Command, PathJoinSubstitution
 from launch_ros.actions import Node

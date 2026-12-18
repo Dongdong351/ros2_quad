@@ -4,7 +4,7 @@
 |---|---|
 | 기준 | 2026-12-18, 개발 PC(WSL2, Ubuntu 24.04.5, x86_64)에 설치된 버전 |
 | 확인 방법 | apt: `dpkg-query -W -f='${Package} ${Version}\n' <패키지>`. pip: `~/.venvs/quad_policy/bin/pip list`. 라이선스: 설치된 `/opt/ros/jazzy/share/<패키지>/package.xml`의 `<license>`, `/usr/share/doc/<패키지>/copyright`, 헤더의 저작권 문구 |
-| 설치 | `README.md` 1절의 apt 한 줄 |
+| 설치 | `README.md` 1절의 apt 명령 두 개(1.1의 `ros-jazzy-ros-base ros-dev-tools`, 1.2의 패키지 목록). 가상환경을 쓰는 도구만 9절의 `python3-venv`도 |
 
 ## 올리기 전에
 
@@ -33,6 +33,7 @@ apt는 버전을 잠그지 않는다. ROS 저장소에 새 버전이 나오면 `
 | `xacro` | 2.1.1-1noble.20261025.230251 | BSD | `quad_description` URDF |
 | `robot-state-publisher` | 3.3.4-1noble.20261105.103958 | BSD | `/tf`, `/robot_description` |
 | `launch-ros` | 0.26.13-1noble.20261105.085658 | Apache-2.0 | `quad_bringup/launch` |
+| `ros2launch` | 0.26.13-1noble.20261105.125738 | Apache-2.0 | `ros2 launch` 명령. `acceptance.py`가 이것으로 시뮬레이션을 띄운다. `ros-base`에 들어 있다 |
 | `mujoco-ros2-control` (+ `-plugins`, `-msgs`) | 0.1.4-1noble.20261106.003212 (셋 모두 0.1.4) | Apache-2.0 | MuJoCo 시뮬레이션(`sim.launch.py`) |
 | `mujoco-vendor` (MuJoCo C 라이브러리 3.12.0) | 0.1.2-1noble.20261106.001359 | Apache-2.0 | `mujoco_ros2_control`이 쓴다 |
 | `onnxruntime-vendor` (ONNX Runtime 1.24.3, CPU) | 0.1.1-1noble.20261010.180341 | 패키지 Apache-2.0, ONNX Runtime MIT | `quad_policy`의 추론 엔진 |
@@ -50,6 +51,7 @@ apt는 버전을 잠그지 않는다. ROS 저장소에 새 버전이 나오면 `
 | `libssl-dev` (OpenSSL 3) | 3.0.13-0ubuntu3.18 | Apache-2.0 | `quad_policy`의 모델 sha256 확인 |
 | `nlohmann-json3-dev` | 3.11.3-1 | MIT | `quad_policy` 시험(정답 자료 읽기)만 |
 | `python3-numpy` | 1:1.26.4+ds-6ubuntu1 | BSD | `rclpy` 메시지 배열(스크립트가 직접 쓰지는 않는다) |
+| `python3-venv` | 3.12.3-0ubuntu2.1 | PSF-2.0 (Python 라이선스) | 아래 가상환경을 만들 때만(`README.md` 9절) |
 
 ## Python 가상환경 (`~/.venvs/quad_policy`, pip)
 
@@ -67,7 +69,7 @@ apt는 버전을 잠그지 않는다. ROS 저장소에 새 버전이 나오면 `
 
 | 파일 | 라이선스 | 쓰는 곳 |
 |---|---|---|
-| `models/s92d_65206/policy.onnx` 외 | `models/s92d_65206/LICENSE.robotlab`(Apache-2.0), `LICENSE.rsl_rl`(ETH Zurich, NVIDIA 저작권 문구) | `quad_policy`. sha256은 `src/quad_bringup/config/policy/moe_s92d_65206.yaml`이 확인한다 |
+| `models/s92d_65206/policy.onnx` 외 | `models/s92d_65206/LICENSE.robotlab`(Apache-2.0), `LICENSE.rsl_rl`(BSD-3-Clause, 저작권 ETH Zurich·NVIDIA) | `quad_policy`. sha256은 `src/quad_bringup/config/policy/moe_s92d_65206.yaml`이 확인한다 |
 
 ## 알아 둘 것
 

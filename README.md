@@ -73,7 +73,7 @@ systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=0 colcon test --p
 colcon test-result --verbose
 ```
 
-- 마지막 줄 끝에 `Summary: 245 tests, 0 errors, 0 failures, 0 skipped`가 나오면 된다(2026-12-18 기준. 시험이 늘면 수가 바뀐다). 실패나 건너뜀이 하나라도 있으면 합격이 아니다.
+- 마지막 줄 끝에 `Summary: 246 tests, 0 errors, 0 failures, 0 skipped`가 나오면 된다(2026-12-18 기준. 시험이 늘면 수가 바뀐다). 실패나 건너뜀이 하나라도 있으면 합격이 아니다.
 - `MAKEFLAGS=-j4`와 `--parallel-workers 1`은 메모리를 아끼려고 붙였다.
 - `CMAKE_BUILD_TYPE`을 빼면 최적화 없이 빌드된다. 제어 루프와 정책 추론 시간은 `RelWithDebInfo` 빌드로 잰다.
 
@@ -149,7 +149,7 @@ ros2 topic echo --no-daemon --once /sim/odom nav_msgs/msg/Odometry --field twist
 
 ### 6.4 멈추기
 
-1. 터미널 2에서 Ctrl+C로 `/cmd_vel`을 끊는다. 0.5초 뒤 명령이 0이 되고, 로봇은 WALK인 채 제자리걸음을 한다.
+1. 터미널 2에서 Ctrl+C로 `/cmd_vel`을 끊는다. 0.5초 동안 새 `/cmd_vel`이 없으면 목표 속도가 0이 되고, 속도 명령은 변화율 한계를 따라 줄어 0이 된다(0.3 m/s에서 약 0.23초). 로봇은 WALK인 채 제자리걸음을 한다.
 2. 서게 한다: `ros2 service call /set_locomotion_mode quad_msgs/srv/SetLocomotionMode "{mode: 1}"`. 명령이 0으로 0.5초 지나면 RETURN을 거쳐 STAND가 된다.
 3. 앉게 한다: `ros2 service call /set_locomotion_mode quad_msgs/srv/SetLocomotionMode "{mode: 0}"`. SIT_DOWN을 거쳐 PASSIVE가 된다.
 
@@ -176,7 +176,7 @@ ros2 service call /set_locomotion_mode quad_msgs/srv/SetLocomotionMode "{mode: 4
 - **ERROR에서는 STAND, WALK를 거절한다.** 먼저 해제(`mode: 4`)한다.
 - **조건이 안 맞는 요청은 기다리지 않고 취소된다.** 예: IMU가 끊긴 채 STAND를 요청하면 `goal_mode`가 지금 상태로 돌아가고, 터미널 1 로그에 `조건이 맞지 않아 목표 요청 1개를 취소했습니다`가 나온다. 조건이 돌아와도 로봇은 움직이지 않는다. 다시 요청한다.
 - **움직이는 중(STAND_UP, ALIGN_JOIN, RETURN, SIT_DOWN)에 온 요청**은 목표만 바꾼다. 그 동작이 끝난 뒤 따른다.
-- **INIT에서 멈춰 있으면** `/diagnostics`의 `waiting_for`를 본다. 5초가 지나면 `INIT_TIMEOUT`으로 ERROR가 된다.
+- **INIT에서 멈춰 있으면** `/diagnostics`의 `waiting_for`를 본다. 이 값은 INIT 동안에만 나온다. 5초가 지나면 `INIT_TIMEOUT`으로 ERROR가 되고, 그때부터 `waiting_for`는 비고 `fault`의 `INIT_TIMEOUT`만 남는다. 원인을 고친 뒤 해제(`mode: 4`, 6.5)하면 INIT으로 돌아가고, 아직 기다리는 것이 있으면 `waiting_for`에 다시 나온다.
 
 ```bash
 ros2 topic echo --no-daemon --once /diagnostics diagnostic_msgs/msg/DiagnosticArray
@@ -200,7 +200,7 @@ systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=0 \
   ros2 run quad_bringup acceptance.py --only V-13
 ```
 
-`--only`를 빼면 전부 돈다. 결과 기록은 `docs/notes/a-sim-results.md`.
+`--only`를 빼면 전부 돈다. 결과는 화면에 나오고, `--out 결과.json`을 붙였을 때만 JSON 파일로도 쓴다. `docs/notes/a-sim-results.md`는 그 JSON과 화면 출력을 보고 사람이 쓴 기록이다.
 
 가짜 하드웨어(`mock_components/GenericSystem`)로 인터페이스만 확인할 때:
 

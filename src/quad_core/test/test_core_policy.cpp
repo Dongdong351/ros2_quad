@@ -222,7 +222,7 @@ TEST(CorePolicy, RequestsEveryTenTicksOnlyWhenNeeded) {
   EXPECT_EQ(state_sequence(h), (std::vector<State>{State::Init, State::Passive, State::StandUp, State::Stand,
                                                     State::AlignJoin, State::Walk, State::Return, State::Stand}));
   const Phases p = phases_of(rig);
-  EXPECT_EQ(p.align_last - p.align_first + 1, 771u);   // 피치 0.2056 rad, 가속도 한계 0.5 → 1.5408 s
+  EXPECT_EQ(p.align_last - p.align_first + 1, 455u);   // 무릎 0.0716 rad, 가속도 한계 0.5 → 0.9091 s
   size_t walk_requests = 0, return_ticks = 0;
   for (size_t k = 0; k < h.size(); ++k) {
     const State state = h.at(k).status.state;
@@ -752,7 +752,7 @@ TEST(CorePolicy, AlignPoseAbortReturnsToStand) {
   rig.run_until(State::AlignJoin);
   const size_t align_first = rig.history.size() - 1;
   rig.run(299);
-  const JointArray from = targets(rig.history.back());   // ① 단계 한가운데
+  const JointArray from = targets(rig.history.back());   // ① 단계 안(455틱 중 300번째)
   ASSERT_NE(from, c.policy.default_pose);
   ASSERT_NE(from, stand);
   const size_t abort = rig.tick;
@@ -941,7 +941,7 @@ TEST(CorePolicy, JointVelocityJudgedOnTheWayBackFromAnAbortedAlign) {
   const Config& c = rig.config;
   rig.request(Mode::Walk);
   rig.run_until(State::AlignJoin);
-  rig.run(299);   // the middle of the pose move, as in AlignPoseAbortReturnsToStand
+  rig.run(299);   // inside the pose move, as in AlignPoseAbortReturnsToStand
   const JointArray from = targets(rig.history.back());
   ASSERT_NE(from, c.policy.default_pose);
   const uint64_t n = c.safety.joint_velocity_limit_ticks;
