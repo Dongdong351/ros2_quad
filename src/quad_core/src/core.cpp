@@ -50,7 +50,7 @@ Core::Core(const Config& config) : config_(validated(config)), monitor_(config),
 
 TickOutput Core::tick(const TickInput& input) {
   // 1. Safety. 2. Transition: a fault or a soft stop wins over any other transition in the same tick.
-  const Detection detection = monitor_.check(input, state_);
+  const Detection detection = monitor_.check(input, state_, joining());
   waiting_ = init_waiting(input);
   const UserCommand& user = input.command;
   const bool new_goal = user.goal_sequence != last_sequence_;
@@ -79,7 +79,7 @@ TickOutput Core::tick(const TickInput& input) {
   still_ticks_ = still ? still_ticks_ + (still_ticks_ < UINT32_MAX) : 0;
 
   // 3. Policy result. 4. Motion. 5. Output synthesis: clamp to the machine limits; anything non-finite becomes damping.
-  const bool joining = aligning() && elapsed_ >= segments_[0].ticks;   // this tick's motion is in phase ②
+  const bool join_motion = joining();   // after the transition: this tick's motion is in phase ②
   Command command;
   Fault failed = apply_policy(input);
   if (failed == Fault::None) failed = motion(input, command);
@@ -114,7 +114,7 @@ TickOutput Core::tick(const TickInput& input) {
   status.cancelled_request_count = cancelled_;
 
   // 6. Policy request, built from this tick's input. A tick that ended in Error asks for nothing.
-  if ((state_ == State::Walk || (joining && state_ == State::AlignJoin)) &&
+  if ((state_ == State::Walk || (join_motion && state_ == State::AlignJoin)) &&
       input.tick % static_cast<uint64_t>(config_.policy.period_ticks) == 0)
     request_policy(input, output);
   return output;

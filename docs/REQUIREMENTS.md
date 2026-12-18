@@ -149,7 +149,7 @@ Control layer를 ROS 2 Jazzy와 ros2_control로 새로 만든다. 이 문서는 
 | SAF-04 | Error에서 살아 있는 버스의 모터는 켜 둔 채 댐핑 명령을 받는다. 상태 머신의 Error가 모터를 끄지 않는다. | 결정 6.1, 결정 6.3, C-08, CAN-20 | 시험, 실기 | WSL+실기 | - | |
 | SAF-05 | 관절각이 **기계 한계**(보정값, 실측)를 벗어나면 고장이다. 한계값은 확인 대기 W-1(실측)을 기다린다. | R:SAF-04, C-06, 결정 6.2 | 시험 | WSL | 확인 대기 | |
 | SAF-06 | 완전히 엎드린 자세(보정값의 실측 휴식 자세)는 기계 한계 안에 든다. 엎드린 채 기동해도 Passive에서 고장이 나지 않는다. | 결정 6.1, C-06 | 시험, 실기 | WSL+실기 | 확인 대기 | |
-| SAF-07 | 관절 속도가 한계를 기준 틱 수(10틱) 연속으로 넘으면 고장이다. | R:SAF-05, 결정 6.5 | 시험 | WSL | 검증 | `SafetyMonitor.DetectsJointVelocity`, `SafetyMonitor.JointVelocityNeedsConsecutiveTicks`, `SafetyMonitor.JointVelocityCountsPerJoint` |
+| SAF-07 | 관절 속도가 한계를 기준 틱 수(10틱) 연속으로 넘으면 고장이다. 정책이 다리를 움직이는 Align·Join 합류 중과 Walk에서는 보지 않고 연속 횟수도 세지 않는다. 이 범위는 MuJoCo 측정으로 정했으므로 실기체에서 다시 확인한다(실기체의 RS04 속도 피드백은 ±15 rad/s에서 잘린다). | R:SAF-05, 결정 6.5, 2026-12-18 동완 결정(ACCEPTANCE 5절 6번) | 시험 | WSL | 검증 | `SafetyMonitor.DetectsJointVelocity`, `SafetyMonitor.JointVelocityNeedsConsecutiveTicks`, `SafetyMonitor.JointVelocityCountsPerJoint`, `SafetyMonitor.JointVelocityNotJudgedWhilePolicyDrives`, `SafetyMonitor.JointVelocityCountStartsAgainAfterPolicy`, `CorePolicy.JointVelocityNotJudgedWhilePolicyDrives`, `CoreFaults.EveryStateTimesEveryFault` |
 | SAF-08 | 몸체 기울기가 기준을 넘으면 고장이다. | R:SAF-06 | 시험 | WSL | 검증 | `SafetyMonitor.DetectsTilt`, `SafetyMonitor.TiltBeyondSixtyDegrees`, `SafetyMonitor.TiltUsesNormalizedQuaternion` |
 | SAF-09 | Init이 아닌 상태에서 관절 피드백이 기준 시간 동안 없으면 고장이다(Init은 FSM-22). 기준값은 확인 대기 W-2를 기다린다. | R:SAF-07, CAN-21, MOT-21, C-07 | 시험, 실기 | WSL+실기 | 확인 대기 | |
 | SAF-10 | Walk와 Align·Join에서 IMU 값이 기준 시간보다 오래되면 고장이다. | R:SAF-08, POL-14 | 시험, 실기 | WSL+실기 | - | |
@@ -489,7 +489,7 @@ Control layer를 ROS 2 Jazzy와 ros2_control로 새로 만든다. 이 문서는 
 | 표의 "단계·작업" 칸 (M0~M8, 작업 번호) | 뺐다. 구현 계획이 새로 나오면 거기서 연결한다 | — | 이 문서 형식 |
 | R:FSM-01, R:FSM-02: 상태 여덟 개, 활성화 직후 Passive | Init을 더해 아홉 개. 활성화 직후 Init이고 안전검사를 통과해야 Passive다 | FSM-01, FSM-02, FSM-19~24 | 결정 6.5 |
 | R:SAF-15: Error 해제 → Passive | Error 해제 → Init → Passive | SAF-19 | 결정 6.5 |
-| R:SAF-05: 관절 속도가 한계를 넘으면 고장 | 연속 10틱 넘을 때 고장 | SAF-07 | 결정 6.5 |
+| R:SAF-05: 관절 속도가 한계를 넘으면 고장 | 연속 10틱 넘을 때 고장. Align·Join 합류 중과 Walk에서는 보지 않는다 | SAF-07 | 결정 6.5, 2026-12-18 동완 결정 |
 | 새로 더한 것 (기존 요구서에 없음) | ARCH-12, CMD-06, FSM-16, FSM-17, FSM-19~26, SAF-04, SAF-06, SAF-13, SAF-18, SAF-20, SAF-28, POL-14, HW-08, HW-09, HW-11, HW-12, HW-13, HW-15, HW-19, HW-20, IMU-02~07, PWR-03, PWR-06, PWR-07, PWR-08, RT-02, RT-03, RT-07, RT-08, DEV-07, DEV-09, DEV-10 | — | 추출본·결정·방침점검 |
 
 ## 추가 후보

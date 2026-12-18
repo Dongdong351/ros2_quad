@@ -21,20 +21,22 @@ SafetyMonitor::SafetyMonitor(const Config& config) : config_(config) {
   window_ = n >= 1 ? static_cast<uint32_t>(std::lround(std::min<double>(n, kSettleWindowMaxTicks))) : 1;
 }
 
-Detection SafetyMonitor::check(const TickInput& input, State state) {
+Detection SafetyMonitor::check(const TickInput& input, State state, bool joining) {
   const SafetyLimits& s = config_.safety;
   const auto& j = input.joints;
   const bool init = state == State::Init;
   // In Init a joint that has not arrived yet is waited for: none of its faults are judged.
   const auto judged = [&](int i) { return !init || joint_arrived(j[i], s); };
+  // The s92d gait itself keeps a knee over 14.5 rad/s for up to 9 ticks in MuJoCo (ACCEPTANCE 2.4, 2026-12-18).
+  const bool policy_drives = state == State::Walk || (state == State::AlignJoin && joining);
 
   // Counted before any return so that "consecutive" holds on every tick. Saturates at the limit.
   if (!input.loop_overrun) overrun_count_ = 0;
   else if (overrun_count_ < s.loop_overrun_limit) ++overrun_count_;
   for (int i = 0; i < kNumJoints; ++i) {
     uint32_t& n = velocity_over_[i];
-    // NaN counts as over; a joint not yet arrived carries no count into the tick it arrives.
-    if (!judged(i) || std::abs(j[i].dq) <= config_.joint_velocity_limit[i]) n = 0;
+    // NaN counts as over; a joint not yet arrived, or the policy driving, carries no count into the next judged tick.
+    if (policy_drives || !judged(i) || std::abs(j[i].dq) <= config_.joint_velocity_limit[i]) n = 0;
     else if (n < s.joint_velocity_limit_ticks) ++n;
   }
   for (int i = 0; i < kNumJoints; ++i) dq_[next_][i] = j[i].dq;

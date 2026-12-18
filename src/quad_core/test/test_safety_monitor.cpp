@@ -85,19 +85,49 @@ TEST(SafetyMonitor, CanBusErrorComesBeforeJointRows) {   // 끊긴 버스가 그
   in.bus_fault[1] = true; in.joints[3].q = kNaN; in.joints[4].fault = 1; in.joints[5].age_ticks = 100;
   expect_detection(m.check(in, State::Walk), Fault::CanBusError, -1);
 }
-TEST(SafetyMonitor, DetectsJointVelocity) {   // 6행: 한계를 넘은 채 joint_velocity_limit_ticks틱 연속
+TEST(SafetyMonitor, DetectsJointVelocity) {   // 6행: 한계를 넘은 채 joint_velocity_limit_ticks틱 연속. Walk에서는 보지 않는다
   const Config c = default_config();
   auto in = healthy_input(c, 0); in.joints[6].dq = -c.joint_velocity_limit[6];
   expect_in_all_states(in, [](State) { return Detection{}; });
   in.joints[6].dq = -c.joint_velocity_limit[6] - 0.01;
-  for (State s : kAllStates) {
+  for (State s : kAllStates) {   // Align·Join은 여기서 자세 이동(① 단계)이다
     SafetyMonitor m(c);
     for (uint32_t i = 1; i < c.safety.joint_velocity_limit_ticks; ++i) expect_detection(m.check(in, s), Fault::None, -1, s);
-    expect_detection(m.check(in, s), Fault::JointVelocity, 6, s);
+    const Detection want = s == State::Walk ? Detection{} : Detection{Fault::JointVelocity, 6};
+    expect_detection(m.check(in, s), want.fault, want.joint, s);
   }
+}
+TEST(SafetyMonitor, JointVelocityNotJudgedWhilePolicyDrives) {   // Align·Join 합류 중(② 단계)과 Walk
+  const Config c = default_config();
+  auto in = healthy_input(c, 0); in.joints[2].dq = 25.0; in.joints[0].dq = -25.0;
+  SafetyMonitor m(c);
+  for (int k = 0; k < 1000; ++k) expect_detection(m.check(in, State::AlignJoin, true), Fault::None, -1, State::AlignJoin);
+  for (int k = 0; k < 1000; ++k) expect_detection(m.check(in, State::Walk), Fault::None, -1, State::Walk);
+}
+TEST(SafetyMonitor, JointVelocityCountStartsAgainAfterPolicy) {
+  // 보지 않는 동안 연속 횟수도 세지 않는다: 다시 보는 첫 틱(Return)부터 새로 10틱이 필요하다.
+  const Config c = default_config();
+  auto in = healthy_input(c, 0); in.joints[11].dq = -16.0;
+  SafetyMonitor m(c);
+  for (uint32_t k = 1; k < c.safety.joint_velocity_limit_ticks; ++k)   // 자세 이동에서 9틱
+    expect_detection(m.check(in, State::AlignJoin), Fault::None, -1, State::AlignJoin);
+  for (int k = 0; k < 50; ++k) expect_detection(m.check(in, State::AlignJoin, true), Fault::None, -1, State::AlignJoin);
+  for (int k = 0; k < 50; ++k) expect_detection(m.check(in, State::Walk), Fault::None, -1, State::Walk);
+  for (uint32_t k = 1; k < c.safety.joint_velocity_limit_ticks; ++k)
+    expect_detection(m.check(in, State::Return), Fault::None, -1, State::Return);
+  expect_detection(m.check(in, State::Return), Fault::JointVelocity, 11, State::Return);
+}
+TEST(SafetyMonitor, NonFiniteJointIsInputInvalidWhilePolicyDrives) {   // 1행은 합류 중에도 그대로다
+  const Config c = default_config();
+  auto in = healthy_input(c, 0); in.joints[7].dq = kNaN;
+  SafetyMonitor m(c);
+  expect_detection(m.check(in, State::AlignJoin, true), Fault::InputInvalid, 7, State::AlignJoin);
+  in = healthy_input(c, 0); in.joints[3].dq = -std::numeric_limits<double>::infinity();
+  expect_detection(m.check(in, State::AlignJoin, true), Fault::InputInvalid, 3, State::AlignJoin);
 }
 TEST(SafetyMonitor, SaturatedMotorFeedbackIsJointVelocity) {
   // RS03 (hip roll) reports at most ±20 rad/s, RS04 ±15: a joint running away reads exactly that, held.
+  // Only where the velocity is judged: in Walk such a joint is not caught by this row.
   const Config c = default_config();
   for (int i = 0; i < kNumJoints; ++i) {
     for (const double sign : {1.0, -1.0}) {
@@ -105,8 +135,8 @@ TEST(SafetyMonitor, SaturatedMotorFeedbackIsJointVelocity) {
       in.joints[i].dq = sign * (i % kJointsPerLeg == 0 ? 20.0 : 15.0);
       SafetyMonitor m(c);
       Detection d;
-      for (uint32_t n = 0; n < c.safety.joint_velocity_limit_ticks; ++n) d = m.check(in, State::Walk);
-      expect_detection(d, Fault::JointVelocity, i, State::Walk);
+      for (uint32_t n = 0; n < c.safety.joint_velocity_limit_ticks; ++n) d = m.check(in, State::Return);
+      expect_detection(d, Fault::JointVelocity, i, State::Return);
     }
   }
 }
@@ -116,13 +146,13 @@ TEST(SafetyMonitor, JointVelocityNeedsConsecutiveTicks) {
   SafetyMonitor m(c);
   auto fast = healthy_input(c, 0); fast.joints[10].dq = 16.0;
   const auto healthy = healthy_input(c, 0);
-  for (int i = 0; i < 9; ++i) expect_detection(m.check(fast, State::Walk), Fault::None, -1);
-  expect_detection(m.check(healthy, State::Walk), Fault::None, -1);   // a gap restarts the count
-  for (int i = 0; i < 9; ++i) expect_detection(m.check(fast, State::Walk), Fault::None, -1);
-  expect_detection(m.check(fast, State::Walk), Fault::JointVelocity, 10);
-  expect_detection(m.check(fast, State::Walk), Fault::JointVelocity, 10);   // still over: still a fault
+  for (int i = 0; i < 9; ++i) expect_detection(m.check(fast, State::Stand), Fault::None, -1);
+  expect_detection(m.check(healthy, State::Stand), Fault::None, -1);   // a gap restarts the count
+  for (int i = 0; i < 9; ++i) expect_detection(m.check(fast, State::Stand), Fault::None, -1);
+  expect_detection(m.check(fast, State::Stand), Fault::JointVelocity, 10);
+  expect_detection(m.check(fast, State::Stand), Fault::JointVelocity, 10);   // still over: still a fault
   m.reset();
-  expect_detection(m.check(fast, State::Walk), Fault::None, -1);   // reset() clears the count
+  expect_detection(m.check(fast, State::Stand), Fault::None, -1);   // reset() clears the count
 }
 TEST(SafetyMonitor, JointVelocityCountsPerJoint) {
   // Two joints taking turns over the limit never add up.
@@ -130,16 +160,16 @@ TEST(SafetyMonitor, JointVelocityCountsPerJoint) {
   SafetyMonitor m(c);
   auto a = healthy_input(c, 0); a.joints[1].dq = 16.0;
   auto b = healthy_input(c, 0); b.joints[5].dq = -16.0;
-  for (int i = 0; i < 40; ++i) expect_detection(m.check(i % 2 ? a : b, State::Walk), Fault::None, -1);
+  for (int i = 0; i < 40; ++i) expect_detection(m.check(i % 2 ? a : b, State::Stand), Fault::None, -1);
 }
 TEST(SafetyMonitor, JointVelocityCountsWhileOtherFaultsReturn) {
   const Config c = default_config();
   SafetyMonitor m(c);
   auto in = healthy_input(c, 0); in.joints[0].fault = 1; in.joints[3].dq = 25.0;
   for (uint32_t i = 0; i < c.safety.joint_velocity_limit_ticks; ++i)
-    expect_detection(m.check(in, State::Walk), Fault::MotorFault, 0);
+    expect_detection(m.check(in, State::Stand), Fault::MotorFault, 0);
   in.joints[0].fault = 0;
-  expect_detection(m.check(in, State::Walk), Fault::JointVelocity, 3);
+  expect_detection(m.check(in, State::Stand), Fault::JointVelocity, 3);
 }
 TEST(SafetyMonitor, DetectsImuStale) {   // 7행
   const Config c = default_config();

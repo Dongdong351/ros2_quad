@@ -42,6 +42,7 @@ class Core {
   uint8_t init_waiting(const TickInput& input) const;   // Status::InitWait bits
   bool done() const { return elapsed_ == total_; }
   bool aligning() const { return state_ == State::AlignJoin && segments_[1].phase == Phase::Join; }   // not aborted
+  bool joining() const { return aligning() && elapsed_ >= segments_[0].ticks; }   // the next motion is in phase ②
 
   Config config_;
   SafetyMonitor monitor_;

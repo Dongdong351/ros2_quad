@@ -80,7 +80,7 @@ Loop baseline() {
 }
 
 // Rows of ACCEPTANCE.md 2.4. Stand-up has two: its last tick checks STAND_UP_FAILED. Align·Join has two: the policy
-// faults are checked only once the join (phase ②) has begun.
+// faults are checked only once the join (phase ②) has begun, the joint velocity only before it.
 enum Row { kInit, kPassive, kStandUp, kStandUpLast, kStand, kAlign, kJoin, kWalk, kReturn, kSitDown, kError, kRows };
 const char* const kRowNames[kRows] = {"Init", "Passive", "StandUp", "StandUp last tick", "Stand", "AlignJoin align",
                                       "AlignJoin join", "Walk", "Return", "SitDown", "Error"};
@@ -188,8 +188,9 @@ TEST(CoreFaults, EveryStateTimesEveryFault) {
       {"bus error", Fault::CanBusError, 0, [](TickInput& i) { i.bus_fault[1] = true; }, all},
       {"joint limit", Fault::JointLimit, 0, [&](TickInput& i) { i.joints[2].q = c.machine_upper[2] + 0.01; }, all},
       // Alternating sign: over limit on every tick, yet a mean velocity of 0, so in Error it is not "moving".
+      // Not judged while the policy drives the legs (2.4, 2026-12-18).
       {"joint velocity", Fault::JointVelocity, int(s.joint_velocity_limit_ticks) - 1,
-       [](TickInput& i) { i.joints[5].dq = i.tick % 2 ? 20.0 : -20.0; }, all},
+       [](TickInput& i) { i.joints[5].dq = i.tick % 2 ? 20.0 : -20.0; }, all_but({kJoin, kWalk})},
       {"loop overrun", Fault::LoopOverrun, int(s.loop_overrun_limit) - 1,
        [](TickInput& i) { i.loop_overrun = true; }, all},
       // 2.4: Init takes a joint with a non-finite value as one that has not arrived yet, and judges nothing of it.

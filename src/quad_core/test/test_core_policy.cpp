@@ -896,6 +896,43 @@ TEST(CorePolicy, FaultInPolicyStatesGoesToError) {
   }
 }
 
+// ACCEPTANCE 2.4 (2026-12-18): the joint velocity is judged in the pose move of Align·Join, not in its join (phase ②)
+// or in Walk, and its count does not run there: Return needs joint_velocity_limit_ticks new ticks over the limit.
+TEST(CorePolicy, JointVelocityNotJudgedWhilePolicyDrives) {
+  const Edit fast = [](TickInput& in) { in.joints[5].dq = in.tick % 2 ? 20.0 : -20.0; };
+  const auto expect_velocity_fault = [](const TickOutput& out, const std::string& where) {
+    EXPECT_EQ(out.status.state, State::Error) << where;
+    EXPECT_EQ(out.status.fault, Fault::JointVelocity) << where;
+    EXPECT_EQ(out.status.fault_joint, 5) << where;
+  };
+  Rig reference;
+  reference.reach_walk();
+  const Phases p = phases_of(reference);
+  const uint64_t n = reference.config.safety.joint_velocity_limit_ticks;
+  {
+    // n ticks over the limit ending on the last tick of the pose move: a fault on that tick.
+    Rig rig;
+    rig.request(Mode::Walk);
+    while (rig.tick + n < p.align_last + 1) rig.step();
+    for (uint64_t k = 1; k < n; ++k) ASSERT_EQ(rig.step(fast).status.state, State::AlignJoin) << k;
+    ASSERT_EQ(rig.tick, p.align_last);
+    expect_velocity_fault(rig.step(fast), "last tick of the pose move");
+  }
+  // One tick less in the pose move, then over the limit through the join and 2 s of Walk: no fault.
+  Rig rig;
+  rig.request(Mode::Walk);
+  while (rig.tick + n < p.align_last + 2) rig.step();
+  rig.run_until(State::Walk, fast);
+  rig.run(1000, fast);
+  rig.request(Mode::Stand);
+  rig.run_until(State::Return, fast);
+  for (size_t k = p.align_last + 2 - n; k < rig.history.size(); ++k)
+    ASSERT_NE(rig.history[k].status.state, State::Error) << "tick " << k;
+  // The first Return tick was judged as Walk; from the next one n ticks are needed.
+  for (uint64_t k = 1; k < n; ++k) ASSERT_EQ(rig.step(fast).status.state, State::Return) << k;
+  expect_velocity_fault(rig.step(fast), "Return");
+}
+
 TEST(CorePolicy, TargetsContinuousAcrossJoinAndReturn) {
   for (const double away : {0.0, 0.3}) {   // 정책 목표와 기준 자세의 거리(관절마다 부호를 바꿔)
     Rig rig;
