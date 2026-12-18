@@ -933,6 +933,28 @@ TEST(CorePolicy, JointVelocityNotJudgedWhilePolicyDrives) {
   expect_velocity_fault(rig.step(fast), "Return");
 }
 
+// An Align·Join turned back in its pose move (T-07) is not the policy driving: on the way back to Stand, still
+// reported as AlignJoin, the joint velocity is judged (ACCEPTANCE 2.4).
+TEST(CorePolicy, JointVelocityJudgedOnTheWayBackFromAnAbortedAlign) {
+  const Edit fast = [](TickInput& in) { in.joints[5].dq = in.tick % 2 ? 20.0 : -20.0; };
+  Rig rig;
+  const Config& c = rig.config;
+  rig.request(Mode::Walk);
+  rig.run_until(State::AlignJoin);
+  rig.run(299);   // the middle of the pose move, as in AlignPoseAbortReturnsToStand
+  const JointArray from = targets(rig.history.back());
+  ASSERT_NE(from, c.policy.default_pose);
+  const uint64_t n = c.safety.joint_velocity_limit_ticks;
+  ASSERT_GT(move_ticks(from, rig.core.stand_pose(), c), n + 1);   // n ticks later it is still on the way back
+  rig.request(Mode::Stand);
+  ASSERT_EQ(rig.step().status.state, State::AlignJoin);   // the abort tick
+  for (uint64_t k = 1; k < n; ++k) ASSERT_EQ(rig.step(fast).status.state, State::AlignJoin) << k;
+  const TickOutput out = rig.step(fast);
+  EXPECT_EQ(out.status.state, State::Error);
+  EXPECT_EQ(out.status.fault, Fault::JointVelocity);
+  EXPECT_EQ(out.status.fault_joint, 5);
+}
+
 TEST(CorePolicy, TargetsContinuousAcrossJoinAndReturn) {
   for (const double away : {0.0, 0.3}) {   // 정책 목표와 기준 자세의 거리(관절마다 부호를 바꿔)
     Rig rig;

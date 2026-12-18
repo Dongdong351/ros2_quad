@@ -41,7 +41,7 @@ V15_TRIALS = 5                  # V-15: 5 of 5
 V15_ERROR_S = 0.1               # V-15: ERROR within 0.1 s
 V16_S = 1800.0                  # V-16: 30 min
 V16_INTERVAL_S = (2.0, 5.0)     # V-16: a random command every 2-5 s
-V16_MEMORY_MB = 10.0            # V-16: process memory growth
+V16_MEMORY_MIB = 10e6 / 2**20   # V-16: process memory growth 10 MB (10^6 bytes) = 9.54 MiB; rss_mb() reads MiB
 V17_SPREAD_MAX = 0.03           # V-17: m/s between V-11's 3 runs
 COMMAND_ZERO = 1e-6             # ACCEPTANCE 2.1 "명령 0"
 
@@ -325,7 +325,7 @@ def v16(values, session):
     values["rss_growth_mb"] = round(max(m for _, m in rss) - values["rss_start_mb"], 2)
     values["rss_growth_from_passive_mb"] = round(max(m for _, m in rss) - values["rss_passive_mb"], 2)
     return (values["sim_s"] >= V16_S and values["policy_deadline_miss_count"] == 0 and not values["faults_seen"]
-            and values["rss_growth_mb"] <= V16_MEMORY_MB)
+            and values["rss_growth_mb"] <= V16_MEMORY_MIB)
 
 
 TESTS = {"V-10": v10, "V-11": v11, "V-13": v13, "V-14": v14, "V-15": v15, "V-16": v16}

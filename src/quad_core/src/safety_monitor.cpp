@@ -27,7 +27,7 @@ Detection SafetyMonitor::check(const TickInput& input, State state, bool joining
   const bool init = state == State::Init;
   // In Init a joint that has not arrived yet is waited for: none of its faults are judged.
   const auto judged = [&](int i) { return !init || joint_arrived(j[i], s); };
-  // The s92d gait itself keeps a knee over 14.5 rad/s for up to 9 ticks in MuJoCo (ACCEPTANCE 2.4, 2026-12-18).
+  // The s92d gait keeps a knee over 14.5 rad/s for 7-11 ticks in MuJoCo (ACCEPTANCE 2.4, docs/notes/a-sim-results.md).
   const bool policy_drives = state == State::Walk || (state == State::AlignJoin && joining);
 
   // Counted before any return so that "consecutive" holds on every tick. Saturates at the limit.
