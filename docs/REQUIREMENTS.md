@@ -256,7 +256,7 @@ Control layer를 ROS 2 Jazzy와 ros2_control로 새로 만든다. 이 문서는 
 | SIM-02 | MuJoCo 모델의 관절 이름, 토크 범위가 URDF·모터 사양과 같다. | R:SIM-02 | 시험 | WSL | 검증 | `src/quad_description/test/check_mjcf.py`(관절 12개 이름, 토크 범위 60/120/120 N·m, URDF와 몸체·축·질량 대조; 2026-12-18 OK) |
 | SIM-03 | 모터 안의 PD(kp·kd 명령)가 시뮬레이션에서도 같은 식으로 반영된다. | R:SIM-03 | 시험, 시뮬 | WSL | 검증 | `MitTorque.MatchesMotorFormula`, `MitTorque.AddsFeedForward`, `MitTorque.ClampsToLimit`, `MitTorque.PureDamping`. 시뮬: `check_stand.py` 3단계(STAND에서 \|q − (q_stand − τ/kp)\| 0.003 rad, 기준 0.05) |
 | SIM-04 | MuJoCo에서 Passive ↔ Stand가 서비스 호출로 수행된다. | R:SIM-04 | 시뮬 | WSL | 검증 | 시뮬: `check_stand.py`(2단계 PASSIVE → STAND, 6b단계 STAND → PASSIVE), `acceptance.py` V-10 10/10(`docs/notes/a-sim-results.md`) |
-| SIM-05 | MuJoCo에서 s92d 정책으로 기립 → 보행 → 복귀 → 착석이 수행된다. | R:SIM-05, 결정 6 | 시뮬 | WSL | 검증 | 시뮬: `acceptance.py` V-10 10/10(Init → Passive → Stand → Walk → Stand → Passive), `check_walk.py`(`docs/notes/a-sim-results.md`). 무릎 속도 고장이 가끔 난다(같은 문서 V-13) |
+| SIM-05 | MuJoCo에서 s92d 정책으로 기립 → 보행 → 복귀 → 착석이 수행된다. | R:SIM-05, 결정 6 | 시뮬 | WSL | 검증 | 시뮬: `acceptance.py` V-10 10/10(Init → Passive → Stand → Walk → Stand → Passive), `check_walk.py`(`docs/notes/a-sim-results.md`). 첫 전체 실행에서는 걷는 중 무릎 속도 고장이 났고(V-13 1회, V-16), SAF-07의 범위를 바꾼 뒤 두 번째 전체 실행은 V-10~V-17 8/8 합격(V-16 30분 고장 0) |
 | SIM-06 | 시뮬레이션에 없는 상태 값(온도, 고장, 모드, 나이)은 정상값으로 채운다. | R:SIM-06 | 시뮬 | WSL | - | |
 
 ## PWR · Power bridge

@@ -5,7 +5,7 @@
    "rounds": [
     {
      "stand_up_s": 9.9,
-     "align_join_s": 1.94,
+     "align_join_s": 1.92,
      "return_s": 2.0,
      "sit_down_s": 3.5
     },
@@ -67,111 +67,20 @@
    "passed_rounds": 10,
    "launches": [
     {
-     "launch_log": "/tmp/claude-1000/s/957070695020/scratchpad/tmp/acceptance-ve7tdko2/V-10-1.log",
-     "gravity_z_max": -0.9994,
-     "peak_dq": {
-      "hip_roll": 4.06,
-      "hip_pitch": 5.5,
-      "knee_pitch": 16.17
-     },
-     "longest_run_over_joint_velocity_limit": 7,
-     "faults_seen": [],
-     "loop_overrun_count": 0,
-     "policy_deadline_miss_count": 0
-    },
-    {
-     "launch_log": "/tmp/claude-1000/s/957070695020/scratchpad/tmp/acceptance-ve7tdko2/V-10-2.log",
-     "gravity_z_max": -0.9994,
-     "peak_dq": {
-      "hip_roll": 4.04,
-      "hip_pitch": 5.82,
-      "knee_pitch": 16.0
-     },
-     "longest_run_over_joint_velocity_limit": 7,
-     "faults_seen": [],
-     "loop_overrun_count": 0,
-     "policy_deadline_miss_count": 0
-    },
-    {
-     "launch_log": "/tmp/claude-1000/s/957070695020/scratchpad/tmp/acceptance-ve7tdko2/V-10-3.log",
-     "gravity_z_max": -0.9994,
-     "peak_dq": {
-      "hip_roll": 4.04,
-      "hip_pitch": 5.82,
-      "knee_pitch": 16.0
-     },
-     "longest_run_over_joint_velocity_limit": 7,
-     "faults_seen": [],
-     "loop_overrun_count": 0,
-     "policy_deadline_miss_count": 0
-    },
-    {
-     "launch_log": "/tmp/claude-1000/s/957070695020/scratchpad/tmp/acceptance-ve7tdko2/V-10-4.log",
-     "gravity_z_max": -0.9994,
-     "peak_dq": {
-      "hip_roll": 4.11,
-      "hip_pitch": 5.62,
-      "knee_pitch": 16.59
-     },
-     "longest_run_over_joint_velocity_limit": 8,
-     "faults_seen": [],
-     "loop_overrun_count": 0,
-     "policy_deadline_miss_count": 0
-    },
-    {
-     "launch_log": "/tmp/claude-1000/s/957070695020/scratchpad/tmp/acceptance-ve7tdko2/V-10-5.log",
-     "gravity_z_max": -0.9995,
-     "peak_dq": {
-      "hip_roll": 4.08,
-      "hip_pitch": 5.61,
-      "knee_pitch": 16.45
-     },
-     "longest_run_over_joint_velocity_limit": 8,
-     "faults_seen": [],
-     "loop_overrun_count": 0,
-     "policy_deadline_miss_count": 0
-    },
-    {
-     "launch_log": "/tmp/claude-1000/s/957070695020/scratchpad/tmp/acceptance-ve7tdko2/V-10-6.log",
-     "gravity_z_max": -0.9994,
-     "peak_dq": {
-      "hip_roll": 4.04,
-      "hip_pitch": 5.82,
-      "knee_pitch": 16.0
-     },
-     "longest_run_over_joint_velocity_limit": 7,
-     "faults_seen": [],
-     "loop_overrun_count": 0,
-     "policy_deadline_miss_count": 0
-    },
-    {
-     "launch_log": "/tmp/claude-1000/s/957070695020/scratchpad/tmp/acceptance-ve7tdko2/V-10-7.log",
-     "gravity_z_max": -0.9994,
-     "peak_dq": {
-      "hip_roll": 4.04,
-      "hip_pitch": 5.82,
-      "knee_pitch": 16.0
-     },
-     "longest_run_over_joint_velocity_limit": 7,
-     "faults_seen": [],
-     "loop_overrun_count": 0,
-     "policy_deadline_miss_count": 0
-    },
-    {
-     "launch_log": "/tmp/claude-1000/s/957070695020/scratchpad/tmp/acceptance-ve7tdko2/V-10-8.log",
+     "launch_log": "/tmp/acceptance-rk9gzmg_/V-10-1.log",
      "gravity_z_max": -0.9994,
      "peak_dq": {
       "hip_roll": 4.01,
-      "hip_pitch": 5.78,
-      "knee_pitch": 15.92
+      "hip_pitch": 5.79,
+      "knee_pitch": 15.96
      },
      "longest_run_over_joint_velocity_limit": 7,
      "faults_seen": [],
-     "loop_overrun_count": 0,
+     "loop_overrun_count": 1,
      "policy_deadline_miss_count": 0
     },
     {
-     "launch_log": "/tmp/claude-1000/s/957070695020/scratchpad/tmp/acceptance-ve7tdko2/V-10-9.log",
+     "launch_log": "/tmp/acceptance-rk9gzmg_/V-10-2.log",
      "gravity_z_max": -0.9994,
      "peak_dq": {
       "hip_roll": 4.04,
@@ -184,7 +93,98 @@
      "policy_deadline_miss_count": 0
     },
     {
-     "launch_log": "/tmp/claude-1000/s/957070695020/scratchpad/tmp/acceptance-ve7tdko2/V-10-10.log",
+     "launch_log": "/tmp/acceptance-rk9gzmg_/V-10-3.log",
+     "gravity_z_max": -0.9994,
+     "peak_dq": {
+      "hip_roll": 4.04,
+      "hip_pitch": 5.82,
+      "knee_pitch": 16.01
+     },
+     "longest_run_over_joint_velocity_limit": 7,
+     "faults_seen": [],
+     "loop_overrun_count": 0,
+     "policy_deadline_miss_count": 0
+    },
+    {
+     "launch_log": "/tmp/acceptance-rk9gzmg_/V-10-4.log",
+     "gravity_z_max": -0.9994,
+     "peak_dq": {
+      "hip_roll": 4.04,
+      "hip_pitch": 5.8,
+      "knee_pitch": 16.0
+     },
+     "longest_run_over_joint_velocity_limit": 7,
+     "faults_seen": [],
+     "loop_overrun_count": 0,
+     "policy_deadline_miss_count": 0
+    },
+    {
+     "launch_log": "/tmp/acceptance-rk9gzmg_/V-10-5.log",
+     "gravity_z_max": -0.9994,
+     "peak_dq": {
+      "hip_roll": 4.04,
+      "hip_pitch": 5.8,
+      "knee_pitch": 16.0
+     },
+     "longest_run_over_joint_velocity_limit": 7,
+     "faults_seen": [],
+     "loop_overrun_count": 0,
+     "policy_deadline_miss_count": 0
+    },
+    {
+     "launch_log": "/tmp/acceptance-rk9gzmg_/V-10-6.log",
+     "gravity_z_max": -0.9994,
+     "peak_dq": {
+      "hip_roll": 4.04,
+      "hip_pitch": 5.8,
+      "knee_pitch": 16.0
+     },
+     "longest_run_over_joint_velocity_limit": 7,
+     "faults_seen": [],
+     "loop_overrun_count": 0,
+     "policy_deadline_miss_count": 0
+    },
+    {
+     "launch_log": "/tmp/acceptance-rk9gzmg_/V-10-7.log",
+     "gravity_z_max": -0.9994,
+     "peak_dq": {
+      "hip_roll": 4.04,
+      "hip_pitch": 5.77,
+      "knee_pitch": 16.0
+     },
+     "longest_run_over_joint_velocity_limit": 7,
+     "faults_seen": [],
+     "loop_overrun_count": 0,
+     "policy_deadline_miss_count": 0
+    },
+    {
+     "launch_log": "/tmp/acceptance-rk9gzmg_/V-10-8.log",
+     "gravity_z_max": -0.9994,
+     "peak_dq": {
+      "hip_roll": 4.04,
+      "hip_pitch": 5.8,
+      "knee_pitch": 16.0
+     },
+     "longest_run_over_joint_velocity_limit": 7,
+     "faults_seen": [],
+     "loop_overrun_count": 0,
+     "policy_deadline_miss_count": 0
+    },
+    {
+     "launch_log": "/tmp/acceptance-rk9gzmg_/V-10-9.log",
+     "gravity_z_max": -0.9994,
+     "peak_dq": {
+      "hip_roll": 4.04,
+      "hip_pitch": 5.78,
+      "knee_pitch": 16.02
+     },
+     "longest_run_over_joint_velocity_limit": 7,
+     "faults_seen": [],
+     "loop_overrun_count": 0,
+     "policy_deadline_miss_count": 0
+    },
+    {
+     "launch_log": "/tmp/acceptance-rk9gzmg_/V-10-10.log",
      "gravity_z_max": -0.9994,
      "peak_dq": {
       "hip_roll": 4.04,
@@ -197,17 +197,17 @@
      "policy_deadline_miss_count": 0
     }
    ],
-   "loop_overrun_count": 0,
+   "loop_overrun_count": 1,
    "policy_deadline_miss_count": 0,
-   "longest_run_over_joint_velocity_limit": 8,
+   "longest_run_over_joint_velocity_limit": 7,
    "gravity_z_max": -0.9994,
    "peak_dq": {
-    "hip_roll": 4.11,
+    "hip_roll": 4.04,
     "hip_pitch": 5.82,
-    "knee_pitch": 16.59
+    "knee_pitch": 16.02
    }
   },
-  "seconds": 313.2
+  "seconds": 313.5
  },
  "V-11": {
   "pass": true,
@@ -215,172 +215,171 @@
    "means": [
     [
      [
-      0.2072,
+      0.2075,
       0.0019,
-      -0.0046
+      -0.0042
      ],
      [
-      0.4428,
-      0.0163,
-      -0.0002
+      0.4426,
+      0.0164,
+      -0.0004
      ],
      [
-      -0.2271,
-      0.0132,
-      -0.0055
+      -0.2273,
+      0.0134,
+      -0.0057
      ],
      [
       0.0592,
-      0.2962,
-      -0.012
+      0.2966,
+      -0.0117
      ],
      [
       0.0417,
-      -0.2989,
-      -0.003
+      -0.2968,
+      -0.002
      ],
      [
-      0.0238,
-      0.0232,
-      0.3926
+      0.0236,
+      0.0236,
+      0.3928
      ],
      [
       0.0406,
       -0.0066,
-      -0.4067
+      -0.4068
      ],
      [
-      0.3552,
-      0.2132,
+      0.3551,
+      0.2134,
       -0.2944
      ]
     ],
     [
      [
-      0.2085,
-      0.0015,
-      -0.0051
+      0.2084,
+      0.0018,
+      -0.0045
      ],
      [
-      0.4434,
+      0.4444,
       0.0166,
-      0.0005
-     ],
-     [
-      -0.2279,
-      0.0134,
-      -0.0056
-     ],
-     [
-      0.0592,
-      0.2962,
-      -0.0114
-     ],
-     [
-      0.0419,
-      -0.298,
-      -0.0036
-     ],
-     [
-      0.0237,
-      0.0234,
-      0.3927
-     ],
-     [
-      0.0406,
-      -0.0067,
-      -0.4066
-     ],
-     [
-      0.3551,
-      0.2129,
-      -0.2943
-     ]
-    ],
-    [
-     [
-      0.209,
-      0.0017,
-      -0.0042
-     ],
-     [
-      0.4453,
-      0.0153,
-      -0.0006
+      -0.0003
      ],
      [
       -0.2275,
       0.0147,
-      -0.0054
-     ],
-     [
-      0.0598,
-      0.2972,
-      -0.0102
-     ],
-     [
-      0.0422,
-      -0.2985,
       -0.005
      ],
      [
+      0.0598,
+      0.2964,
+      -0.0107
+     ],
+     [
+      0.0421,
+      -0.2987,
+      -0.0046
+     ],
+     [
       0.0236,
-      0.0237,
-      0.3929
+      0.0231,
+      0.3926
      ],
      [
       0.0406,
-      -0.0065,
-      -0.4063
+      -0.0067,
+      -0.4059
      ],
      [
-      0.3543,
-      0.2153,
-      -0.2933
+      0.3553,
+      0.213,
+      -0.2939
+     ]
+    ],
+    [
+     [
+      0.2098,
+      0.0015,
+      -0.0044
+     ],
+     [
+      0.4486,
+      0.012,
+      -0.0071
+     ],
+     [
+      -0.2287,
+      0.0133,
+      -0.0081
+     ],
+     [
+      0.0609,
+      0.2961,
+      -0.0083
+     ],
+     [
+      0.0412,
+      -0.2981,
+      -0.0046
+     ],
+     [
+      0.0239,
+      0.023,
+      0.3923
+     ],
+     [
+      0.0409,
+      -0.0064,
+      -0.4064
+     ],
+     [
+      0.3548,
+      0.2143,
+      -0.2939
      ]
     ]
    ],
-   "worst_error": 0.0729,
+   "worst_error": 0.0727,
    "worst_at": "run 1 command (-0.3, 0.0, 0.0)",
    "launches": [
     {
-     "launch_log": "/tmp/claude-1000/s/957070695020/scratchpad/tmp/acceptance-ve7tdko2/V-11.log",
+     "launch_log": "/tmp/acceptance-rk9gzmg_/V-11.log",
      "gravity_z_max": -0.9988,
      "peak_dq": {
-      "hip_roll": 7.46,
-      "hip_pitch": 12.44,
-      "knee_pitch": 16.16
+      "hip_roll": 7.48,
+      "hip_pitch": 12.03,
+      "knee_pitch": 16.38
      },
-     "longest_run_over_joint_velocity_limit": 7,
+     "longest_run_over_joint_velocity_limit": 8,
      "faults_seen": [],
-     "loop_overrun_count": 0,
+     "loop_overrun_count": 1,
      "policy_deadline_miss_count": 0
     }
    ],
-   "loop_overrun_count": 0,
+   "loop_overrun_count": 1,
    "policy_deadline_miss_count": 0,
-   "longest_run_over_joint_velocity_limit": 7,
+   "longest_run_over_joint_velocity_limit": 8,
    "gravity_z_max": -0.9988,
    "peak_dq": {
-    "hip_roll": 7.46,
-    "hip_pitch": 12.44,
-    "knee_pitch": 16.16
+    "hip_roll": 7.48,
+    "hip_pitch": 12.03,
+    "knee_pitch": 16.38
    }
   },
-  "seconds": 308.6
+  "seconds": 308.7
  },
  "V-12": {
-  "pass": false,
+  "pass": true,
   "values": {
    "gravity_z_max": {
     "V-10": -0.9994,
     "V-11": -0.9988,
-    "V-13": -0.9995,
+    "V-13": -0.9994,
     "V-14": -0.9994,
     "V-15": -0.9883,
-    "V-16": -0.999
-   },
-   "error": "not watched to the end: {'V-16': 'command 322 (0.327, -0.273, -0.23): left WALK: state ERROR, fault 5 (JOINT_VELOCITY RL_knee_pitch)'}"
+    "V-16": -0.9989
+   }
   },
   "seconds": 0.0
  },
@@ -395,8 +394,8 @@
       0.0
      ],
      "velocity_command_max_after_2s": 0.0,
-     "body_speed": 0.012,
-     "body_speed_peak_in_window": 0.0162
+     "body_speed": 0.0069,
+     "body_speed_peak_in_window": 0.0124
     },
     {
      "command": [
@@ -416,19 +415,19 @@
      ],
      "velocity_command_max_after_2s": 0.0,
      "body_speed": 0.0032,
-     "body_speed_peak_in_window": 0.005
+     "body_speed_peak_in_window": 0.0049
     }
    ],
    "launches": [
     {
-     "launch_log": "/tmp/claude-1000/s/957070695020/scratchpad/tmp/acceptance-ve7tdko2/V-13.log",
-     "gravity_z_max": -0.9995,
+     "launch_log": "/tmp/acceptance-rk9gzmg_/V-13.log",
+     "gravity_z_max": -0.9994,
      "peak_dq": {
-      "hip_roll": 5.66,
-      "hip_pitch": 7.78,
-      "knee_pitch": 16.03
+      "hip_roll": 5.96,
+      "hip_pitch": 7.65,
+      "knee_pitch": 17.75
      },
-     "longest_run_over_joint_velocity_limit": 7,
+     "longest_run_over_joint_velocity_limit": 10,
      "faults_seen": [],
      "loop_overrun_count": 0,
      "policy_deadline_miss_count": 0
@@ -436,15 +435,15 @@
    ],
    "loop_overrun_count": 0,
    "policy_deadline_miss_count": 0,
-   "longest_run_over_joint_velocity_limit": 7,
-   "gravity_z_max": -0.9995,
+   "longest_run_over_joint_velocity_limit": 10,
+   "gravity_z_max": -0.9994,
    "peak_dq": {
-    "hip_roll": 5.66,
-    "hip_pitch": 7.78,
-    "knee_pitch": 16.03
+    "hip_roll": 5.96,
+    "hip_pitch": 7.65,
+    "knee_pitch": 17.75
    }
   },
-  "seconds": 45.5
+  "seconds": 45.6
  },
  "V-14": {
   "pass": true,
@@ -452,27 +451,27 @@
    "trials": [
     {
      "walk_s": 3.0,
-     "phase": 0.071,
-     "period_s": 0.647,
-     "stand_s": 2.736
+     "phase": 0.065,
+     "period_s": 0.649,
+     "stand_s": 2.737
     },
     {
      "walk_s": 3.05,
-     "phase": 0.405,
-     "period_s": 0.647,
+     "phase": 0.407,
+     "period_s": 0.644,
      "stand_s": 2.746
     },
     {
      "walk_s": 3.1,
      "phase": 0.419,
-     "period_s": 0.644,
+     "period_s": 0.645,
      "stand_s": 2.736
     },
     {
      "walk_s": 3.15,
-     "phase": 0.464,
+     "phase": 0.467,
      "period_s": 0.647,
-     "stand_s": 2.748
+     "stand_s": 2.749
     },
     {
      "walk_s": 3.2,
@@ -482,31 +481,31 @@
     },
     {
      "walk_s": 3.25,
-     "phase": 0.72,
-     "period_s": 0.644,
+     "phase": 0.722,
+     "period_s": 0.643,
      "stand_s": 2.746
     },
     {
      "walk_s": 3.3,
      "phase": 0.629,
      "period_s": 0.645,
-     "stand_s": 2.738
+     "stand_s": 2.736
     },
     {
      "walk_s": 3.35,
-     "phase": 0.843,
-     "period_s": 0.645,
+     "phase": 0.848,
+     "period_s": 0.644,
      "stand_s": 2.746
     },
     {
      "walk_s": 3.4,
-     "phase": 0.456,
-     "period_s": 0.645,
-     "stand_s": 2.736
+     "phase": 0.453,
+     "period_s": 0.644,
+     "stand_s": 2.738
     },
     {
      "walk_s": 3.45,
-     "phase": 0.003,
+     "phase": 0.006,
      "period_s": 0.647,
      "stand_s": 2.746
     },
@@ -514,72 +513,72 @@
      "walk_s": 3.5,
      "phase": 0.918,
      "period_s": 0.649,
-     "stand_s": 2.738
+     "stand_s": 2.736
     },
     {
      "walk_s": 3.55,
-     "phase": 0.955,
+     "phase": 0.958,
      "period_s": 0.649,
-     "stand_s": 2.746
-    },
-    {
-     "walk_s": 3.6,
-     "phase": 0.04,
-     "period_s": 0.645,
-     "stand_s": 2.738
-    },
-    {
-     "walk_s": 3.65,
-     "phase": 0.279,
-     "period_s": 0.645,
      "stand_s": 2.748
     },
     {
+     "walk_s": 3.6,
+     "phase": 0.046,
+     "period_s": 0.647,
+     "stand_s": 2.736
+    },
+    {
+     "walk_s": 3.65,
+     "phase": 0.269,
+     "period_s": 0.646,
+     "stand_s": 2.746
+    },
+    {
      "walk_s": 3.7,
-     "phase": 0.326,
+     "phase": 0.317,
      "period_s": 0.644,
-     "stand_s": 2.738
+     "stand_s": 2.757
     },
     {
      "walk_s": 3.75,
-     "phase": 0.378,
+     "phase": 0.409,
      "period_s": 0.645,
      "stand_s": 2.746
     },
     {
      "walk_s": 3.8,
-     "phase": 0.509,
-     "period_s": 0.64,
-     "stand_s": 2.738
+     "phase": 0.52,
+     "period_s": 0.639,
+     "stand_s": 2.756
     },
     {
      "walk_s": 3.85,
-     "phase": 0.629,
-     "period_s": 0.645,
-     "stand_s": 2.746
+     "phase": 0.615,
+     "period_s": 0.644,
+     "stand_s": 2.748
     },
     {
      "walk_s": 3.9,
-     "phase": 0.734,
-     "period_s": 0.64,
-     "stand_s": 2.757
+     "phase": 0.726,
+     "period_s": 0.642,
+     "stand_s": 2.756
     },
     {
      "walk_s": 3.95,
-     "phase": 0.562,
-     "period_s": 0.644,
+     "phase": 0.691,
+     "period_s": 0.64,
      "stand_s": 2.746
     }
    ],
    "worst_stand_s": 2.757,
    "launches": [
     {
-     "launch_log": "/tmp/claude-1000/s/957070695020/scratchpad/tmp/acceptance-ve7tdko2/V-14.log",
+     "launch_log": "/tmp/acceptance-rk9gzmg_/V-14.log",
      "gravity_z_max": -0.9994,
      "peak_dq": {
-      "hip_roll": 4.03,
+      "hip_roll": 4.04,
       "hip_pitch": 5.8,
-      "knee_pitch": 17.39
+      "knee_pitch": 17.4
      },
      "longest_run_over_joint_velocity_limit": 9,
      "faults_seen": [],
@@ -592,12 +591,12 @@
    "longest_run_over_joint_velocity_limit": 9,
    "gravity_z_max": -0.9994,
    "peak_dq": {
-    "hip_roll": 4.03,
+    "hip_roll": 4.04,
     "hip_pitch": 5.8,
-    "knee_pitch": 17.39
+    "knee_pitch": 17.4
    }
   },
-  "seconds": 181.4
+  "seconds": 181.3
  },
  "V-15": {
   "pass": true,
@@ -609,30 +608,30 @@
      "clears_sent": 13
     },
     {
-     "error_s": 0.012,
-     "error_wall_s": 0.004,
-     "clears_sent": 11
-    },
-    {
      "error_s": 0.028,
      "error_wall_s": 0.02,
      "clears_sent": 12
     },
     {
-     "error_s": 0.01,
-     "error_wall_s": 0.004,
-     "clears_sent": 13
+     "error_s": 0.028,
+     "error_wall_s": 0.017,
+     "clears_sent": 12
     },
     {
-     "error_s": 0.028,
-     "error_wall_s": 0.02,
+     "error_s": 0.022,
+     "error_wall_s": 0.015,
+     "clears_sent": 12
+    },
+    {
+     "error_s": 0.026,
+     "error_wall_s": 0.018,
      "clears_sent": 12
     }
    ],
    "worst_error_s": 0.028,
    "launches": [
     {
-     "launch_log": "/tmp/claude-1000/s/957070695020/scratchpad/tmp/acceptance-ve7tdko2/V-15.log",
+     "launch_log": "/tmp/acceptance-rk9gzmg_/V-15.log",
      "gravity_z_max": -0.9883,
      "peak_dq": {
       "hip_roll": 4.01,
@@ -657,171 +656,223 @@
     "knee_pitch": 15.91
    }
   },
-  "seconds": 168.2
+  "seconds": 168.1
  },
  "V-16": {
-  "pass": false,
+  "pass": true,
   "values": {
    "seed": 20261218,
-   "commands": 321,
-   "rss_passive_mb": 250.75,
-   "rss_start_mb": 250.83,
+   "commands": 511,
+   "rss_passive_mb": 250.39,
+   "rss_start_mb": 250.55,
    "rss_mb": [
     [
      0.0,
-     250.83
-    ],
-    [
-     60.2,
-     250.86
-    ],
-    [
-     120.6,
-     250.86
-    ],
-    [
-     183.1,
-     250.86
-    ],
-    [
-     240.6,
-     250.86
-    ],
-    [
-     300.8,
-     250.86
-    ],
-    [
-     362.7,
-     250.86
-    ],
-    [
-     420.1,
-     250.86
-    ],
-    [
-     480.0,
-     250.86
-    ],
-    [
-     541.8,
-     250.86
-    ],
-    [
-     602.8,
-     250.58
-    ],
-    [
-     663.9,
      250.55
     ],
     [
-     723.8,
-     250.52
+     60.3,
+     250.55
     ],
     [
-     780.9,
-     250.45
+     120.6,
+     250.56
     ],
     [
-     840.3,
-     250.45
+     183.1,
+     250.56
     ],
     [
-     902.8,
-     250.45
+     240.6,
+     250.56
     ],
     [
-     962.9,
-     250.45
+     300.8,
+     250.56
     ],
     [
-     1021.3,
-     250.45
+     362.7,
+     250.57
     ],
     [
-     1080.4,
-     250.44
+     420.1,
+     250.57
+    ],
+    [
+     480.1,
+     250.57
+    ],
+    [
+     541.9,
+     250.57
+    ],
+    [
+     602.8,
+     250.57
+    ],
+    [
+     664.0,
+     250.57
+    ],
+    [
+     723.9,
+     250.57
+    ],
+    [
+     781.0,
+     250.57
+    ],
+    [
+     840.4,
+     250.57
+    ],
+    [
+     902.9,
+     250.57
+    ],
+    [
+     963.0,
+     250.57
+    ],
+    [
+     1021.4,
+     250.57
+    ],
+    [
+     1080.5,
+     250.57
+    ],
+    [
+     1142.4,
+     250.57
+    ],
+    [
+     1200.3,
+     250.57
+    ],
+    [
+     1261.3,
+     250.57
+    ],
+    [
+     1323.6,
+     250.57
+    ],
+    [
+     1382.8,
+     250.57
+    ],
+    [
+     1441.2,
+     250.57
+    ],
+    [
+     1502.9,
+     250.57
+    ],
+    [
+     1562.6,
+     250.57
+    ],
+    [
+     1623.3,
+     250.57
+    ],
+    [
+     1682.1,
+     250.57
+    ],
+    [
+     1743.1,
+     250.57
+    ],
+    [
+     1803.9,
+     250.57
+    ],
+    [
+     1803.9,
+     250.57
     ]
    ],
-   "sim_s": 1128.8,
-   "error": "command 322 (0.327, -0.273, -0.23): left WALK: state ERROR, fault 5 (JOINT_VELOCITY RL_knee_pitch)",
+   "sim_s": 1803.9,
+   "policy_deadline_miss_count": 0,
+   "faults_seen": [],
+   "rss_growth_mb": 0.02,
+   "rss_growth_from_passive_mb": 0.18,
    "launches": [
     {
-     "launch_log": "/tmp/claude-1000/s/957070695020/scratchpad/tmp/acceptance-ve7tdko2/V-16.log",
-     "gravity_z_max": -0.999,
+     "launch_log": "/tmp/acceptance-rk9gzmg_/V-16.log",
+     "gravity_z_max": -0.9989,
      "peak_dq": {
-      "hip_roll": 8.26,
-      "hip_pitch": 12.69,
-      "knee_pitch": 17.51
+      "hip_roll": 8.34,
+      "hip_pitch": 12.77,
+      "knee_pitch": 18.29
      },
-     "longest_run_over_joint_velocity_limit": 10,
-     "faults_seen": [
-      5
-     ],
-     "loop_overrun_count": 1,
+     "longest_run_over_joint_velocity_limit": 11,
+     "faults_seen": [],
+     "loop_overrun_count": 8,
      "policy_deadline_miss_count": 0
     }
    ],
-   "loop_overrun_count": 1,
-   "policy_deadline_miss_count": 0,
-   "longest_run_over_joint_velocity_limit": 10,
-   "gravity_z_max": -0.999,
+   "loop_overrun_count": 8,
+   "longest_run_over_joint_velocity_limit": 11,
+   "gravity_z_max": -0.9989,
    "peak_dq": {
-    "hip_roll": 8.26,
-    "hip_pitch": 12.69,
-    "knee_pitch": 17.51
+    "hip_roll": 8.34,
+    "hip_pitch": 12.77,
+    "knee_pitch": 18.29
    }
   },
-  "seconds": 1154.7
+  "seconds": 1829.0
  },
  "V-17": {
   "pass": true,
   "values": {
    "spread_vx_vy_wz": [
     [
-     0.0018,
+     0.0023,
      0.0004,
-     0.0009
-    ],
-    [
-     0.0025,
-     0.0013,
-     0.0011
-    ],
-    [
-     0.0008,
-     0.0015,
-     0.0002
-    ],
-    [
-     0.0006,
-     0.001,
-     0.0018
-    ],
-    [
-     0.0005,
-     0.0009,
-     0.002
-    ],
-    [
-     0.0002,
-     0.0005,
      0.0003
     ],
     [
-     0.0,
-     0.0002,
-     0.0004
+     0.006,
+     0.0046,
+     0.0068
+    ],
+    [
+     0.0014,
+     0.0014,
+     0.0031
+    ],
+    [
+     0.0017,
+     0.0005,
+     0.0034
     ],
     [
      0.0009,
-     0.0024,
-     0.0011
+     0.0019,
+     0.0026
+    ],
+    [
+     0.0003,
+     0.0006,
+     0.0005
+    ],
+    [
+     0.0003,
+     0.0003,
+     0.0009
+    ],
+    [
+     0.0005,
+     0.0013,
+     0.0005
     ]
    ],
-   "worst_m_s": 0.0025,
-   "worst_wz_rad_s": 0.002
+   "worst_m_s": 0.006,
+   "worst_wz_rad_s": 0.0068
   },
   "seconds": 0.0
  }
