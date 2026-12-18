@@ -42,13 +42,18 @@
 
 1 Mbit/s에서 29비트 확장 프레임 8바이트는 약 130비트다. 다리 하나에 틱(2 ms)마다 명령 3 + 응답 3 = 약 780비트, 버스 부하 약 39 %. 여유는 있지만 유형 21 고장 보고나 무릎 경고가 쏟아지면 줄어든다.
 
-## 4. 충민에게 물을 것
+## 4. 직접 조사할 것
 
-1. `99-robstride-legs.rules`(CH340 `robstride/can_*`)는 아직 쓰는가, 지운 구성의 잔재인가.
-2. `/dev/imu_usb`와 `/dev/iahrs`가 같은 장치다. 둘 중 무엇을 기준으로 할까. 포트 경로 규칙은 언제 만들었나.
-3. 모터 12개의 현재 `canTimeout` 값(W-3). 과거 스캔은 20000(1 s)이었다. 바꾼 적이 있나.
-4. 방향 부호와 영점(W-8)을 실기체에서 확인한 기록이 있나. `zero_sta`를 바꾼 적이 있나.
-5. Rust 제어기를 sudo로 돌리는 이유: CAN 권한인가, 실시간 우선순위인가.
-6. 로봇(Jetson)을 비울 수 있는 시간대. B6부터는 Rust 제어기를 끄고 해야 한다.
-7. CAN bus-off를 겪은 적이 있나. 그때 어떻게 되살렸나(`restart-ms 0`).
-8. `wit_ros2_imu`(robot_ws)는 SLAM용 다른 IMU인가.
+HW 담당자는 인수인계 자료 없이 Jetson에 자료를 남기고 부서를 옮겼다. 아래는 우리가 Jetson 자료와 실측으로 파악한다.
+
+| 항목 | 방법 | 읽기만으로 되나 |
+|---|---|---|
+| 1. `99-robstride-legs.rules`(CH340 `robstride/can_*`)를 아직 쓰나 | `lsusb`에 1a86:7523이 있는지, `/dev/robstride/`가 있는지, 코드·스크립트에서 쓰는 곳 | 된다 |
+| 2. `/dev/iahrs`와 `/dev/imu_usb` 중 기준 | 두 규칙의 기준(시리얼 vs 포트 경로)과 코드에서 쓰는 이름 | 된다 |
+| 3. 모터 12개의 현재 `canTimeout`(W-3) | 로그·기록에는 없다(`quad-logs` 검색 결과 없음). 유형 17 읽기를 버스에 보내야 한다 | **안 된다.** 절차서 3단계에서 실측 |
+| 4. 방향 부호와 영점(W-8) | `quad-records/*.jsonl.gz`와 로그의 엎드린 자세 관절각이 문서 부호와 맞는지 대조 | 간접 근거까지. 확정은 V-22 |
+| 5. Rust 제어기를 root로 돌리는 이유 | `rust/docs/BMS.md` 15행: `can1`(BMS)을 제어기가 직접 올리므로 root 필요. `CAN_STATE_MACHINE.md`: SCHED_FIFO, mlock | 됐다. 우리는 `can1`을 쓰지 않으므로 root 이유 중 하나는 해당 없음 |
+| 6. 로봇을 비울 수 있는 시간 | HW 사실이 아니라 일정. 로봇을 쓰는 충민과 맞춘다 | — |
+| 7. bus-off를 겪은 적이 있나, 어떻게 되살렸나 | `rust/docs/FIELD_FAULT_LOG.md`, 로그, `comm_test_20261111/CAN1_REPAIR.md` | 된다 |
+| 8. `wit_ros2_imu`(robot_ws)는 무엇인가 | `robot_ws/src`의 launch와 설정, 연결된 장치 | 된다 |
+| 9. 모터 규격 원문 | Jetson `~/RS03User Manual260713.pdf`, `~/RS04User Manual260713.pdf`와 `MOTOR_SPEC_RS03_RS04.md` 대조 | 된다 |
