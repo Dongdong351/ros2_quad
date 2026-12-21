@@ -2,6 +2,30 @@
 
 2026-12-21, 개발 PC(WSL) 세션에서 씀. 노트북 세션은 개발 PC 세션의 메모리를 못 본다. 이 문서와 아래 "읽을 문서"만 보고 이어 한다.
 
+## 지금 상태 (2026-12-21 밤, Jetson 현장 세션이 씀. 새 세션은 여기부터 읽는다)
+
+**목표**: 오늘 밤 안에 ROS 2 제어기로 실제 로봇을 세우고 걸린다. 동완은 12-22부터 1주 휴가다. 그 전에 "Rust 제어기 로봇"을 "ROS 2로 도는 로봇"으로 팀에 넘긴다.
+
+**일하는 방식**(동완이 정함): 구현은 Opus 서브에이전트가 하고 주 세션은 지시·검토·빌드·시험·커밋만 한다. 로봇을 움직이는 일은 반드시 동완과 같이 한다. 비상정지는 Jetson 전원까지 끊는다. 보고할 때 요구사항 번호만 쓰지 않고 뜻을 풀어 쓴다. push는 동완이 한다. git 작성자는 이 저장소에만 `Dongdong351`로 설정했다.
+
+| 된 것 | 근거 |
+|---|---|
+| `quad_hardware` 플러그인: CAN 입출력, 기동 검사, 켜기·끄기, IMU 수신 | 시험 115개 통과. 가상 CAN과 가상 터미널 |
+| 도구: `can_listen`, `can_timeout_read`, `joint_record`, `imu_monitor` | 넷 다 실기체에서 돌렸다 |
+| 실기체에서 읽은 것 | 모터 12개 `canTimeout` 20000(1초), 관절 한계, IMU 수신(접속 뒤 약 2~3초에 시작). `b-hardware-map.md` 6~8절 |
+| 실기체 분기(`hardware:=real`)와 `robot.launch.py` | 가상 CAN에서 `ros2_control_node`로 확인: 설정, 켜기, Ctrl-C로 끄기, 기동 거부 |
+| 작업 공간 전체를 Jetson에서 빌드 | 시험 354개 통과(2026-12-21). `ros-jazzy-onnxruntime-vendor`를 설치했다. `mujoco_ros2_control`은 없다(시뮬레이션은 개발 PC에서) |
+
+| 하는 중 / 다음 | 내용 |
+|---|---|
+| 하는 중 | `robot.launch.py`에 `controller:=true`(IMU 방송기와 `quad_controller`)를 더하고, 가상 CAN의 가짜 모터로 Init → Passive → Stand → Walk 상태와 주기 시간을 확인 |
+| 다음(로봇, 동완과 같이) | ① 매단 상태에서 켜기: `ros2 launch quad_bringup robot.launch.py`(검사만) → `ros2 control set_hardware_component_state quad active`. 강제 종료(`kill -9`)하면 1초 안에 모터가 꺼지는지 본다 ② `hardware_state:=active controller:=true`로 매단 상태 일어서기 ③ 바닥에서 일어서기 ④ 걷기 |
+| 그다음 | README에 실기체 실행 방법, push, 전체 빌드가 되면 `main`에 merge |
+
+실기체에서 지킬 것: 로봇을 켜는 launch는 **Mac 터미널의 ssh 창**에서 **전경으로** 띄운다. VS Code 터미널은 실시간 우선순위 한도가 0이다(경고만 내고 돈다). 백그라운드(`&`)로 띄우면 Ctrl-C가 전달되지 않아 모터가 켜진 채 남는다. 그때는 `ros2 control set_hardware_component_state quad inactive`로 끈다.
+
+오늘 밤 일부러 뺀 것(휴가 뒤 할 일): `/diagnostics`에 버스·관절·IMU 통계 내기, 무릎 한계([0.00, 2.00])를 `quad_core` 코드에 넣기와 시뮬레이션 재확인, 켜기 전 관절 한계 검사, 루프 시간 10분 측정, 실시간 우선순위를 못 얻으면 켜지 않게 하기, 버스 오류 프레임 가운데 어느 것을 고장으로 볼지, `quad_power_bridge`, 이 문서 3절의 체크 목록 정리.
+
 ## 0. 정한 것 (2026-12-21, 동완)
 
 | # | 결정 |
