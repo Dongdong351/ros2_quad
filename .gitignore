@@ -2,3 +2,42 @@ build/
 install/
 log/
 __pycache__/
+
+# 기록 데이터: rosbag, 지도, 점군
+*.db3
+*.mcap
+*.bag
+*.pcd
+*.ply
+*.pbstream
+rosbag2_*/
+
+# 학습 산출물과 장비 전용 엔진 (정책 모델은 models/에만 둔다)
+*.pt
+*.pth
+*.ckpt
+*.engine
+*.onnx
+!models/**/*.onnx
+
+# 데이터셋, 영상
+datasets/
+*.mp4
+*.avi
+
+# 비밀
+.env
+.env.*
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+
+# 개인 설정, 가상환경, AI 작업 파일
+.venv/
+venv/
+.idea/
+.vscode/
+*.swp
+.claude/settings.local.json
+.superpowers/

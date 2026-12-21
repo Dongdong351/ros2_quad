@@ -1,0 +1,359 @@
+# Quad Robot SW Architecture
+
+| Item | Value |
+|---|---|
+| Status | Draft, converted from the slide deck |
+| Source | `Quad_Robot_SW_Architecture_draft_10.pptx` (2026-12-16, English, 6 slides) |
+| Korean deck | `4족_로봇_SW_아키텍처_초안_10.pptx` (same content) |
+| Related | `docs/REQUIREMENTS.md` (Control layer requirements), `docs/INTERFACES.md` (team interfaces), `docs/HARDWARE.md` (hardware table) |
+
+Section numbers match the slide numbers, so a reference such as `PPT 3` in `REQUIREMENTS.md` points to section 3 here.
+Diagrams are Mermaid. Section 7 records the decisions behind the slides; section 8 lists what is still open.
+
+Names used throughout: the robot is "Quad Robot" (Korean: 4족 로봇); short forms `quad robot`, `quad_rob`, `quad`.
+
+---
+
+## 1. Goals
+
+Four capabilities, all built on the ROS 2 ecosystem.
+
+| # | Capability | What it does |
+|---|---|---|
+| 1 | Autonomous navigation | Map the factory floor and drive to a given point while avoiding obstacles |
+| 2 | Person following | Detect a person with the camera and follow at a set distance |
+| 3 | Gesture commands | Open palm: stop. Hand wave: go |
+| 4 | VLN | Vision-language navigation: say where to go and the robot finds the way |
+
+---
+
+## 2. Hardware configuration
+
+One onboard computer connects all sensors, the 12 joint motors and the power system.
+
+```mermaid
+flowchart LR
+  TP["TP app<br/>operator device"]
+  subgraph LEFT["Sensors"]
+    LIDAR["3D LiDAR<br/>Livox Mid-360S · built-in IMU"]
+    CAM["Depth camera<br/>Intel RealSense D435if"]
+    IMU["IMU<br/>iAHRS · 250 Hz"]
+    AUD["Voice I/O<br/>microphone · speaker"]
+  end
+  JET["Onboard computer<br/>NVIDIA Jetson Orin"]
+  subgraph RIGHT["Actuation and power"]
+    MOT["Joint motors ×12<br/>RobStride RS03/RS04"]
+    PB["Power board<br/>power distribution"]
+    BAT["Battery<br/>BMS"]
+    ESTOP["E-stop<br/>cuts all power"]
+  end
+  TP <-->|"Wi-Fi hotspot"| JET
+  LIDAR <-->|"Ethernet"| JET
+  CAM <-->|"USB 3.0"| JET
+  IMU <-->|"USB-UART"| JET
+  AUD <-->|"Audio (type TBD)"| JET
+  JET <-->|"USB-CAN ×4 · can2–can5"| MOT
+  JET <-->|"USB-CAN · can6"| PB
+  JET <-->|"onboard CAN · SPI can1"| BAT
+  ESTOP -->|"power cut-off"| BAT
+```
+
+### Onboard computer
+
+| Item | Value |
+|---|---|
+| Module | NVIDIA Jetson Orin (8-core CPU, 16 GB RAM) |
+| OS | Ubuntu 24.04, PREEMPT_RT kernel, JetPack 7.2.1 |
+| Built in | Wi-Fi · Bluetooth, 5G modem, NVMe SSD 128 GB |
+
+### Devices
+
+| Device | Model | Link to the Jetson | Notes |
+|---|---|---|---|
+| 3D LiDAR | Livox Mid-360S | Ethernet | Built-in IMU |
+| Depth camera | Intel RealSense D435if | USB 3.0 | |
+| IMU | iAHRS | USB-UART | 250 Hz |
+| Voice I/O | Microphone, speaker | Audio (connection type TBD, section 8) | Voice commands for VLN |
+| Joint motors ×12 | RobStride RS03/RS04 | USB-CAN ×4, `can2`–`can5`, 1 Mbit/s | 3 motors per bus: `can2` FL, `can3` FR, `can4` RL, `can5` RR |
+| Power board | | USB-CAN, `can6`, 941 kbit/s | Power distribution |
+| Battery | BMS | Onboard CAN (SPI), `can1`, 250 kbit/s | BMS not used for now (section 7) |
+| E-stop | | Hard-wired, no software | Cuts all power. Wiring point TBD (section 8) |
+| TP app | Operator device | Wi-Fi hotspot of the robot | |
+
+---
+
+## 3. Overall architecture
+
+Real-time gait control in the Control layer; perception, navigation and AI in the AI layer (ROS 2).
+Two boundaries: **Quad Robot** holds everything on the robot; **Jetson Orin** plays the "control board" role and runs both software layers. Sensors and devices sit inside Quad Robot but outside the Jetson. The TP app and the dashboard are off-board.
+
+```mermaid
+flowchart TB
+  subgraph OFF["Off-board"]
+    TP["TP app · operator"]
+    DASH["Dashboard · developer"]
+  end
+  subgraph ROBOT["Quad Robot"]
+    LIDAR["3D LiDAR"]
+    CAM["Depth camera"]
+    AUD["Mic · speaker"]
+    subgraph JET["Jetson Orin (control board)"]
+      subgraph AI["AI layer · ROS 2 (non-real-time)"]
+        PER["Perception<br/>person tracking · gesture recognition"]
+        LOC["Localization and map<br/>LiDAR-inertial odometry · 3D/2D SLAM"]
+        NAV["Navigation<br/>Nav2 · person following"]
+        TASK["Task layer<br/>VLN · goals from language"]
+        ONR["On-robot<br/>sensor drivers · /tf · rosbag · rosbridge"]
+      end
+      subgraph CTRL["Control layer · ros2_control (500 Hz real-time)"]
+        QC["QuadrupedController<br/>quad_core + RL gait policy (50 Hz)"]
+        SB["Safety and broadcasters<br/>limits · comm loss · fault"]
+        HWP["HW plugins<br/>RobStride CAN ×4 · iAHRS IMU"]
+      end
+      PBR["Power bridge · non-RT<br/>isolated ROS 2 node · 1–10 Hz"]
+    end
+    MOT["Joint motors ×12"]
+    IMU["IMU (iAHRS)"]
+    ESTOP["E-stop"]
+    PWR["Power system<br/>BMS can1 · power board can6"]
+  end
+  TP <-->|"Wi-Fi hotspot · WebSocket (rosbridge)"| ONR
+  DASH <-->|"Wi-Fi hotspot · WebSocket (rosbridge)"| ONR
+  LIDAR --> LOC
+  CAM --> PER
+  AUD <--> TASK
+  AI -->|"commands: /cmd_vel · /set_locomotion_mode"| CTRL
+  CTRL -->|"states: /joint_states · /imu/data · /quad_state · /diagnostics"| AI
+  PBR -->|"/battery_state · /power_status"| AI
+  HWP <--> MOT
+  HWP <--> IMU
+  PBR <--> PWR
+  ESTOP -->|"cuts all power"| PWR
+```
+
+### Layers
+
+| Layer | Runs as | Contents |
+|---|---|---|
+| AI layer | Non-real-time ROS 2 nodes on the Jetson | Perception, localization and map, navigation, task layer (VLN), sensor drivers, `/tf`, rosbag, rosbridge |
+| Control layer | `ros2_control_node`, one process on the Jetson, 500 Hz | `QuadrupedController` (with `quad_core` and the RL policy), safety, broadcasters, hardware plugins |
+| Power bridge | Isolated ROS 2 node, 1–10 Hz, outside the 500 Hz loop | Reads `can1` BMS and `can6` power board |
+
+### Off-board link
+
+| Direction | Content |
+|---|---|
+| TP app → robot | Jog, mode, soft stop |
+| Robot → TP app | State, battery, warnings, speed |
+| Transport | Robot's Wi-Fi hotspot, WebSocket through rosbridge |
+
+### Topics and services at the boundaries
+
+Types marked "custom" are defined in this project. Detailed fields live in the design document.
+
+| Name | Kind · type | From | To |
+|---|---|---|---|
+| `/cmd_vel` | topic · `geometry_msgs/Twist` (Twist vs TwistStamped open in REQUIREMENTS) | `twist_mux` | `QuadrupedController` |
+| `/cmd_vel_teleop` | topic · same as `/cmd_vel` | TP app (via rosbridge) | `twist_mux` |
+| `/set_locomotion_mode` | service · custom | TP app, AI layer | `QuadrupedController` |
+| `/joint_states` | topic · `sensor_msgs/JointState` | `joint_state_broadcaster` | AI layer, dashboard |
+| `/dynamic_joint_states` | topic · `control_msgs/DynamicJointState` | `joint_state_broadcaster` | Dashboard (temperature, fault, mode) |
+| `/imu/data` | topic · `sensor_msgs/Imu` | `imu_sensor_broadcaster` | AI layer |
+| `/quad_state` | topic · custom | `QuadrupedController` | TP app, AI layer, dashboard |
+| `/diagnostics` | topic · `diagnostic_msgs/DiagnosticArray` | Control layer | Dashboard |
+| `/battery_state` | topic · `sensor_msgs/BatteryState` | Power bridge | TP app |
+| `/power_status` | topic · custom | Power bridge | Dashboard, AI layer |
+| `/odom` | topic · `nav_msgs/Odometry` | AI layer (LiDAR-inertial odometry) | Nav2, TP app (speed) |
+
+---
+
+## 4. Control layer
+
+Standard ros2_control structure: the controller plugin runs the gait logic library at 500 Hz.
+
+```mermaid
+flowchart LR
+  subgraph NODE["ros2_control_node · single process · 500 Hz"]
+    CM["controller manager<br/>repeats every 2 ms"]
+    R["① read()"]
+    U["② update()"]
+    W["③ write()"]
+    CM --> R --> U --> W
+    subgraph QC["QuadrupedController · ros2_control controller plugin"]
+      IO["Inputs / outputs<br/>/cmd_vel buffer (stops after 500 ms)<br/>mode service · /quad_state"]
+      subgraph CORE["quad_core · C++ gait logic library · unit-testable"]
+        S1["① Safety monitor"] --> S2["② State machine"] --> S3["③ IK · trajectory"] --> S4["④ Output blending"]
+      end
+      RL["RL policy<br/>separate thread · 50 Hz<br/>LibTorch or QMOE"]
+      IO <--> CORE
+      CORE <--> RL
+    end
+    BC["Standard broadcasters<br/>joint_state_broadcaster → /joint_states<br/>imu_sensor_broadcaster → /imu/data<br/>/diagnostics"]
+  end
+  U --> QC
+  U --> BC
+```
+
+`quad_core` entry point: `tick(state, command, dt) → joint commands`. The four steps run in this order every tick.
+
+### State machine (inside `quad_core`)
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  state "Stand-up" as StandUp
+  state "Align · Join (1 s)" as AlignJoin
+  state "Return (2 s)" as Ret
+  state "Sit-down" as SitDown
+  state "Error · Safe damping (kd > 0)" as Err
+  [*] --> Init
+  Init --> Passive : safety checks passed
+  Passive --> StandUp
+  StandUp --> Stand
+  Stand --> AlignJoin
+  AlignJoin --> Walk
+  Walk --> Ret
+  Ret --> Stand
+  Stand --> SitDown
+  SitDown --> Passive
+  Err --> Init : reset request
+```
+
+**Init** was added on 2026-12-17 and is not in the slides yet. The rest of this document still shows the initial structure; the current design is `docs/DESIGN.md`.
+
+Any state, including Init, goes to **Error / Safe damping (kd > 0)** on a fault or soft stop: limits, communication loss, policy error. (Drawn once above instead of an arrow from every state. The exit from Error goes back through Init; see `SAF-19` in `docs/REQUIREMENTS.md`.)
+
+### Hardware plugins
+
+The same controller and settings run on both; one launch argument (`use_sim`) selects the plugin.
+
+| Plugin | Implementation | Hardware |
+|---|---|---|
+| Real robot | In-house ros2_control hardware plugin | RobStride CAN ×4, iAHRS IMU (250 Hz) |
+| Simulation | `mujoco_ros2_control` | MuJoCo model of the robot |
+
+---
+
+## 5. Autonomy and AI layer
+
+Standard ROS 2 packages do mapping and navigation; tracking, gestures and VLN are built in-house.
+
+```mermaid
+flowchart LR
+  AUD["Mic · speaker"]
+  LIDAR["3D LiDAR"]
+  CAM["Depth camera"]
+  VLN["VLN (in-house)<br/>voice + camera → goal pose"]
+  LOC["Localization and mapping (standard)<br/>LiDAR + built-in/iAHRS IMU · SLAM"]
+  TRK["Person tracking (in-house)<br/>detect and track the target"]
+  GES["Gesture recognition (in-house)<br/>open palm: stop · wave: go"]
+  NAV2["Nav2 (standard)<br/>planning · obstacle avoidance"]
+  FOL["Following Server (standard)<br/>keeps distance to person"]
+  TPJ["TP app (jog)<br/>/cmd_vel_teleop"]
+  MUX["twist_mux (standard)<br/>priority: TP app > nav<br/>lock: gesture stop"]
+  CTL["Control layer (in-house)<br/>/cmd_vel · ros2_control"]
+  AUD <--> VLN
+  CAM -.-> VLN
+  CAM -.-> TRK
+  CAM --> GES
+  LIDAR --> LOC
+  VLN -->|"goal pose"| NAV2
+  LOC --> NAV2
+  TRK --> FOL
+  NAV2 --> MUX
+  FOL --> MUX
+  GES -->|"stop / go"| MUX
+  TPJ --> MUX
+  MUX -->|"/cmd_vel"| CTL
+```
+
+| Block | Source | Role |
+|---|---|---|
+| Localization and mapping | Standard package | LiDAR plus IMU (Mid-360S built-in or iAHRS), SLAM and localization |
+| Nav2 | Standard package | Path planning, obstacle avoidance |
+| Following Server | Standard package (Nav2) | Keeps a set distance to the tracked person |
+| `twist_mux` | Standard package | Picks one velocity source. Priority TP app > navigation. Gesture stop locks the output |
+| Person tracking | In-house | Detects and tracks the person to follow |
+| Gesture recognition | In-house | Open palm: stop. Hand wave: go |
+| VLN | In-house | Voice and camera to a goal pose for Nav2 |
+
+Gesture stop is a software stop through `twist_mux`. It does not replace the physical E-stop.
+
+---
+
+## 6. Operator app and dashboard
+
+The TP app keeps its current layout; each element gets a ROS 2 topic through one bridge on the Jetson.
+
+### TP app screen
+
+| # | Element | Data source | Status |
+|---|---|---|---|
+| 1 | Battery level (%) | `/battery_state` | Placeholder today |
+| 2 | Motor overheat warning (one warning, not per-joint numbers) | `/quad_state` | Placeholder today |
+| 3 | Robot state | `/quad_state` | New |
+| 4 | Speed | `/odom` | New |
+| 5 | Wi-Fi status | Measured by the app | Placeholder today |
+| 6 | Soft stop (damping), on the STOP slider | `/set_locomotion_mode` | New |
+| 7 | Last stop reason | `/quad_state` | New |
+| 8 | Jog sticks, motion planner | `/cmd_vel_teleop` | Wired today |
+| 9 | Stand up, sit down | `/set_locomotion_mode` | Wired today |
+| 10 | Camera background | Camera image topic | Later (in the design, left out of the first implementation) |
+
+"Wired today" and "placeholder today" refer to the existing Tauri TP app in `tauri/` (battery 80 %, temperature 25 °C and Wi-Fi 500 mb/s are hard-coded there).
+
+### Dashboard (developer)
+
+| Item | Value |
+|---|---|
+| Purpose | Development graphs only. Not shown in demos |
+| Main use | Torque monitoring: torque vs rated, RMS, peak; temperature, overload, kp / kd |
+| Viewer | PlotJuggler / Foxglove layout first; the existing TORQUE tab in `quad-dashboard-server/` is the fallback |
+| Topics | `/joint_states`, `/dynamic_joint_states`, `/quad_state`, debug topic for kp / kd and policy I/O (`/quad_debug` in REQUIREMENTS) |
+
+### Link
+
+| Item | Value |
+|---|---|
+| Network | Robot's Wi-Fi hotspot (the robot is the access point) |
+| Bridge | `rosbridge` on the Jetson |
+| On-robot sources | Control layer: `/quad_state`, `/joint_states`, mode service. Power bridge: `/battery_state`, `/power_status`. AI layer: `/cmd_vel_teleop` → `twist_mux`, `/odom`, camera |
+
+---
+
+## 7. Decisions (2026-12-15 ~ 16)
+
+Decisions taken while drawing the slides. The slides show the result; the reasons are kept here.
+New decisions are added as rows at the bottom of this table (date in the Topic or Reason column).
+
+| Topic | Decision | Reason or note |
+|---|---|---|
+| Target | The architecture shows only the final ROS 2 structure. No transition or bridge plan | Build-up order is the team's own business |
+| Control layer | ros2_control; gait logic in a pure C++ library (`quad_core`) run by a controller plugin | Unit-testable without ROS or the robot |
+| Hardware layout | Jetson plays the control-board role; sensors and devices are outside it | Matches the team platform architecture (AI PC + control board) |
+| Power bridge | Separate ROS 2 node, outside the 500 Hz loop | Kept apart from the control node for safety |
+| TP app | Kept. Elements as in section 6. 3D pose view removed. Camera background stays in the design but not in the first implementation | Joint numbers (position, velocity, torque, temperature) are for the dashboard, not the operator |
+| Motor temperature in the TP app | One overheat warning instead of numbers | Nobody watches the dashboard during a demo |
+| TP app additions | Speed, Wi-Fi status, soft stop (damping) | Camera video, 3D map and obstacle-avoidance toggle not for now |
+| Battery level | Power-board voltage, averaged over a few seconds, converted with a piecewise lookup table | The BMS has a bug and is not usable. Switch the source to the BMS later on the same topic |
+| Dashboard | Development graphs only; PlotJuggler / Foxglove first, TORQUE tab as fallback | |
+| Network | Robot Wi-Fi hotspot | Same as past demos; works anywhere without site Wi-Fi |
+| Bridge | rosbridge only | |
+| RViz2 | Removed from the design | RViz2 needs DDS on the client; DDS stays on the Jetson |
+
+---
+
+## 8. Open items
+
+Control-layer open items (inference engine, model, fault handling, thresholds and so on) are tracked in `REQUIREMENTS.md`, "아직 정해지지 않은 것". Architecture-level items:
+
+| # | Item | Note |
+|---|---|---|
+| 1 | E-stop wiring: battery output or power board | Slide 2 draws E-stop → battery, slide 3 draws E-stop → power system. Ask the electrical owner |
+| 2 | Microphone and speaker connection: USB, 3.5 mm (AUX) or Bluetooth | Check with `aplay -l` and `arecord -l` on the Jetson, then replace "Audio" in section 2 |
+| 3 | PlotJuggler over rosbridge | PlotJuggler's WebSocket plugins target its own bridge and `foxglove_bridge`; compatibility with rosbridge not verified |
+| 4 | Battery lookup table | Needs the pack's full and empty voltages |
+| 5 | Jetson module | Device tree says Orin Nano, but 8 cores / 16 GB match Orin NX 16 GB |
+| 6 | LiDAR | Device is Mid-360S; ROS driver support for Mid-360S not verified |
+| 7 | TP device | Tablet or PC not stated |
+| 8 | Gesture lock topic for `twist_mux` | Name and type not fixed |
