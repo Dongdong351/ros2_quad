@@ -139,6 +139,7 @@ def main():
         axis = [float(v) for v in urdf_joints[name].find("axis").get("xyz").split()]
         assert np.allclose(m.joint(name).range, [float(lim.get("lower")), float(lim.get("upper"))]), name
         assert np.allclose(m.jnt_axis[m.joint(name).id], axis), name
+        assert float(lim.get("effort")) == CTRL_LIMIT[name.split("_", 1)[1]], name   # SIM-02: URDF = motor torque
 
     rng = np.random.default_rng(13)
     lo = np.array([m.joint(n).range[0] for n in EXPECTED_12_JOINT_NAMES])

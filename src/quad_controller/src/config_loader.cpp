@@ -59,6 +59,8 @@ quad_core::Config load_config(const rclcpp::node_interfaces::NodeParametersInter
   quad_core::Config c = quad_core::default_config();
   Params& p = *params;
   read(p, "dt", c.dt);
+  read(p, "machine_lower", c.machine_lower);
+  read(p, "machine_upper", c.machine_upper);
   read(p, "joint_lower", c.joint_lower);
   read(p, "joint_upper", c.joint_upper);
   read(p, "joint_velocity_limit", c.joint_velocity_limit);
@@ -67,6 +69,7 @@ quad_core::Config load_config(const rclcpp::node_interfaces::NodeParametersInter
   read(p, "damping_kd", c.damping_kd);
   read(p, "ready_pose", c.ready_pose);
   read(p, "stand_drop", c.stand_drop);
+  read(p, "stand_error_max", c.stand_error_max);
   read(p, "ready_max_velocity", c.ready_max_velocity);
   read(p, "ready_max_acceleration", c.ready_max_acceleration);
   read(p, "align_max_velocity", c.align_max_velocity);
@@ -77,6 +80,8 @@ quad_core::Config load_config(const rclcpp::node_interfaces::NodeParametersInter
   read(p, "join_s", c.join_s);
   read(p, "return_s", c.return_s);
   read(p, "walk_settle_s", c.walk_settle_s);
+  read(p, "init_hold_s", c.init_hold_s);
+  read(p, "init_timeout_s", c.init_timeout_s);
   read(p, "command.vx_max", c.command.vx_max);
   read(p, "command.vy_max", c.command.vy_max);
   read(p, "command.wz_max", c.command.wz_max);
@@ -86,13 +91,13 @@ quad_core::Config load_config(const rclcpp::node_interfaces::NodeParametersInter
   read(p, "command.decel_ratio", c.command.decel_ratio);
   read(p, "command.timeout_s", c.command.timeout_s);
   read(p, "safety.feedback_age_limit_ticks", c.safety.feedback_age_limit_ticks);
-  read(p, "safety.joint_limit_margin", c.safety.joint_limit_margin);
   read(p, "safety.imu_stale_s", c.safety.imu_stale_s);
   read(p, "safety.tilt_gravity_z_max", c.safety.tilt_gravity_z_max);
   read(p, "safety.policy_late_limit", c.safety.policy_late_limit);
   read(p, "safety.loop_overrun_limit", c.safety.loop_overrun_limit);
   read(p, "safety.joint_velocity_limit_ticks", c.safety.joint_velocity_limit_ticks);
   read(p, "safety.clear_velocity_threshold", c.safety.clear_velocity_threshold);
+  read(p, "safety.settle_window_s", c.safety.settle_window_s);
   return c;
 }
 

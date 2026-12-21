@@ -9,15 +9,15 @@
 using nlohmann::json;
 using namespace quad_policy;
 
-TEST(Spec, LoadsC14AndMatchesFixtureContract) {
+TEST(Spec, LoadsS92dAndMatchesFixtureContract) {
   std::string error;
   const auto spec = load_spec(QUAD_POLICY_YAML, &error);
   ASSERT_TRUE(spec) << error;
   const json& c = reference()["contract"]["real_controller_config"];
   const json& obs = c["observation"];
 
-  EXPECT_EQ(spec->name, "moe_c14_20968");
-  EXPECT_EQ(spec->model_file, "policy.pt");   // relative to the policy package directory given at load time
+  EXPECT_EQ(spec->name, "moe_s92d_65206");
+  EXPECT_EQ(spec->model_file, "policy.onnx");   // relative to the policy package directory given at load time
   EXPECT_EQ(spec->sha256.size(), 64u);
   EXPECT_EQ(spec->sha256.find_first_not_of("0123456789abcdef"), std::string::npos) << spec->sha256;
   EXPECT_EQ(c["joint_names"], json({"FL_hip_roll", "FL_hip_pitch", "FL_knee_pitch", "FR_hip_roll", "FR_hip_pitch",
@@ -41,6 +41,9 @@ TEST(Spec, LoadsC14AndMatchesFixtureContract) {
   EXPECT_EQ(spec->action_clip, c["action_clip_abs"]);
   EXPECT_EQ(spec->action_scale, c["action_scale"]);
   EXPECT_EQ(json(spec->default_pose), c["default_joint_pos_rad"]);
+  // s92d names separate action and observation references; one default_pose serves both only while they agree.
+  EXPECT_EQ(json(spec->default_pose), c["action_reference_pos_rad"]);
+  EXPECT_EQ(json(spec->default_pose), c["observation_reference_pos_rad"]);
   EXPECT_EQ(json(spec->joint_lower), c["joint_lower_rad"]);
   EXPECT_EQ(json(spec->joint_upper), c["joint_upper_rad"]);
   EXPECT_EQ(json(spec->kp), c["kp_nm_per_rad"]);

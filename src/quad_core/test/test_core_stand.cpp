@@ -44,11 +44,17 @@ std::vector<State> state_sequence(const std::vector<TickOutput>& trace) {
   return states;
 }
 
+// 만들 때 Init을 지나 Passive에 닿는다. tick은 그다음 틱부터 센다.
 struct Rig {
-  explicit Rig(const Config& c = default_config()) : config(c), core(c), plant(c, lying_pose(c)) {}
+  explicit Rig(const Config& c = default_config()) : Rig(c, lying_pose(c)) {}
+  Rig(const Config& c, const JointArray& q0) : config(c), core(c), plant(c, q0) {
+    reach_passive();
+    first_tick = tick;
+    tick = 0;
+  }
   void request(Mode goal) { command.goal = goal; ++command.goal_sequence; }
   TickOutput step(const Edit& edit = nullptr) {
-    TickInput input = plant.next_input(tick++);
+    TickInput input = plant.next_input(first_tick + tick++);
     input.command = command;
     if (edit) edit(input);
     const TickOutput out = core.tick(input);
@@ -67,6 +73,24 @@ struct Rig {
     while (outs.back().status.state != state && outs.size() < kMaxTicks);
     return outs;
   }
+  // Init에서 Passive까지. Init 시간 초과 전에 닿아야 한다.
+  void reach_passive() {
+    const auto outs = run_until(State::Passive);
+    ASSERT_EQ(outs.back().status.state, State::Passive);
+    ASSERT_LE(outs.size(), size_t(std::lround(config.init_hold_s / config.dt)));
+  }
+  // 해제 요청을 Error를 벗어날 때까지 계속 보내고(→ Init), Passive까지 간다.
+  std::vector<TickOutput> clear() {
+    std::vector<TickOutput> outs;
+    do outs.push_back(step([](TickInput& in) { in.command.clear_request = true; }));
+    while (outs.back().status.state == State::Error && outs.size() < kMaxTicks);
+    EXPECT_EQ(outs.back().status.state, State::Init);
+    const auto rest = run_until(State::Passive);
+    outs.insert(outs.end(), rest.begin(), rest.end());
+    return outs;
+  }
+  // Error에 든 뒤 해제할 수 있을 때까지(정지 판정의 창)의 틱 수
+  size_t settle_ticks() const { return std::lround(config.safety.settle_window_s / config.dt); }
   void reach_stand() {
     request(Mode::Stand);
     const auto outs = run_until(State::Stand);
@@ -81,6 +105,7 @@ struct Rig {
   Config config;
   Core core;
   FakePlant plant;
+  uint64_t first_tick{};   // the Core's tick when this rig reached Passive
   uint64_t tick{};
   UserCommand command{};
 };
@@ -118,10 +143,12 @@ std::pair<size_t, size_t> span_of(const std::vector<TickOutput>& trace, State st
   return {first, last};
 }
 
-void expect_damping(const TickOutput& out, const Config& c, const std::string& where) {
+void expect_damping(const TickOutput& out, const Config& c, const std::string& where) {   // SAF-03, FSM-16
   for (int i = 0; i < kNumJoints; ++i) {
     EXPECT_EQ(out.joints[i].kp, 0.0) << where << ", joint " << i;
     EXPECT_EQ(out.joints[i].kd, c.damping_kd[i]) << where << ", joint " << i;
+    EXPECT_EQ(out.joints[i].dq, 0.0) << where << ", joint " << i;       // at rest the motor torque is then 0
+    EXPECT_EQ(out.joints[i].tau_ff, 0.0) << where << ", joint " << i;
   }
 }
 void expect_stand_gains(const TickOutput& out, const Config& c, const std::string& where) {
@@ -142,16 +169,25 @@ void expect_valid_output(const TickOutput& out, const std::string& where) {
 }
 }  // namespace
 
-TEST(CoreStand, StartsPassiveWithDampingOnly) {
-  Rig rig;
-  const TickInput input = rig.plant.next_input(0);
-  const TickOutput out = rig.step();
-  EXPECT_EQ(out.status.state, State::Passive);
+TEST(CoreStand, StartsInInitWithDampingOnly) {
+  const Config c = default_config();
+  Core core(c);
+  FakePlant plant(c, lying_pose(c));
+  const TickInput input = plant.next_input(0);
+  const TickOutput out = core.tick(input);
+  EXPECT_EQ(out.status.state, State::Init);
   EXPECT_EQ(out.status.goal, Mode::Passive);
   EXPECT_EQ(out.status.fault, Fault::None);
   EXPECT_EQ(out.status.progress, 0.0);
-  expect_damping(out, rig.config, "first tick");
+  expect_damping(out, c, "first tick");
   for (int i = 0; i < kNumJoints; ++i) EXPECT_EQ(out.joints[i].q, input.joints[i].q) << "joint " << i;
+  // Init을 지나 Passive가 되어도 댐핑이고 목표는 실측각이다.
+  const uint64_t hold = std::lround(c.init_hold_s / c.dt);
+  for (uint64_t k = 1; k + 1 < hold; ++k) ASSERT_EQ(core.tick(plant.next_input(k)).status.state, State::Init);
+  const TickOutput passive = core.tick(plant.next_input(hold - 1));
+  EXPECT_EQ(passive.status.state, State::Passive);
+  expect_damping(passive, c, "first Passive tick");
+  for (int i = 0; i < kNumJoints; ++i) EXPECT_EQ(passive.joints[i].q, input.joints[i].q) << "joint " << i;
 }
 
 TEST(CoreStand, PassiveToStandReachesStandPose) {
@@ -186,6 +222,28 @@ TEST(CoreStand, PassiveToStandReachesStandPose) {
   }
 }
 
+TEST(CoreStand, LyingPoseOutsideOperatingLimitsIsNotAFault) {   // SAF-06, FSM-18
+  const Config c = default_config();
+  JointArray lying = lying_pose(c);
+  for (int leg = 0; leg < kNumLegs; ++leg) {   // 완전히 엎드린 무릎 ±1.97: 운용 한계 밖, 기계 한계 안
+    const int knee = leg * kJointsPerLeg + 2;
+    lying[knee] = std::copysign(1.97, c.ready_pose[knee]);
+    ASSERT_FALSE(c.joint_lower[knee] <= lying[knee] && lying[knee] <= c.joint_upper[knee]) << knee;
+  }
+  Rig rig(c, lying);
+  for (const auto& out : rig.run(500)) {
+    ASSERT_EQ(out.status.state, State::Passive);
+    ASSERT_EQ(out.status.fault, Fault::None);
+  }
+  rig.request(Mode::Stand);
+  const TickInput input = rig.plant.next_input(rig.first_tick + rig.tick);
+  const TickOutput first = rig.step();
+  ASSERT_EQ(first.status.state, State::StandUp);
+  for (int i = 0; i < kNumJoints; ++i) EXPECT_EQ(first.joints[i].q, input.joints[i].q) << "joint " << i;
+  const auto up = rig.run_until(State::Stand);
+  EXPECT_EQ(state_sequence(up), (std::vector<State>{State::StandUp, State::Stand}));
+}
+
 TEST(CoreStand, FirstTargetEqualsActualWhenLeavingPassive) {
   Rig rig;
   rig.run(5);
@@ -203,22 +261,29 @@ TEST(CoreStand, FirstTargetEqualsActualWhenLeavingPassive) {
   }
 }
 
+// V-06: 목표각과 게인의 틱 사이 변화가 각 단계에 설정된 한계 이하다(first_jump, support.hpp).
 TEST(CoreStand, TargetsAndGainsAreContinuous) {
   const Config c = default_config();
   const auto trace = stand_and_sit().trace;
   ASSERT_EQ(state_sequence(trace), (std::vector<State>{State::Passive, State::StandUp, State::Stand,
                                                          State::SitDown, State::Passive}));
-  for (size_t k = 1; k < trace.size(); ++k) {
-    for (int i = 0; i < kNumJoints; ++i) {
-      const JointCommand& a = trace[k - 1].joints[i];
-      const JointCommand& b = trace[k].joints[i];
-      const double ramp = c.dt / c.gain_ramp_s * 1.01;
-      EXPECT_LE(std::abs(b.q - a.q), 0.01) << "tick " << k << ", joint " << i;
-      EXPECT_LE(std::abs(b.kp - a.kp), c.stand_kp[i] * ramp) << "tick " << k << ", joint " << i;
-      EXPECT_LE(std::abs(b.kd - a.kd), std::abs(c.stand_kd[i] - c.damping_kd[i]) * ramp)
-          << "tick " << k << ", joint " << i;
-    }
+  EXPECT_EQ(first_jump(trace, c), "") << "stand and sit";
+
+  // 엎드린 실측 자세(무릎 ±1.97, 운용 한계 밖)에서 일어선다.
+  JointArray lying = lying_pose(c);
+  for (int leg = 0; leg < kNumLegs; ++leg) {
+    const int knee = leg * kJointsPerLeg + 2;
+    lying[knee] = std::copysign(1.97, c.ready_pose[knee]);
   }
+  Rig rig(c, lying);
+  std::vector<TickOutput> up = rig.run(10);
+  rig.request(Mode::Stand);
+  const auto rest = rig.run_until(State::Stand);
+  up.insert(up.end(), rest.begin(), rest.end());
+  const auto stand = rig.run(10);
+  up.insert(up.end(), stand.begin(), stand.end());
+  ASSERT_EQ(state_sequence(up), (std::vector<State>{State::Passive, State::StandUp, State::Stand}));
+  EXPECT_EQ(first_jump(up, c), "") << "from knees 1.97";
 }
 
 TEST(CoreStand, FeetStayInPlaceWhileRising) {
@@ -306,17 +371,113 @@ TEST(CoreStand, GoalChangeDuringStandUpIsAppliedAfterwards) {
     EXPECT_NEAR(trace[stand_first].joints[i].q, rig.core.stand_pose()[i], 1e-6) << i;
 }
 
-TEST(CoreStand, WalkGoalWithoutPolicyStopsAtStand) {
+TEST(CoreStand, WalkGoalWithoutPolicyStopsAtStand) {   // T-05: 정책이 없으면 Stand에 닿은 뒤 Walk 요청을 취소한다
   Config c = default_config();
   c.policy.enabled = false;
   Rig rig(c);
   rig.request(Mode::Walk);
   const auto up = rig.run_until(State::Stand);
   EXPECT_EQ(state_sequence(up), (std::vector<State>{State::StandUp, State::Stand}));
+  EXPECT_EQ(up.back().status.cancelled_request_count, 0u);
   for (const auto& out : rig.run(2000)) {
     ASSERT_EQ(out.status.state, State::Stand);
-    EXPECT_EQ(out.status.goal, Mode::Walk);
+    EXPECT_EQ(out.status.goal, Mode::Stand);
+    EXPECT_EQ(out.status.cancelled_request_count, 1u);
     EXPECT_FALSE(out.policy_request.has_value());
+  }
+}
+
+TEST(CoreStand, T03_StandRequestWithoutImuIsCancelled) {
+  const std::vector<std::pair<std::string, Edit>> bad_imu = {
+      {"IMU 1 s old", [](TickInput& in) { in.imu.age_s = 1.0; }},
+      {"zero quaternion", [](TickInput& in) { in.imu.orientation = Eigen::Quaterniond(0, 0, 0, 0); }}};
+  for (const auto& [name, edit] : bad_imu) {
+    Rig rig;
+    rig.run(5);
+    rig.request(Mode::Stand);
+    const TickOutput out = rig.step(edit);
+    EXPECT_EQ(out.status.state, State::Passive) << name;
+    EXPECT_EQ(out.status.goal, Mode::Passive) << name;
+    EXPECT_EQ(out.status.cancelled_request_count, 1u) << name;
+    expect_damping(out, rig.config, name);
+    for (const auto& later : rig.run(1000)) {   // IMU가 돌아와도 일어나지 않는다
+      ASSERT_EQ(later.status.state, State::Passive) << name;
+      EXPECT_EQ(later.status.goal, Mode::Passive) << name;
+      EXPECT_EQ(later.status.cancelled_request_count, 1u) << name;
+    }
+  }
+}
+
+// T-03에는 목표 Stand나 Walk가 필요하다. Passive에서 Passive 요청은 아무것도 바꾸지 않고, 취소로 세지도 않는다.
+TEST(CoreStand, T03_PassiveRequestInPassiveChangesNothing) {
+  Rig rig;
+  rig.run(5);
+  rig.request(Mode::Passive);
+  for (const auto& out : rig.run(1000)) {
+    ASSERT_EQ(out.status.state, State::Passive);
+    EXPECT_EQ(out.status.goal, Mode::Passive);
+    EXPECT_EQ(out.status.cancelled_request_count, 0u);
+    expect_damping(out, rig.config, "passive");
+  }
+}
+
+// 관절 7(RL 힙 피치)과 1(FL 힙 피치)의 실측각을 목표에서 offset만큼 떨어뜨린 채로 기립한다.
+std::vector<TickOutput> stand_up_with_offset(Rig& rig, double offset7, double offset1) {
+  rig.request(Mode::Stand);
+  std::vector<TickOutput> trace;
+  do trace.push_back(rig.step([&](TickInput& in) { in.joints[7].q += offset7; in.joints[1].q += offset1; }));
+  while (trace.back().status.state == State::StandUp && trace.size() < kMaxTicks);
+  return trace;
+}
+
+TEST(CoreStand, T04_BlockedLegIsStandUpFailed) {
+  Rig rig;
+  // 둘 다 기준(0.198)을 넘는다. 가장 큰 차이(음의 방향으로 처진 관절 7)를 알린다
+  const auto trace = stand_up_with_offset(rig, -0.30, 0.25);
+  ASSERT_GE(trace.size(), 2u);
+  const TickOutput& last_up = trace[trace.size() - 2];   // 기립의 마지막 틱까지 출력하고, 그다음 틱에 판정한다
+  EXPECT_EQ(last_up.status.state, State::StandUp);
+  EXPECT_DOUBLE_EQ(last_up.status.progress, 1.0);
+  const TickOutput& out = trace.back();
+  EXPECT_EQ(out.status.state, State::Error);
+  EXPECT_EQ(out.status.fault, Fault::StandUpFailed);
+  EXPECT_EQ(out.status.fault_joint, 7);
+  EXPECT_EQ(out.status.goal, Mode::Passive);
+  expect_damping(out, rig.config, "Error tick");
+}
+
+TEST(CoreStand, T04_DroopWithinLimitReachesStand) {
+  Rig rig;
+  const auto trace = stand_up_with_offset(rig, 0.15, -0.15);
+  EXPECT_EQ(state_sequence(trace), (std::vector<State>{State::StandUp, State::Stand}));
+  for (const auto& out : rig.run(500)) {
+    ASSERT_EQ(out.status.state, State::Stand);
+    ASSERT_EQ(out.status.fault, Fault::None);
+  }
+}
+
+// 규칙 3·4: 착석 중에 지킨 Stand 요청은 Passive에 닿을 때 판정한다. IMU가 낡았으면 취소한다.
+TEST(CoreStand, T03_StandRequestKeptThroughSitDownIsCancelled) {
+  const Edit stale = [](TickInput& in) { in.imu.age_s = 1.0; };   // 착석 중에는 고장이 아니다(2.4절)
+  Rig rig;
+  rig.reach_stand();
+  rig.request(Mode::Passive);
+  ASSERT_EQ(rig.step().status.state, State::SitDown);
+  rig.request(Mode::Stand);
+  std::vector<TickOutput> trace;
+  do trace.push_back(rig.step(stale));
+  while (trace.back().status.state == State::SitDown && trace.size() < kMaxTicks);
+  ASSERT_EQ(trace.back().status.state, State::Passive);
+  EXPECT_EQ(trace.front().status.goal, Mode::Stand);   // 착석 중에는 목표만 바뀐다
+  EXPECT_EQ(trace.back().status.cancelled_request_count, 0u);
+  const TickOutput judged = rig.step(stale);   // Passive의 첫 판정 틱
+  EXPECT_EQ(judged.status.state, State::Passive);
+  EXPECT_EQ(judged.status.goal, Mode::Passive);
+  EXPECT_EQ(judged.status.cancelled_request_count, 1u);
+  for (const auto& later : rig.run(1000)) {   // IMU가 돌아와도 일어나지 않는다
+    ASSERT_EQ(later.status.state, State::Passive);
+    EXPECT_EQ(later.status.goal, Mode::Passive);
+    EXPECT_EQ(later.status.cancelled_request_count, 1u);
   }
 }
 
@@ -396,33 +557,40 @@ TEST(CoreStand, ClearIgnoredWhileFaultPersists) {
 TEST(CoreStand, ClearIgnoredWhileMoving) {
   Rig rig;
   rig.reach_stand();
-  rig.reach_error(Fault::MotorFault, kMotorFault);
   const Edit moving = [](TickInput& in) { kClear(in); in.joints[7].dq = 0.5; };
+  rig.reach_error(Fault::MotorFault, [&](TickInput& in) { kMotorFault(in); moving(in); });   // Error에 드는 틱부터 움직인다
   for (const auto& out : rig.run(500, moving)) {
     ASSERT_EQ(out.status.state, State::Error);
     EXPECT_EQ(out.status.fault, Fault::MotorFault);
   }
+  // 창 내내 한 관절만 음의 방향으로 움직여도 해제하지 않는다: 속도의 크기로 판정한다.
+  const size_t window = rig.settle_ticks();
   const Edit moving_back = [](TickInput& in) { kClear(in); in.joints[2].dq = -0.5; };
-  EXPECT_EQ(rig.step(moving_back).status.state, State::Error);
+  for (const auto& out : rig.run(window, moving_back)) ASSERT_EQ(out.status.state, State::Error);
+  // 경계: 창의 평균 크기가 기준 바로 위면 해제하지 않고, 바로 아래면 해제한다.
   const double threshold = rig.config.safety.clear_velocity_threshold;
-  const Edit at_threshold = [threshold](TickInput& in) {   // 경계값은 해제된다
-    kClear(in);
-    for (auto& joint : in.joints) joint.dq = -threshold;
+  const auto all_joints = [](double dq) {
+    return [dq](TickInput& in) { for (auto& joint : in.joints) joint.dq = dq; };
   };
-  EXPECT_EQ(rig.step(at_threshold).status.state, State::Passive);
+  const auto with_clear = [](const Edit& edit) { return [edit](TickInput& in) { edit(in); kClear(in); }; };
+  for (const auto& out : rig.run(window, with_clear(all_joints(-1.01 * threshold))))
+    ASSERT_EQ(out.status.state, State::Error);
+  rig.run(window - 1, all_joints(-0.99 * threshold));
+  EXPECT_EQ(rig.step(with_clear(all_joints(-0.99 * threshold))).status.state, State::Init);
 }
 
-TEST(CoreStand, ClearReturnsToPassiveAndKeepsLastStop) {
+TEST(CoreStand, ClearGoesToInitAndKeepsLastStop) {
   Rig rig;
   rig.reach_stand();
   rig.reach_error(Fault::MotorFault, kMotorFault);
-  rig.run(20);
+  rig.run(rig.settle_ticks());
   const TickOutput cleared = rig.step(kClear);
-  EXPECT_EQ(cleared.status.state, State::Passive);
+  EXPECT_EQ(cleared.status.state, State::Init);
   EXPECT_EQ(cleared.status.fault, Fault::None);
   EXPECT_EQ(cleared.status.fault_joint, -1);
   EXPECT_EQ(cleared.status.last_stop, Fault::MotorFault);
   expect_damping(cleared, rig.config, "cleared");
+  rig.reach_passive();
   for (const auto& out : rig.run(100, kClear)) {   // Error 밖의 해제 요청은 아무것도 하지 않는다
     EXPECT_EQ(out.status.state, State::Passive);
     EXPECT_EQ(out.status.last_stop, Fault::MotorFault);
@@ -435,8 +603,9 @@ TEST(CoreStand, ClearDoesNotResumeOldGoal) {
   Rig rig;
   rig.reach_stand();
   rig.reach_error(Fault::OperatorStop, kDamping);
-  rig.run(20);
-  ASSERT_EQ(rig.step(kClear).status.state, State::Passive);
+  rig.run(rig.settle_ticks());
+  ASSERT_EQ(rig.step(kClear).status.state, State::Init);
+  rig.reach_passive();
   for (const auto& out : rig.run(1000)) {
     ASSERT_EQ(out.status.state, State::Passive);
     EXPECT_EQ(out.status.goal, Mode::Passive);
@@ -452,24 +621,29 @@ TEST(CoreStand, GoalRequestDuringErrorIsIgnored) {
   rig.reach_stand();
   rig.reach_error(Fault::OperatorStop, kDamping);
   rig.request(Mode::Stand);   // Error 중의 요청
-  for (const auto& out : rig.run(20)) {
+  for (const auto& out : rig.run(rig.settle_ticks())) {   // 해제할 수 있을 때까지
     EXPECT_EQ(out.status.state, State::Error);
     EXPECT_EQ(out.status.goal, Mode::Passive);
   }
-  ASSERT_EQ(rig.step(kClear).status.state, State::Passive);
+  ASSERT_EQ(rig.step(kClear).status.state, State::Init);
+  rig.reach_passive();
   for (const auto& out : rig.run(1000)) {
     ASSERT_EQ(out.status.state, State::Passive);
     EXPECT_EQ(out.status.goal, Mode::Passive);
   }
 
   rig.reach_error(Fault::OperatorStop, kDamping);
+  rig.run(rig.settle_ticks());
   rig.request(Mode::Stand);   // 해제하는 틱의 요청
-  ASSERT_EQ(rig.step(kClear).status.state, State::Passive);
+  ASSERT_EQ(rig.step(kClear).status.state, State::Init);
+  rig.reach_passive();
   for (const auto& out : rig.run(100)) ASSERT_EQ(out.status.state, State::Passive);
 
   rig.request(Mode::Stand);   // Error에 들어가는 틱의 요청
   rig.reach_error(Fault::OperatorStop, kDamping);
-  ASSERT_EQ(rig.step(kClear).status.state, State::Passive);
+  rig.run(rig.settle_ticks());
+  ASSERT_EQ(rig.step(kClear).status.state, State::Init);
+  rig.reach_passive();
   for (const auto& out : rig.run(100)) {
     ASSERT_EQ(out.status.state, State::Passive);
     EXPECT_EQ(out.status.goal, Mode::Passive);
@@ -489,7 +663,7 @@ TEST(CoreStand, OutputsNeverNonFinite) {
   const Edit nan_q = [](TickInput& in) { in.joints[2].q = kNaN; };
   const Edit inf_dq = [](TickInput& in) { in.joints[9].dq = std::numeric_limits<double>::infinity(); };
   {
-    Rig rig;   // 첫 틱부터 비유한값
+    Rig rig;   // Passive의 첫 틱부터 비유한값
     const auto bad = rig.run(20, nan_q);
     for (const auto& out : bad) {
       EXPECT_EQ(out.status.state, State::Error);
@@ -507,13 +681,13 @@ TEST(CoreStand, OutputsNeverNonFinite) {
     EXPECT_EQ(bad.front().status.fault_joint, 2);
     record("NaN during StandUp", bad);
     record("inf dq in Error", rig.run(20, inf_dq));
-    record("clear", rig.run(1, kClear));
+    record("clear", rig.clear());
     rig.reach_stand();
     record("stand", rig.run(20));
     record("NaN in Stand", rig.run(20, nan_q));
     record("Error", rig.run(20));
     record("damping in Error", rig.run(20, kDamping));
-    record("clear again", rig.run(1, kClear));
+    record("clear again", rig.clear());
     EXPECT_EQ(outs.back().second.status.state, State::Passive);
   }
   for (const auto& [label, out] : outs) expect_valid_output(out, label);
@@ -531,6 +705,23 @@ TEST(CoreStand, ConstructorRejectsBadConfig) {
   c.joint_lower[2] = 1.6;   // 준비 자세의 FL 무릎(1.70)은 안, 기립 자세의 무릎은 밖
   EXPECT_THROW(Core{c}, std::invalid_argument);
   EXPECT_NO_THROW(Core{default_config()});
+}
+
+// 속도 제한기(control_toolbox::RateLimiter)도 잘못된 한계에 던지지만, 메시지는 Core의 것이어야 한다.
+TEST(CoreStand, BadCommandLimitGivesCoreMessage) {
+  for (const auto& [name, edit] : std::vector<std::pair<std::string, std::function<void(Config&)>>>{
+           {"command.vx_max", [](Config& c) { c.command.vx_max = -0.4; }},
+           {"command.wz_accel", [](Config& c) { c.command.wz_accel = -1.5; }},
+           {"command.decel_ratio", [](Config& c) { c.command.decel_ratio = -2.0; }}}) {
+    Config c = default_config();
+    edit(c);
+    try {
+      Core core{c};
+      ADD_FAILURE() << name << ": no throw";
+    } catch (const std::invalid_argument& e) {
+      EXPECT_EQ(std::string(e.what()), "quad_core config: " + name + " must be positive");
+    }
+  }
 }
 
 // 작업 10 검토 보강: 단계 시간은 한계에서 올림한 틱 수이고, 나누어떨어지는 시간은 정확하다.
@@ -603,7 +794,8 @@ TEST(CoreStand, SecondStandUpSkipsZeroTimePhase) {
 TEST(CoreStand, ConstructorRejectsReadyPoseIkCannotReproduce) {
   Config c = default_config();
   c.legs[0].knee_sign = -1;   // FL 무릎의 다른 해: 준비 자세의 무릎 1.70 대신 다른 각을 낸다
-  c.joint_lower[2] = -3.5;
-  c.joint_upper[2] = 3.5;
+  c.joint_lower[2] = c.machine_lower[2] = -3.5;
+  c.joint_upper[2] = c.machine_upper[2] = 3.5;
+  ASSERT_EQ(validate(c), std::nullopt);   // validate가 아니라 IK 검사가 던진다
   EXPECT_THROW(Core{c}, std::invalid_argument);
 }

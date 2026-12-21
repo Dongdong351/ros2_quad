@@ -1,6 +1,6 @@
-"""quad robot in MuJoCo (mujoco_ros2_control), starting from keyframe `ready`. Source ros2/wsl_env.sh first on WSL.
+"""quad robot in MuJoCo (mujoco_ros2_control), starting from keyframe `ready`. Source <repo>/wsl_env.sh first on WSL.
 
-ros2 launch quad_bringup sim.launch.py [headless:=true] [policy_package:=<policy package directory>]
+ros2 launch quad_bringup sim.launch.py [headless:=true] [policy_package:=<policy package directory, "" for none>]
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
@@ -27,7 +27,7 @@ def spawner(context):
         if any(c.isspace() for c in package):
             raise ValueError(f"policy_package must not contain whitespace: {package!r}")
         spec = PathJoinSubstitution(
-            [FindPackageShare("quad_bringup"), "config", "policy", "moe_c14_20968.yaml"]).perform(context)
+            [FindPackageShare("quad_bringup"), "config", "policy", "moe_s92d_65206.yaml"]).perform(context)
         args.append(f"--controller-ros-args=-p policy.spec_file:={spec} -p policy.package_dir:={package}")
     # One spawner activates the controllers one by one in this order: mit_sim before quad_controller, which
     # writes mit_sim's references.
@@ -47,8 +47,10 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument("headless", default_value="false", description="Run MuJoCo without its window"),
-        DeclareLaunchArgument("policy_package", default_value="",
-                              description="Policy package directory (policy.pt); empty runs without a policy"),
+        DeclareLaunchArgument("policy_package",
+                              default_value=PathJoinSubstitution(
+                                  [FindPackageShare("quad_bringup"), "models", "s92d_65206"]),
+                              description="Policy package directory (policy.onnx); empty runs without a policy"),
         Node(
             package="robot_state_publisher",
             executable="robot_state_publisher",

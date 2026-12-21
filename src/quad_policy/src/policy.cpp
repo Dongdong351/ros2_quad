@@ -12,10 +12,6 @@
 namespace quad_policy {
 namespace {
 
-// TorchScript profiles and optimises the graph during its first calls. Measured for c14 on one thread: call 2
-// takes ~3 ms (call 1 is inside make_torch_engine), from call 3 on ~0.2 ms. 20 calls (~4 ms) leave a margin.
-constexpr int kWarmupCalls = 20;
-
 template <class Range> bool all_finite(const Range& values) {
   return std::all_of(std::begin(values), std::end(values), [](auto v) { return std::isfinite(v); });
 }
@@ -107,14 +103,12 @@ std::unique_ptr<Policy> load_policy(const std::filesystem::path& spec_yaml, cons
     }
 
     const int input_dim = kObsTermDim * spec->history_length;
-    auto engine = make_torch_engine(model, input_dim, kActionDim, &why);
+    auto engine = make_onnx_engine(model, input_dim, kActionDim, &why);
     if (!engine) return fail(why);
     const std::vector<float> zeros(static_cast<std::size_t>(input_dim), 0.0f);
     std::array<float, kActionDim> action;
-    for (int call = 0; call < kWarmupCalls; ++call)
-      if (!engine->infer(zeros, action) || !all_finite(action))
-        return fail("model " + model.string() + ": warm-up call " + std::to_string(call + 1) +
-                    " failed or gave a non-finite action");
+    if (!engine->infer(zeros, action) || !all_finite(action))
+      return fail("model " + model.string() + ": a zero input failed or gave a non-finite action");
     return std::make_unique<Policy>(std::move(*spec), std::move(engine));
   } catch (const std::exception& e) {
     return fail(e.what());

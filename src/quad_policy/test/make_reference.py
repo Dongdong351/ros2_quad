@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Write reference_c14.json for the quad_policy tests from the c14 policy package.
+"""Write reference_s92d.json for the quad_policy tests from the s92d policy package.
 
 Run by hand when the package changes:
-  ~/.venvs/quad_policy/bin/python make_reference.py /path/to/c14_model_20968_20261116
+  ~/.venvs/quad_policy/bin/python make_reference.py models/s92d_65206
 
 The observation and action rules follow the package README ("유지할 계약") and
 real_controller_config.json. The trace inputs are synthetic (seeded) and open loop:
@@ -15,7 +15,7 @@ from collections import deque
 from pathlib import Path
 
 import numpy as np
-import torch
+import onnxruntime
 
 STEPS = 40
 SEED = 17
@@ -142,8 +142,7 @@ def make_trace(rules, policy, kp, kd):
         angular_velocity, gravity, q, dq = (np.array(rounded(v)) for v in (angular_velocity, gravity, q, dq))
 
         observation = rules.observe(angular_velocity, gravity, command, q, dq, last_action)
-        with torch.inference_mode():
-            raw_action = policy(torch.from_numpy(observation)[None])[0].numpy().astype(np.float64)
+        raw_action = policy(observation[None])[0].astype(np.float64)
         action, q_target = rules.act(raw_action)
         trace.append({
             'angular_velocity': angular_velocity, 'orientation_wxyz': orientation,
@@ -160,8 +159,8 @@ def rounded(values):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('package', type=Path, help='c14_model_20968_20261116 directory')
-    parser.add_argument('--out', type=Path, default=Path(__file__).resolve().parent / 'reference_c14.json')
+    parser.add_argument('package', type=Path, help='s92d policy package directory (models/s92d_65206)')
+    parser.add_argument('--out', type=Path, default=Path(__file__).resolve().parent / 'reference_s92d.json')
     args = parser.parse_args()
 
     config = read(args.package, 'real_controller_config.json')
@@ -169,11 +168,18 @@ def main():
     inference = read(args.package, 'inference_reference.json')
     check_contract(config, policy_contract)
 
-    torch.set_num_threads(1)
-    policy = torch.jit.load(str(args.package / 'policy.pt'), map_location='cpu').eval()
-    with torch.inference_mode():
-        actions = policy(torch.tensor(inference['observations'], dtype=torch.float32))
-    torch.testing.assert_close(actions, torch.tensor(inference['actions']), atol=1e-6, rtol=5e-6)
+    options = onnxruntime.SessionOptions()
+    options.intra_op_num_threads = 1
+    session = onnxruntime.InferenceSession(str(args.package / 'policy.onnx'), options,
+                                           providers=['CPUExecutionProvider'])
+    input_name, output_name = session.get_inputs()[0].name, session.get_outputs()[0].name
+
+    def policy(observations):
+        return session.run([output_name], {input_name: np.asarray(observations, dtype=np.float32)})[0]
+
+    actions = policy(inference['observations'])
+    np.testing.assert_allclose(actions, inference['actions'], rtol=0, atol=1e-5)
+    print(f'package inference: max |action - expected| = {np.max(np.abs(actions - inference["actions"])):.3g}')
 
     trace = make_trace(Rules(config), policy, config['kp_nm_per_rad'], config['kd_nm_s_per_rad'])
     for step in trace:
@@ -182,7 +188,10 @@ def main():
 
     reference = {
         'source': f'{args.package.name}; written by make_reference.py (seed {SEED})',
-        'contract': {'real_controller_config': config, 'policy_contract': policy_contract},
+        # policy_file and policy_format describe policy.pt, which models/ does not ship; config['onnx'] stays.
+        'contract': {'real_controller_config': {k: v for k, v in config.items()
+                                                if k not in ('policy_file', 'policy_format')},
+                     'policy_contract': policy_contract},
         'inference': {'observations': inference['observations'], 'actions': inference['actions']},
         'trace': trace,
     }

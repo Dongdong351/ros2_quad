@@ -86,8 +86,12 @@ void use_result_gains(FakePolicy& policy) {
 const Edit kMotorFault = [](TickInput& in) { in.joints[4].fault = 1; };
 
 // FakePolicy가 답하고, 결과를 요청 틱 + delay_ticks의 입력에 실어 준다. history.at(k), inputs.at(k)는 틱 k다.
+// 만들 때 Init을 지나 Passive에 닿는다. 그 틱들도 history에 남는다.
 struct Rig {
-  explicit Rig(const Config& c = policy_config()) : config(c), core(c), plant(c, lying_pose(c)), policy(c) {}
+  explicit Rig(const Config& c = policy_config()) : config(c), core(c), plant(c, lying_pose(c)), policy(c) {
+    reach_passive();
+    passive_tick = tick;
+  }
   void request(Mode goal) { command.goal = goal; ++command.goal_sequence; }
   TickOutput step(const Edit& edit = nullptr) {
     TickInput input = plant.next_input(tick);
@@ -128,6 +132,12 @@ struct Rig {
   void run_to_request_tick() {
     while (tick % config.policy.period_ticks != 0) step();
   }
+  // Init에서 Passive까지. Init 시간 초과 전에 닿아야 한다.
+  void reach_passive() {
+    const size_t from = history.size();
+    ASSERT_EQ(run_until(State::Passive).status.state, State::Passive);
+    ASSERT_LE(history.size() - from, size_t(std::lround(config.init_hold_s / config.dt)));
+  }
   void reach_walk() {
     request(Mode::Walk);
     ASSERT_EQ(run_until(State::Walk).status.state, State::Walk);
@@ -137,6 +147,7 @@ struct Rig {
   Core core;
   FakePlant plant;
   FakePolicy policy;
+  uint64_t passive_tick{};   // the first tick after the constructor reached Passive
   uint64_t tick{};
   UserCommand command{};
   std::vector<std::pair<uint64_t, PolicyOutput>> mail;
@@ -173,8 +184,8 @@ TEST(CorePolicy, PassiveToWalkVisitsAllStatesInOrder) {
   rig.run_until(State::Walk);
   rig.run(300);
   const auto& h = rig.history;
-  EXPECT_EQ(state_sequence(h), (std::vector<State>{State::Passive, State::StandUp, State::Stand, State::AlignJoin,
-                                                    State::Walk}));
+  EXPECT_EQ(state_sequence(h), (std::vector<State>{State::Init, State::Passive, State::StandUp, State::Stand,
+                                                    State::AlignJoin, State::Walk}));
   // 목표가 Walk이고 정책이 켜져 있고 IMU가 신선하면 Stand는 한 틱이다.
   const size_t stand = first_of(h, State::Stand);
   EXPECT_EQ(h.at(stand + 1).status.state, State::AlignJoin);
@@ -208,10 +219,10 @@ TEST(CorePolicy, RequestsEveryTenTicksOnlyWhenNeeded) {
   rig.run_until(State::Stand);
   rig.run(200);
   const auto& h = rig.history;
-  EXPECT_EQ(state_sequence(h), (std::vector<State>{State::StandUp, State::Stand, State::AlignJoin, State::Walk,
-                                                    State::Return, State::Stand}));
+  EXPECT_EQ(state_sequence(h), (std::vector<State>{State::Init, State::Passive, State::StandUp, State::Stand,
+                                                    State::AlignJoin, State::Walk, State::Return, State::Stand}));
   const Phases p = phases_of(rig);
-  EXPECT_EQ(p.align_last - p.align_first + 1, 771u);   // 피치 0.2056 rad, 가속도 한계 0.5 → 1.5408 s
+  EXPECT_EQ(p.align_last - p.align_first + 1, 455u);   // 무릎 0.0716 rad, 가속도 한계 0.5 → 0.9091 s
   size_t walk_requests = 0, return_ticks = 0;
   for (size_t k = 0; k < h.size(); ++k) {
     const State state = h.at(k).status.state;
@@ -527,6 +538,20 @@ TEST(CorePolicy, VelocityCommandOnlyInWalk) {
   EXPECT_EQ(h.back().status.velocity_command, (std::array<double, 3>{0.4, 0, 0}));
 }
 
+// Review Focus 5: a command sent since Passive does not make Walk start with a jump.
+TEST(CorePolicy, CommandSentBeforeWalkRampsFromZero) {
+  Rig rig;
+  rig.command.vx = 0.4;
+  rig.command.velocity_age_s = 0;
+  rig.run(100);   // in Passive
+  rig.reach_walk();
+  const auto& h = rig.history;
+  ASSERT_EQ(h.at(rig.passive_tick).status.state, State::Passive);
+  const double first = h.back().status.velocity_command[0];
+  EXPECT_GT(first, 0.0);
+  EXPECT_LE(first, 0.66 * 0.002);
+}
+
 TEST(CorePolicy, StaleVelocityCommandBecomesZero) {
   Rig rig;
   rig.command.vx = 0.4;
@@ -727,7 +752,7 @@ TEST(CorePolicy, AlignPoseAbortReturnsToStand) {
   rig.run_until(State::AlignJoin);
   const size_t align_first = rig.history.size() - 1;
   rig.run(299);
-  const JointArray from = targets(rig.history.back());   // ① 단계 한가운데
+  const JointArray from = targets(rig.history.back());   // ① 단계 안(455틱 중 300번째)
   ASSERT_NE(from, c.policy.default_pose);
   ASSERT_NE(from, stand);
   const size_t abort = rig.tick;
@@ -810,9 +835,9 @@ TEST(CorePolicy, ImuStaleInWalkGoesToError) {
 }
 
 TEST(CorePolicy, FaultInPolicyStatesGoesToError) {
-  // 각본: 틱 10에 Walk, Walk에 들어가고 200틱 뒤 Stand.
+  // 각본: Passive가 되고 10틱 뒤 Walk, Walk에 들어가고 200틱 뒤 Stand.
   const auto scripted_step = [](Rig& rig, uint64_t stand_at, const Edit& edit = nullptr) {
-    if (rig.tick == 10) rig.request(Mode::Walk);
+    if (rig.tick == rig.passive_tick + 10) rig.request(Mode::Walk);
     if (rig.tick == stand_at) rig.request(Mode::Stand);
     return rig.step(edit);
   };
@@ -824,8 +849,8 @@ TEST(CorePolicy, FaultInPolicyStatesGoesToError) {
     if (reference.tick > stand_at && out.status.state == State::Stand) break;
   }
   const auto& h = reference.history;
-  ASSERT_EQ(state_sequence(h), (std::vector<State>{State::Passive, State::StandUp, State::Stand, State::AlignJoin,
-                                                    State::Walk, State::Return, State::Stand}));
+  ASSERT_EQ(state_sequence(h), (std::vector<State>{State::Init, State::Passive, State::StandUp, State::Stand,
+                                                    State::AlignJoin, State::Walk, State::Return, State::Stand}));
   const Config& c = reference.config;
   const Phases p = phases_of(reference);
   const size_t return_first = first_of(h, State::Return);
@@ -871,6 +896,65 @@ TEST(CorePolicy, FaultInPolicyStatesGoesToError) {
   }
 }
 
+// ACCEPTANCE 2.4 (2026-12-18): the joint velocity is judged in the pose move of Align·Join, not in its join (phase ②)
+// or in Walk, and its count does not run there: Return needs joint_velocity_limit_ticks new ticks over the limit.
+TEST(CorePolicy, JointVelocityNotJudgedWhilePolicyDrives) {
+  const Edit fast = [](TickInput& in) { in.joints[5].dq = in.tick % 2 ? 20.0 : -20.0; };
+  const auto expect_velocity_fault = [](const TickOutput& out, const std::string& where) {
+    EXPECT_EQ(out.status.state, State::Error) << where;
+    EXPECT_EQ(out.status.fault, Fault::JointVelocity) << where;
+    EXPECT_EQ(out.status.fault_joint, 5) << where;
+  };
+  Rig reference;
+  reference.reach_walk();
+  const Phases p = phases_of(reference);
+  const uint64_t n = reference.config.safety.joint_velocity_limit_ticks;
+  {
+    // n ticks over the limit ending on the last tick of the pose move: a fault on that tick.
+    Rig rig;
+    rig.request(Mode::Walk);
+    while (rig.tick + n < p.align_last + 1) rig.step();
+    for (uint64_t k = 1; k < n; ++k) ASSERT_EQ(rig.step(fast).status.state, State::AlignJoin) << k;
+    ASSERT_EQ(rig.tick, p.align_last);
+    expect_velocity_fault(rig.step(fast), "last tick of the pose move");
+  }
+  // One tick less in the pose move, then over the limit through the join and 2 s of Walk: no fault.
+  Rig rig;
+  rig.request(Mode::Walk);
+  while (rig.tick + n < p.align_last + 2) rig.step();
+  rig.run_until(State::Walk, fast);
+  rig.run(1000, fast);
+  rig.request(Mode::Stand);
+  rig.run_until(State::Return, fast);
+  for (size_t k = p.align_last + 2 - n; k < rig.history.size(); ++k)
+    ASSERT_NE(rig.history[k].status.state, State::Error) << "tick " << k;
+  // The first Return tick was judged as Walk; from the next one n ticks are needed.
+  for (uint64_t k = 1; k < n; ++k) ASSERT_EQ(rig.step(fast).status.state, State::Return) << k;
+  expect_velocity_fault(rig.step(fast), "Return");
+}
+
+// An Align·Join turned back in its pose move (T-07) is not the policy driving: on the way back to Stand, still
+// reported as AlignJoin, the joint velocity is judged (ACCEPTANCE 2.4).
+TEST(CorePolicy, JointVelocityJudgedOnTheWayBackFromAnAbortedAlign) {
+  const Edit fast = [](TickInput& in) { in.joints[5].dq = in.tick % 2 ? 20.0 : -20.0; };
+  Rig rig;
+  const Config& c = rig.config;
+  rig.request(Mode::Walk);
+  rig.run_until(State::AlignJoin);
+  rig.run(299);   // inside the pose move, as in AlignPoseAbortReturnsToStand
+  const JointArray from = targets(rig.history.back());
+  ASSERT_NE(from, c.policy.default_pose);
+  const uint64_t n = c.safety.joint_velocity_limit_ticks;
+  ASSERT_GT(move_ticks(from, rig.core.stand_pose(), c), n + 1);   // n ticks later it is still on the way back
+  rig.request(Mode::Stand);
+  ASSERT_EQ(rig.step().status.state, State::AlignJoin);   // the abort tick
+  for (uint64_t k = 1; k < n; ++k) ASSERT_EQ(rig.step(fast).status.state, State::AlignJoin) << k;
+  const TickOutput out = rig.step(fast);
+  EXPECT_EQ(out.status.state, State::Error);
+  EXPECT_EQ(out.status.fault, Fault::JointVelocity);
+  EXPECT_EQ(out.status.fault_joint, 5);
+}
+
 TEST(CorePolicy, TargetsContinuousAcrossJoinAndReturn) {
   for (const double away : {0.0, 0.3}) {   // 정책 목표와 기준 자세의 거리(관절마다 부호를 바꿔)
     Rig rig;
@@ -886,21 +970,10 @@ TEST(CorePolicy, TargetsContinuousAcrossJoinAndReturn) {
     rig.run_until(State::Stand);
     rig.run(50);
     const auto& h = rig.history;
-    ASSERT_EQ(state_sequence(h), (std::vector<State>{State::StandUp, State::Stand, State::AlignJoin, State::Walk,
-                                                      State::Return, State::Stand})) << "away " << away;
-    const size_t align = first_of(h, State::AlignJoin);
-    for (size_t k = 1; k < h.size(); ++k) {
-      for (int i = 0; i < kNumJoints; ++i) {
-        const JointCommand& a = h.at(k - 1).joints[i];
-        const JointCommand& b = h.at(k).joints[i];
-        const std::string where = "away " + std::to_string(away) + ", tick " + std::to_string(k) + ", joint " +
-                                  std::to_string(i);
-        EXPECT_LE(std::abs(b.q - a.q), 0.01) << where;
-        if (k <= align) continue;
-        EXPECT_LE(std::abs(b.kp - a.kp), 0.01 * c.stand_kp[i]) << where;
-        EXPECT_LE(std::abs(b.kd - a.kd), 0.01 * c.stand_kd[i]) << where;
-      }
-    }
+    ASSERT_EQ(state_sequence(h), (std::vector<State>{State::Init, State::Passive, State::StandUp, State::Stand,
+                                                      State::AlignJoin, State::Walk, State::Return, State::Stand}))
+        << "away " << away;
+    EXPECT_EQ(first_jump(h, c), "") << "away " << away;   // V-06: 단계마다 설정된 한계(support.hpp)
     EXPECT_EQ(targets(h.back()), rig.core.stand_pose()) << "away " << away;
   }
 }
@@ -920,17 +993,107 @@ TEST(CorePolicy, AlignJoinNeedsPolicyEnabledAndFreshImu) {
     }
   }
   {
+    // 기립 중에 지킨 Walk 요청은 Stand에 닿을 때 판정한다(규칙 3). IMU가 낡았으면 취소하고 기다리지 않는다(규칙 4).
     Rig rig;
     const Edit stale = [&](TickInput& in) { in.imu.age_s = rig.config.safety.imu_stale_s * 1.5; };
     rig.request(Mode::Walk);
+    ASSERT_EQ(rig.step().status.state, State::StandUp);
     rig.run_until(State::Stand, stale);
     for (int n = 0; n < 500; ++n) {
       const TickOutput out = rig.step(stale);
       ASSERT_EQ(out.status.state, State::Stand);
-      EXPECT_EQ(out.status.goal, Mode::Walk);
+      EXPECT_EQ(out.status.goal, Mode::Stand);
+      EXPECT_EQ(out.status.cancelled_request_count, 1u);   // 한 번만 센다
     }
-    EXPECT_EQ(rig.step().status.state, State::AlignJoin);   // 신선해진 틱에 들어간다
+    for (int n = 0; n < 1000; ++n) ASSERT_EQ(rig.step().status.state, State::Stand);   // 신선해져도 걷지 않는다
   }
+}
+
+// T-05의 조건이 안 맞는 Walk 요청: Stand에 머물고 목표는 Stand로 돌아간다. 조건이 돌아와도 걷지 않는다.
+void expect_walk_request_cancelled(const Edit& bad, const std::string& name) {
+  Rig rig;
+  rig.request(Mode::Stand);
+  ASSERT_EQ(rig.run_until(State::Stand).status.state, State::Stand);
+  rig.run(10);
+  rig.request(Mode::Walk);
+  const TickOutput out = rig.step(bad);
+  EXPECT_EQ(out.status.state, State::Stand) << name;
+  EXPECT_EQ(out.status.goal, Mode::Stand) << name;
+  EXPECT_EQ(out.status.cancelled_request_count, 1u) << name;
+  for (int n = 0; n < 1000; ++n) {
+    const TickOutput later = rig.step();
+    ASSERT_EQ(later.status.state, State::Stand) << name;
+    EXPECT_EQ(later.status.goal, Mode::Stand) << name;
+    EXPECT_EQ(later.status.cancelled_request_count, 1u) << name;
+  }
+}
+
+TEST(CorePolicy, T05_WalkRequestWithoutImuIsCancelled) {
+  expect_walk_request_cancelled([](TickInput& in) { in.imu.age_s = 1.0; }, "IMU 1 s old");
+}
+
+TEST(CorePolicy, T05_WalkRequestBeforePolicyReadyIsCancelled) {
+  expect_walk_request_cancelled([](TickInput& in) { in.policy_ready = false; }, "policy not ready");
+}
+
+// 규칙 3·4: Return 중에 지킨 Walk 요청은 Stand에 닿을 때 판정한다. IMU가 낡았으면 취소한다.
+TEST(CorePolicy, T05_WalkRequestKeptThroughReturnIsCancelled) {
+  const Edit stale = [](TickInput& in) { in.imu.age_s = 1.0; };   // Return에서는 고장이 아니다(2.4절)
+  Rig rig;
+  rig.reach_walk();
+  rig.request(Mode::Stand);
+  rig.run_until(State::Return);
+  rig.request(Mode::Walk);
+  const size_t from = rig.history.size();
+  rig.run_until(State::Stand, stale);
+  const auto& h = rig.history;
+  EXPECT_EQ(state_sequence(h, from), (std::vector<State>{State::Return, State::Stand}));
+  EXPECT_EQ(h.at(from).status.goal, Mode::Walk);   // Return 중에는 목표만 바뀐다
+  EXPECT_EQ(h.back().status.cancelled_request_count, 0u);
+  const TickOutput judged = rig.step(stale);   // Stand의 첫 판정 틱
+  EXPECT_EQ(judged.status.state, State::Stand);
+  EXPECT_EQ(judged.status.goal, Mode::Stand);
+  EXPECT_EQ(judged.status.cancelled_request_count, 1u);
+  for (int n = 0; n < 1000; ++n) {   // IMU가 돌아와도 걷지 않는다
+    const TickOutput later = rig.step();
+    ASSERT_EQ(later.status.state, State::Stand);
+    EXPECT_EQ(later.status.goal, Mode::Stand);
+    EXPECT_EQ(later.status.cancelled_request_count, 1u);
+  }
+}
+
+TEST(CorePolicy, T09_SettleNeedsHalfASecondOfZeroCommand) {
+  Rig rig;
+  walk_at_full_speed(rig);
+  rig.request(Mode::Stand);
+  rig.run_until(State::Return);
+  const auto& h = rig.history;
+  size_t zero = h.size() - 1;   // 명령 0이 시작된 틱
+  while (h.at(zero - 1).status.velocity_command == kZero) --zero;
+  EXPECT_EQ(h.size() - 1 - zero, size_t(std::lround(0.5 / rig.config.dt)));   // 0.5초를 채운 다음 틱에 Return
+  for (size_t k = zero; k + 1 < h.size(); ++k) ASSERT_EQ(h.at(k).status.state, State::Walk) << k;
+}
+
+// T-08에는 첫 정책 결과가 필요하다. 하나도 오지 않으면 기준 자세를 지키다가 policy_late_limit번째 요청의 적용 틱에
+// POLICY_LATE로 Error가 된다. Walk에는 가지 않는다.
+TEST(CorePolicy, T08_NoFirstResultIsPolicyLate) {
+  Rig rig;
+  rig.policy.silent = true;
+  rig.request(Mode::Walk);
+  const TickOutput bad = rig.run_until(State::Error);
+  const auto& h = rig.history;
+  const size_t align = first_of(h, State::AlignJoin);
+  std::vector<size_t> requests;
+  for (size_t k = align; k < h.size(); ++k)
+    if (h.at(k).policy_request) requests.push_back(k);
+  ASSERT_EQ(requests.size(), size_t(rig.config.safety.policy_late_limit));
+  EXPECT_EQ(h.size() - 1, requests.back() + rig.config.policy.apply_delay_ticks);
+  EXPECT_EQ(state_sequence(h, align), (std::vector<State>{State::AlignJoin, State::Error}));
+  EXPECT_EQ(bad.status.fault, Fault::PolicyLate);
+  EXPECT_EQ(bad.status.policy_deadline_miss_count, rig.config.safety.policy_late_limit);
+  expect_damping(bad, rig.config, "PolicyLate");
+  for (size_t k = requests.front(); k + 1 < h.size(); ++k)
+    EXPECT_EQ(targets(h.at(k)), rig.config.policy.default_pose) << "tick " << k;   // 기준 자세를 지킨다
 }
 
 TEST(CorePolicy, StaleResultsAreNeverApplied) {

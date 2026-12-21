@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 
@@ -55,11 +56,31 @@ TEST(CommandFilter, NanAgeIsTimedOut) {
   CommandFilter f(CommandLimits{}); auto c = fresh(); c.vx = 0.4; c.velocity_age_s = std::nan("");
   EXPECT_DOUBLE_EQ(run(f, c, 1000)[0], 0.0);
 }
-TEST(CommandFilter, SignReversalOfEqualMagnitudeUsesAccelLimit) {
+// RateLimiter picks the limit by the sign of the previous value: decelerating down to 0, then accelerating.
+TEST(CommandFilter, SignReversalDeceleratesToZeroThenAccelerates) {
   CommandFilter f(CommandLimits{}); auto c = fresh(); c.vx = 0.4;
-  ASSERT_DOUBLE_EQ(run(f, c, 1000)[0], 0.4);
+  double previous = run(f, c, 1000)[0];
+  ASSERT_DOUBLE_EQ(previous, 0.4);
   c.vx = -0.4;
-  EXPECT_NEAR(run(f, c, 100)[0], 0.268, 1e-9);                       // 0.4 − 0.66 × 0.2 (감속이면 0.136)
+  bool above = false, below = false;
+  for (int k = 0; k < 1000 && previous > -0.4 + 1e-12; ++k) {
+    const double v = f.update(c, true, kDt)[0];
+    const double step = previous > 0 ? -2 * 0.66 * kDt : -0.66 * kDt;   // the last step only reaches -0.4
+    EXPECT_NEAR(v - previous, std::max(step, -0.4 - previous), 1e-12) << "tick " << k << ", from " << previous;
+    above = above || previous > 0;
+    below = below || previous < 0;
+    previous = v;
+  }
+  EXPECT_TRUE(above && below);
+  EXPECT_NEAR(previous, -0.4, 1e-12);
+}
+// The command stops: every axis reaches the "명령 0" of ACCEPTANCE.md 2.1, wz from above its limit.
+TEST(CommandFilter, ReachesExactlyZero) {
+  CommandFilter f(CommandLimits{}); auto c = fresh(); c.vx = 0.4; c.vy = 0.4; c.wz = 0.5236;
+  ASSERT_GT(run(f, c, 1000)[1], 0.4 - 1e-12);
+  c.velocity_age_s = 0.6;
+  const auto out = run(f, c, 400);
+  for (int i = 0; i < 3; ++i) EXPECT_LE(std::abs(out[i]), 1e-6) << "axis " << i;
 }
 TEST(CommandFilter, ResetStartsFromZero) {
   CommandFilter f(CommandLimits{}); auto c = fresh(); c.vx = 0.4;

@@ -3,14 +3,14 @@
 <package format="3">
   <name>quad_policy</name>
   <version>0.1.0</version>
-  <description>관측 조립, 추론 엔진, 출력 변환 라이브러리. ROS 의존 없음</description>
+  <description>관측 조립, 추론 엔진, 출력 변환 라이브러리. ROS 노드 없이 돈다. ONNX Runtime은 onnxruntime_vendor로 받는다</description>
   <maintainer email="70210412+Dongdong351@users.noreply.github.com">Dongdong351</maintainer>
   <license>Proprietary</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
   <depend>yaml-cpp</depend>
   <depend>libssl-dev</depend>
-  <!-- LibTorch (CPU) has no rosdep key: it comes from the PyTorch wheel, see ros2/README.md. -->
+  <depend>onnxruntime_vendor</depend>
 
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>nlohmann-json-dev</test_depend>

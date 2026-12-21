@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdlib>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -20,7 +19,7 @@ using namespace quad_policy;
 
 namespace {
 
-constexpr int kLastActionStart = 330, kHistory = 10;   // c14 layout: last-action term, 10 steps of 12
+constexpr int kLastActionStart = 330, kHistory = 10;   // s92d layout: last-action term, 10 steps of 12
 
 // Returns a fixed action whatever the input; the test changes it through the pointer it keeps.
 struct FakeEngine : Engine {
@@ -65,7 +64,7 @@ float last_action_term(const Policy& p, int step, int i) { return p.last_observa
 
 std::vector<float> observation(const Policy& p) { return {p.last_observation().begin(), p.last_observation().end()}; }
 
-const char* policy_package() { return std::getenv("QUAD_POLICY_PACKAGE"); }
+const fs::path kModel = fs::path(QUAD_MODEL_DIR) / "policy.onnx";
 
 int threads_in_process() {
   int count = 0;
@@ -76,15 +75,15 @@ int threads_in_process() {
 }  // namespace
 
 TEST(Policy, DecodeAppliesScaleDefaultAndLimits) {
-  const Spec spec = c14_spec();
+  const Spec spec = s92d_spec();
   auto [engine, policy] = make(spec);
 
   engine->action.fill(1.0f);
   Result r = policy->step(sample(spec, 1));
   ASSERT_TRUE(r.valid);
   EXPECT_DOUBLE_EQ(r.q_target[0], 0.25);
-  EXPECT_DOUBLE_EQ(r.q_target[1], -0.55);
-  EXPECT_DOUBLE_EQ(r.q_target[2], 0.65);
+  EXPECT_DOUBLE_EQ(r.q_target[1], -0.35);
+  EXPECT_DOUBLE_EQ(r.q_target[2], 0.55);
   for (int i = 0; i < 12; ++i) EXPECT_DOUBLE_EQ(r.q_target[i], spec.default_pose[i] + 0.25) << i;
 
   engine->action.fill(10.0f);
@@ -112,7 +111,7 @@ TEST(Policy, DecodeAppliesScaleDefaultAndLimits) {
 }
 
 TEST(Policy, GainsComeFromSpec) {
-  const Spec spec = c14_spec();
+  const Spec spec = s92d_spec();
   auto [engine, policy] = make(spec);
   const Result r = policy->step(sample(spec, 1));
   ASSERT_TRUE(r.valid);
@@ -122,7 +121,7 @@ TEST(Policy, GainsComeFromSpec) {
 }
 
 TEST(Policy, LastActionFeedsNextObservation) {
-  Spec spec = c14_spec();
+  Spec spec = s92d_spec();
   spec.action_clip = 1.0;   // the observation keeps the clipped action, before scaling
   auto [engine, policy] = make(spec);
   const std::array<float, 12> first = numbered_action(0.2f);   // 0.2 .. 1.3: the last two are above the clip
@@ -140,7 +139,7 @@ TEST(Policy, LastActionFeedsNextObservation) {
 }
 
 TEST(Policy, ResetClearsHistoryAndLastAction) {
-  const Spec spec = c14_spec();
+  const Spec spec = s92d_spec();
   auto [engine, policy] = make(spec);
   engine->action = numbered_action(0.3f);
   ASSERT_TRUE(policy->step(sample(spec, 1)).valid);
@@ -157,7 +156,7 @@ TEST(Policy, ResetClearsHistoryAndLastAction) {
 }
 
 TEST(Policy, NanActionIsInvalidAndStateUnchanged) {
-  const Spec spec = c14_spec();
+  const Spec spec = s92d_spec();
   auto [engine, policy] = make(spec);
   auto [reference_engine, reference_policy] = make(spec);
   engine->action = reference_engine->action = numbered_action(0.1f);
@@ -187,7 +186,7 @@ TEST(Policy, NanActionIsInvalidAndStateUnchanged) {
 }
 
 TEST(Policy, EngineFailureIsInvalid) {
-  const Spec spec = c14_spec();
+  const Spec spec = s92d_spec();
   auto [engine, policy] = make(spec);
   auto [reference_engine, reference_policy] = make(spec);
   engine->action = reference_engine->action = numbered_action(0.1f);
@@ -203,7 +202,7 @@ TEST(Policy, EngineFailureIsInvalid) {
 }
 
 TEST(Policy, NonFiniteInputIsInvalidWithoutInference) {
-  const Spec spec = c14_spec();
+  const Spec spec = s92d_spec();
   auto [engine, policy] = make(spec);
   auto [reference_engine, reference_policy] = make(spec);
   engine->action = reference_engine->action = numbered_action(0.1f);
@@ -230,31 +229,36 @@ TEST(Policy, NonFiniteInputIsInvalidWithoutInference) {
   EXPECT_EQ(observation(*policy), observation(*reference_policy));
 }
 
-// ---- The rest needs the c14 policy package (QUAD_POLICY_PACKAGE). ----
+// ---- The rest runs the s92d model in models/ (QUAD_MODEL_DIR). ----
 
-TEST(PolicyModel, NetworkMatchesFixtureInference) {
-  if (!policy_package()) GTEST_SKIP() << "QUAD_POLICY_PACKAGE not set";
+TEST(PolicyModel, NetworkMatchesPackageInference) {
   std::string error;
-  const auto engine = make_torch_engine(fs::path(policy_package()) / "policy.pt", 450, 12, &error);
+  const auto engine = make_onnx_engine(kModel, 450, 12, &error);
   ASSERT_TRUE(engine) << error;
   const auto& inference = reference()["inference"];
-  ASSERT_EQ(inference["observations"].size(), 3u);
-  for (std::size_t row = 0; row < 3; ++row) {
+  ASSERT_EQ(inference["observations"].size(), 8u);
+  ASSERT_EQ(inference["actions"].size(), 8u);
+  double worst = 0;
+  for (std::size_t row = 0; row < 8; ++row) {
     const auto input = inference["observations"][row].get<std::vector<float>>();
     const auto expected = inference["actions"][row].get<std::vector<float>>();
     ASSERT_EQ(input.size(), 450u);
     ASSERT_EQ(expected.size(), 12u);
     std::array<float, 12> action;
     ASSERT_TRUE(engine->infer(input, action));
-    for (int i = 0; i < 12; ++i) EXPECT_NEAR(action[i], expected[i], 1e-5) << row << " " << i;
+    for (int i = 0; i < 12; ++i) {
+      EXPECT_NEAR(action[i], expected[i], 1e-5) << row << " " << i;   // V-08
+      worst = std::max(worst, double(std::abs(action[i] - expected[i])));
+    }
   }
+  RecordProperty("max_abs_error_action", std::to_string(worst));
+  std::cout << "max |action - expected| = " << worst << "\n";
 }
 
 // The policy runs on its own thread. Its first inference must not start a thread team for all cores.
 TEST(PolicyModel, InferenceOnAnotherThreadUsesOneThread) {
-  if (!policy_package()) GTEST_SKIP() << "QUAD_POLICY_PACKAGE not set";
   std::string error;
-  const auto engine = make_torch_engine(fs::path(policy_package()) / "policy.pt", 450, 12, &error);
+  const auto engine = make_onnx_engine(kModel, 450, 12, &error);
   ASSERT_TRUE(engine) << error;
   const std::vector<float> input(450, 0.1f);
   const int before = threads_in_process();
@@ -271,9 +275,8 @@ TEST(PolicyModel, InferenceOnAnotherThreadUsesOneThread) {
 }
 
 TEST(PolicyModel, FullPathMatchesFixtureTrace) {
-  if (!policy_package()) GTEST_SKIP() << "QUAD_POLICY_PACKAGE not set";
   std::string error;
-  const auto policy = load_policy(QUAD_POLICY_YAML, policy_package(), &error);
+  const auto policy = load_policy(QUAD_POLICY_YAML, QUAD_MODEL_DIR, &error);
   ASSERT_TRUE(policy) << error;
   const auto& trace = reference()["trace"];
   ASSERT_EQ(trace.size(), 40u);
@@ -310,49 +313,49 @@ TEST(PolicyModel, FullPathMatchesFixtureTrace) {
 }
 
 TEST(PolicyModel, HashMismatchFailsToLoad) {
-  if (!policy_package()) GTEST_SKIP() << "QUAD_POLICY_PACKAGE not set";
-  const std::string sha = c14_spec().sha256;
+  const std::string sha = s92d_spec().sha256;
   ASSERT_EQ(sha.size(), 64u);
   const std::string changed = (sha[0] == '0' ? "1" : "0") + sha.substr(1);
   std::string error;
   std::unique_ptr<Policy> policy;
-  EXPECT_NO_THROW(policy = load_policy(edited_yaml("sha256", "sha256: \"" + changed + "\""), policy_package(), &error));
+  EXPECT_NO_THROW(policy = load_policy(edited_yaml("sha256", "sha256: \"" + changed + "\""), QUAD_MODEL_DIR, &error));
   EXPECT_EQ(policy, nullptr);
   EXPECT_NE(error.find("sha256"), std::string::npos) << error;
 }
 
-TEST(PolicyModel, MissingModelFailsToLoad) {
-  if (!policy_package()) GTEST_SKIP() << "QUAD_POLICY_PACKAGE not set";
+TEST(PolicyModel, MissingModelFileNamesThePath) {
   std::string error;
   std::unique_ptr<Policy> policy;
-  EXPECT_NO_THROW(policy = load_policy(QUAD_POLICY_YAML, "/nonexistent/quad_policy_package", &error));
+  EXPECT_NO_THROW(policy = load_policy(QUAD_POLICY_YAML, "/no/such/dir", &error));
   EXPECT_EQ(policy, nullptr);
-  EXPECT_FALSE(error.empty());
+  EXPECT_NE(error.find("/no/such/dir"), std::string::npos) << error;
   // The hash check is skipped when the spec has none; the missing file is still an error.
   error.clear();
-  EXPECT_NO_THROW(policy = load_policy(edited_yaml("sha256", "sha256: \"\""), "/nonexistent/quad_policy_package", &error));
+  EXPECT_NO_THROW(policy = load_policy(edited_yaml("sha256", "sha256: \"\""), "/no/such/dir", &error));
   EXPECT_EQ(policy, nullptr);
-  EXPECT_FALSE(error.empty());
-  EXPECT_NO_THROW(policy = load_policy(QUAD_POLICY_YAML, "/nonexistent/quad_policy_package", nullptr));
+  EXPECT_NE(error.find("/no/such/dir"), std::string::npos) << error;
+  EXPECT_NO_THROW(policy = load_policy(QUAD_POLICY_YAML, "/no/such/dir", nullptr));
 }
 
-TEST(PolicyModel, WrongDimensionFailsToLoad) {
-  if (!policy_package()) GTEST_SKIP() << "QUAD_POLICY_PACKAGE not set";
+TEST(PolicyModel, WrongInputDimensionFailsToLoad) {
   std::string error;
+  EXPECT_EQ(make_onnx_engine(kModel, 449, 12, &error), nullptr);
+  EXPECT_NE(error.find("449"), std::string::npos) << error;
+
+  error.clear();
   std::unique_ptr<Policy> policy;
   // 9 frames: 405 inputs for a 450-input network.
-  EXPECT_NO_THROW(policy = load_policy(edited_yaml("history_length", "history_length: 9"), policy_package(), &error));
+  EXPECT_NO_THROW(policy = load_policy(edited_yaml("history_length", "history_length: 9"), QUAD_MODEL_DIR, &error));
   EXPECT_EQ(policy, nullptr);
   EXPECT_NE(error.find("405"), std::string::npos) << error;
 
   error.clear();
-  EXPECT_EQ(make_torch_engine(fs::path(policy_package()) / "policy.pt", 450, 13, &error), nullptr);
+  EXPECT_EQ(make_onnx_engine(kModel, 450, 13, &error), nullptr);
   EXPECT_NE(error.find("13"), std::string::npos) << error;
 }
 
 TEST(PolicyModel, EmptyHashSkipsCheck) {
-  if (!policy_package()) GTEST_SKIP() << "QUAD_POLICY_PACKAGE not set";
   std::string error;
-  const auto policy = load_policy(edited_yaml("sha256", "sha256: \"\""), policy_package(), &error);
+  const auto policy = load_policy(edited_yaml("sha256", "sha256: \"\""), QUAD_MODEL_DIR, &error);
   EXPECT_NE(policy, nullptr) << error;
 }

@@ -31,6 +31,7 @@ class Core {
   void transition(const TickInput& input);
   void enter(State state, const TickInput& input);
   void enter_error(Fault fault, int joint);
+  void cancel(Mode stay);   // drop the goal request, back to the goal of the state the robot stays in
   void abort_align();
   uint32_t move_ticks(double max_velocity, double max_acceleration) const;   // start_q_ → move_goal_
   Fault apply_policy(const TickInput& input);   // Fault::None, PolicyLate or PolicyInvalid
@@ -38,25 +39,30 @@ class Core {
   Fault motion(const TickInput& input, Command& command);   // Fault::None, or why it failed
   Fault phase_motion(Phase phase, double s, Command& command) const;
   void damping(const TickInput& input, Command& command) const;
+  uint8_t init_waiting(const TickInput& input) const;   // Status::InitWait bits
   bool done() const { return elapsed_ == total_; }
   bool aligning() const { return state_ == State::AlignJoin && segments_[1].phase == Phase::Join; }   // not aborted
+  bool joining() const { return aligning() && elapsed_ >= segments_[0].ticks; }   // the next motion is in phase ②
 
   Config config_;
   SafetyMonitor monitor_;
   CommandFilter filter_;
   std::array<double, 3> velocity_{};   // filtered velocity command
-  uint32_t still_ticks_{};             // consecutive Walk ticks with velocity_ exactly zero (saturates)
+  uint32_t still_ticks_{};             // consecutive Walk ticks with every |velocity_| <= 1e-6 (saturates)
   JointArray stand_pose_{};
   std::array<Vec3, kNumLegs> ready_feet_{};
 
-  State state_{State::Passive};
+  State state_{State::Init};
   Mode goal_{Mode::Passive};
   uint32_t last_sequence_{};
+  uint32_t cancelled_{};   // Status::cancelled_request_count
   Fault fault_{Fault::None}, last_stop_{Fault::None};
   int fault_joint_{-1};
 
   std::array<Segment, 3> segments_{};
   uint32_t elapsed_{}, total_{};   // ticks output in this state, ticks the state lasts (0: no end)
+  uint8_t waiting_{};              // init_waiting() of this tick's input
+  uint32_t init_ok_ticks_{};       // consecutive Init ticks with nothing to wait for
   JointArray start_q_{};           // where the state's trajectory starts
   JointArray move_goal_{};         // where a Move phase ends
   double progress_from_{};         // progress already reported when an align is aborted, so it never falls
