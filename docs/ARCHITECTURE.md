@@ -340,6 +340,8 @@ New decisions are added as rows at the bottom of this table (date in the Topic o
 | Network | Robot Wi-Fi hotspot | Same as past demos; works anywhere without site Wi-Fi |
 | Bridge | rosbridge only | |
 | RViz2 | Removed from the design | RViz2 needs DDS on the client; DDS stays on the Jetson |
+| Joint limits (2026-12-21) | Machine limits: hip roll and hip pitch keep the old values (URDF limit ± 0.1 rad). Knee becomes [0.00, 2.00] rad (mirror for right legs) | Measured on the robot by hand, torque off. Knees have hard stops at about 0.08 and 1.95-1.98 rad. Hips have no hard stop, so software must limit them. Not in the code yet |
+| Joint signs and zero (2026-12-21) | Motor angles are used as joint angles. No sign or zero correction | Same URDF and same mapping as the old Rust controller, which walked on the real robot. The folded pose read on 2026-12-21 matches |
 | Motor CAN timeout (2026-12-21) | The start-up check expects `canTimeout` = 20000 (1 s) on all 12 motors | Read from the robot on 2026-12-21: all 12 motors hold 20000. The value is stored in the motor. The plugin only reads it |
 
 ---
