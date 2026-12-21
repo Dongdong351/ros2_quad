@@ -2,7 +2,9 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -11,8 +13,8 @@
 #include "quad_hardware/robstride.hpp"
 
 // 실기체 하드웨어 플러그인(DESIGN 14). 관절과 IMU를 한 플러그인이 맡는다(HW-01).
-// 이번 범위: 인터페이스, URDF 파라미터, 버스 열기·닫기, 정상 상태의 read()·write().
-// 모터를 켜는 기동 순서는 아직 없다. on_activate는 늘 실패한다.
+// 설정: 기동 검사(다른 프로세스, 응답, 고장, canTimeout). 활성화: enable. 끄기: 댐핑 뒤 정지(DESIGN 14.1).
+// 설정·활성화·끄기는 응답을 기다린다. read()·write()는 기다리지 않는다.
 namespace quad_hardware {
 
 class QuadSystem : public hardware_interface::SystemInterface {
@@ -31,10 +33,9 @@ class QuadSystem : public hardware_interface::SystemInterface {
     std::atomic<uint64_t> rx_invalid{};      // 표준 ID·RTR(CanBus가 버림), 해석 실패, 쓰지 않는 유형
     std::atomic<uint64_t> rx_unknown_motor{};  // 이 버스에 없는 모터 id의 유형 2·21
     std::atomic<uint64_t> rx_error_frames{};
-    std::atomic<uint64_t> host_commands{};   // 우리가 보내지 않은 호스트 명령(HW-20). 이번에는 세기만 한다
+    std::atomic<uint64_t> host_commands{};   // 우리가 보내지 않은 호스트 명령(HW-20). 설정·활성화는 거부한다
     std::atomic<uint64_t> tx_frames{};
-    std::atomic<uint64_t> tx_failed{};       // 유형 1 송신 실패. 버스 고장을 래치한다
-    std::atomic<uint64_t> stop_failed{};     // 고장 버스로 보낸 유형 4의 송신 실패. 세기만 한다
+    std::atomic<uint64_t> tx_failed{};       // 송신 실패. 버스 고장을 래치한다
     std::atomic<uint64_t> read_capped{};     // 상한에 걸려 남기고 돌아온 틱 수
     std::atomic<int> last_errno{};           // 0이면 없음
   };
@@ -46,6 +47,8 @@ class QuadSystem : public hardware_interface::SystemInterface {
     std::atomic<uint64_t> warning_reports{};  // 경고 비트가 있는 유형 21. 무릎 상시 경고 포함(HW-19)
     std::atomic<uint32_t> last_warnings{};
   };
+
+  ~QuadSystem() override;
 
   CallbackReturn on_init(const hardware_interface::HardwareComponentInterfaceParams& params) override;
   CallbackReturn on_configure(const rclcpp_lifecycle::State& previous_state) override;
@@ -78,6 +81,8 @@ class QuadSystem : public hardware_interface::SystemInterface {
     uint8_t feedback_fault{};  // 피드백의 6비트
     bool report_fault{};       // 유형 21 고장 래치(HW-12: 자동으로 풀지 않는다)
     bool fresh{};              // 이번 틱에 피드백을 받았다
+    uint64_t can_timeout_replies{};  // 받은 canTimeout(0x7028) 읽기 응답 수
+    robstride::ParamReadReply can_timeout{};  // 마지막 응답
   };
   struct Bus {
     std::string name;       // <gpio> 이름
@@ -88,15 +93,38 @@ class QuadSystem : public hardware_interface::SystemInterface {
     std::array<int16_t, 256> joint_of_motor{};  // 모터 id → 관절 색인, 없으면 -1
   };
 
+  using Clock = std::chrono::steady_clock;
+
   void close_buses();
   void reset_state();
   void receive(Bus& bus, BusStats& stats, const robstride::Frame& frame);
+  int drain_bus(std::size_t bus, int max_frames);
+  void publish(bool wait);
+  bool send(std::size_t bus, const robstride::Frame& frame);
+
+  // 아래는 설정·활성화·끄기 전용이다. 기다린다. 실시간 경로에서 부르지 않는다.
+  void drain();
+  bool wait_until(Clock::time_point deadline, const std::function<bool()>& done);
+  bool transact(std::size_t joint, const robstride::Frame& request, bool can_timeout_reply, int attempts);
+  std::string ask_all(const std::function<robstride::Frame(const Joint&)>& request, bool can_timeout_reply,
+                      int attempts);
+  std::string bad_motor(std::size_t joint, uint8_t expected_mode) const;
+  std::string bad_motors(uint8_t expected_mode) const;
+  std::string intruders() const;
+  void remember_host_commands();
+  void turn_off();
+  std::string who(const Joint& joint) const;
 
   std::vector<Joint> joints_;
   std::vector<Bus> buses_;
   std::vector<hardware_interface::StateInterface::SharedPtr> imu_;
   std::vector<BusStats> bus_stats_;
   std::vector<JointStats> joint_stats_;
+  double damping_kd_{};
+  uint32_t can_timeout_{};                  // 기대하는 canTimeout 원시 값(SAF-26)
+  std::vector<std::string> other_names_;    // 버스를 쓸 수 있는 다른 프로세스의 이름 후보(HW-20)
+  std::vector<uint64_t> host_commands_seen_;  // 버스별, 마지막으로 확인한 호스트 명령 수
+  bool enabled_{};                          // enable(유형 3)을 보낸 뒤 끄기 전까지 참
 };
 
 }  // namespace quad_hardware

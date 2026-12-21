@@ -75,8 +75,11 @@ DecodeStatus decode_fault_report(const Frame& frame, FaultReport& out) noexcept;
 inline constexpr uint32_t kKneeConstantWarning = 0x20000000;
 
 // 유형 17 응답. 인덱스는 Byte0~1, 값은 Byte4~7, 둘 다 리틀엔디언. 값은 해석하지 않은 32비트다
-// (canTimeout은 uint32). id_bits_23_16은 응답 ID의 bit 23~16 그대로다. 뜻은 매뉴얼 정리에 없다(확인 필요).
-struct ParamReadReply { uint8_t motor_id{}; uint8_t id_bits_23_16{}; uint16_t index{}; uint32_t value{}; };
+// (canTimeout은 uint32). id_bits_23_16은 응답 ID의 bit 23~16, 읽기 상태다: 0x00 성공, 0x01 실패(매뉴얼 4.1.6
+// Reply frame). 0이 아니면 value를 믿지 않는다.
+struct ParamReadReply {
+  uint8_t motor_id{}; uint8_t id_bits_23_16{}; uint16_t index{}; uint32_t value{};
+  bool read_ok() const noexcept { return id_bits_23_16 == 0; } };
 DecodeStatus decode_param_read(const Frame& frame, ParamReadReply& out) noexcept;
 
 }  // namespace quad_hardware::robstride

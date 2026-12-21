@@ -45,11 +45,11 @@
 - [x] Jetson에 저장소 받기와 빌드(2026-12-21): `~/ros2_quad`, `feat/quad-hardware`. `colcon build --packages-up-to quad_hardware --parallel-workers 2` 34초, 시험 25개 통과. Jetson: Ubuntu 24.04, Jazzy, aarch64
 
 ### 3.2 `quad_hardware` 플러그인 (DESIGN 14절, 요구사항 HW-01~20, IMU-01~07)
-- [ ] `hardware_interface::SystemInterface` 플러그인. 관절 12개 상태 7개·명령 5개(HW-03)
-- [ ] **`bus_{FL,FR,RL,RR}/fault` 상태 인터페이스**. 없으면 `quad_controller`가 활성화되지 않는다(`quad_controller.cpp:97-98`)
-- [ ] SocketCAN `can2`~`can5` 비차단 입출력(HW-04, HW-06). 송신 실패는 버스 고장으로 올린다(14.3). 버스 끊김은 "응답 없음 → 송신 대기열 참(ENOBUFS)" 순서로 온다(`b-hardware-map.md` 5절 7번)
-- [ ] 수명주기 순서: 버스 4개 열기·12개 응답 확인(HW-10) → disable → `run_mode` → 고장 확인(HW-11, HW-12) → 기계 한계 확인(HW-13, **W-1 실측 전에는 실기에서 끈다**) → 목표각을 실측각으로, kp 0(HW-14) → enable 확인(HW-15). 끌 때 댐핑 후 disable(HW-16)
-- [ ] 기동 거부(V-20): 모터 무응답, 남은 고장, `canTimeout` 꺼짐(**모터 기본값이 0 = 꺼짐**, SAF-26), 다른 프로세스의 CAN 사용(HW-20)
+- [x] `hardware_interface::SystemInterface` 플러그인. 관절 12개 상태 7개·명령 5개(HW-03) (2026-12-21 구현, `vcan` 시험 통과. 실기체 미확인)
+- [x] **`bus_{FL,FR,RL,RR}/fault` 상태 인터페이스**. 없으면 `quad_controller`가 활성화되지 않는다(`quad_controller.cpp:97-98`) (2026-12-21 구현, `vcan` 시험 통과. 실기체 미확인)
+- [x] SocketCAN `can2`~`can5` 비차단 입출력(HW-04, HW-06). 송신 실패는 버스 고장으로 올린다(14.3). 버스 끊김은 "응답 없음 → 송신 대기열 참(ENOBUFS)" 순서로 온다(`b-hardware-map.md` 5절 7번) (2026-12-21 구현, `vcan` 시험 통과. 실기체 미확인)
+- [x] 수명주기 순서: 버스 4개 열기·12개 응답 확인(HW-10) → disable → `run_mode` → 고장 확인(HW-11, HW-12) → 기계 한계 확인(HW-13, **W-1 실측 전에는 실기에서 끈다**) → 목표각을 실측각으로, kp 0(HW-14) → enable 확인(HW-15). 끌 때 댐핑 후 disable(HW-16) (2026-12-21 구현, `vcan` 시험 통과. 실기체 미확인)
+- [x] 기동 거부(V-20): 모터 무응답, 남은 고장, `canTimeout` 꺼짐(**모터 기본값이 0 = 꺼짐**, SAF-26), 다른 프로세스의 CAN 사용(HW-20) (2026-12-21 구현, `vcan` 시험 통과. 실기체 미확인)
 - [ ] iAHRS: `/dev/iahrs`, 921600 bps, 루프 밖 스레드(IMU-01). 실행 중 설정 명령만(IMU-03). 사원수 wxyz(W-11 임시)
 - [ ] 무릎 상시 경고 `0x20000000`은 고장 아님(HW-19). `/diagnostics`에 버스·IMU 통계(HW-18, IMU-07)
 - [ ] 가상 CAN(`vcan`)으로 위 동작과 V-20 네 경우 재현(절차서 0단계)

@@ -1,12 +1,19 @@
 #include <gtest/gtest.h>
 
 #include <linux/can/error.h>
+#include <signal.h>
+#include <sys/prctl.h>
+#include <sys/wait.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdarg>
+#include <cstdio>
 #include <functional>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <sstream>
 
@@ -15,6 +22,7 @@
 #include "pluginlib/class_loader.hpp"
 #include "quad_hardware/quad_system.hpp"
 #include "rclcpp/rclcpp.hpp"
+#include "rcutils/logging.h"
 
 using namespace std::chrono_literals;
 using hardware_interface::CallbackReturn;
@@ -24,6 +32,7 @@ namespace rs = quad_hardware::robstride;
 namespace {
 using Clock = std::chrono::steady_clock;
 constexpr double kInf = std::numeric_limits<double>::infinity();
+const rclcpp_lifecycle::State kState;
 
 // quad_controller.cpp의 kStates, kCommands, kImuStates와 같다(DESIGN 10).
 const std::vector<std::string> kStates = {"position", "velocity", "effort", "temperature", "fault", "mode", "age"};
@@ -40,6 +49,8 @@ struct Spec {
   std::vector<std::pair<std::string, std::string>> buses;  // gpio 이름, interface
   std::vector<JointSpec> joints;
   std::string damping_kd{"5.0"};
+  std::string can_timeout{"20000"};
+  std::string other_names;  // 비면 파라미터를 넣지 않는다
   std::vector<std::string> joint_states{kStates}, joint_commands{kCommands}, imu_states{kImu}, bus_states{"fault"};
   std::string extra;  // <ros2_control> 안에 덧붙일 것
 };
@@ -56,6 +67,7 @@ Spec normal_spec() {
   }
   return s;
 }
+rs::Model model_of(uint8_t id) { return (id - 1) % 3 == 0 ? rs::Model::RS03 : rs::Model::RS04; }
 
 std::string urdf(const Spec& s) {
   std::ostringstream o;
@@ -66,6 +78,8 @@ std::string urdf(const Spec& s) {
       << "<limit lower=\"-12\" upper=\"12\" effort=\"120\" velocity=\"20\"/></joint>";
   o << "<ros2_control name=\"quad\" type=\"system\"><hardware><plugin>quad_hardware/QuadSystem</plugin>";
   if (!s.damping_kd.empty()) o << "<param name=\"damping_kd\">" << s.damping_kd << "</param>";
+  if (!s.can_timeout.empty()) o << "<param name=\"can_timeout\">" << s.can_timeout << "</param>";
+  if (!s.other_names.empty()) o << "<param name=\"other_controller_names\">" << s.other_names << "</param>";
   o << "</hardware>";
   for (const auto& j : s.joints) {
     o << "<joint name=\"" << j.name << "\">";
@@ -107,10 +121,12 @@ struct Plugin {
     return r;
   }
   double state(const std::string& name) const { return states.at(name)->get_optional<double>().value(); }
+  double command(const std::string& name) const { return commands.at(name)->get_optional<double>().value(); }
   void command(const std::string& joint, std::array<double, 5> v) {
     for (int k = 0; k < 5; ++k) ASSERT_TRUE(commands.at(joint + "/" + kCommands[k])->set_value(v[k]));
   }
-  CallbackReturn configure() { return sys->on_configure(rclcpp_lifecycle::State()); }
+  CallbackReturn configure() { return sys->on_configure(kState); }
+  CallbackReturn activate() { return sys->on_activate(kState); }
   void read() { ASSERT_EQ(sys->read(rclcpp::Time(), rclcpp::Duration(0, 2000000)), hardware_interface::return_type::OK); }
   void write() { ASSERT_EQ(sys->write(rclcpp::Time(), rclcpp::Duration(0, 2000000)), hardware_interface::return_type::OK); }
 };
@@ -131,17 +147,63 @@ can_frame bus_off() {
   cf.len = 8;
   return cf;
 }
+// 다른 프로세스가 모터 1에게 보내는 운전 제어(목적지가 호스트가 아니다)
+can_frame host_command(uint8_t target) { return fake::ext((1u << 24) | (0x8000u << 8) | target); }
 
 uint32_t eff_id(const can_frame& cf) { return cf.can_id & CAN_EFF_MASK; }
+uint32_t type_of(const can_frame& cf) { return eff_id(cf) >> 24; }
+uint8_t target_of(const can_frame& cf) { return eff_id(cf) & 0xFF; }
 rs::Frame to_frame(const can_frame& cf) {
   rs::Frame f{eff_id(cf), cf.len, {}};
   std::memcpy(f.data.data(), cf.data, 8);
   return f;
 }
+bool same(const can_frame& cf, const rs::Frame& f) {
+  return eff_id(cf) == f.id && std::memcmp(cf.data, f.data.data(), 8) == 0;
+}
+rs::Frame damping_frame(uint8_t id, double q, double kd = 5.0) {
+  rs::Frame f;
+  EXPECT_EQ(rs::encode_operation(model_of(id), id, {q, 0, 0, 0, kd}, f), rs::EncodeStatus::Ok);
+  return f;
+}
+
+// rclcpp 로그를 가로채 문구를 확인한다. 원래 출력기도 그대로 부른다.
+std::mutex g_log_mutex;
+std::string g_log;
+rcutils_logging_output_handler_t g_old_handler = nullptr;
+void capture_log(const rcutils_log_location_t* location, int severity, const char* name,
+                 rcutils_time_point_value_t timestamp, const char* format, va_list* args) {
+  va_list copy;
+  va_copy(copy, *args);
+  char text[16384];
+  std::vsnprintf(text, sizeof(text), format, copy);
+  va_end(copy);
+  {
+    std::lock_guard lock(g_log_mutex);
+    g_log += text;
+    g_log += "\n";
+  }
+  if (g_old_handler) g_old_handler(location, severity, name, timestamp, format, args);
+}
+struct LogCapture {
+  LogCapture() {
+    std::ignore = rcutils_logging_initialize();
+    g_old_handler = rcutils_logging_get_output_handler();
+    rcutils_logging_set_output_handler(capture_log);
+    std::lock_guard lock(g_log_mutex);
+    g_log.clear();
+  }
+  ~LogCapture() { rcutils_logging_set_output_handler(g_old_handler); }
+  std::string text() const {
+    std::lock_guard lock(g_log_mutex);
+    return g_log;
+  }
+};
 
 // ---- vcan 위의 시험 ----
 
-class QuadSystemVcan : public ::testing::Test {
+// 가짜 모터 12개(버스당 3개)와 init만 한 플러그인. 설정은 시험이 한다.
+class VcanBase : public ::testing::Test {
  protected:
   void SetUp() override {
     for (const auto& bus : kVcan)
@@ -154,32 +216,61 @@ class QuadSystemVcan : public ::testing::Test {
       motors.push_back(std::make_unique<fake::FakeMotors>(kVcan[leg], m));
       ASSERT_TRUE(motors.back()->ok());
     }
-    ASSERT_EQ(plugin.init(normal_spec()), CallbackReturn::SUCCESS);
-    ASSERT_EQ(plugin.configure(), CallbackReturn::SUCCESS);
-    for (const auto& j : normal_spec().joints) plugin.command(j.name, {0, 0, 0, 0, 1});
+    base.assign(4, 0);
+    ASSERT_EQ(plugin.init(spec), CallbackReturn::SUCCESS);
   }
 
-  // 13. 안전 고정: 플러그인이 낸 프레임은 유형 1(이 버스의 모터에게)과 유형 4(Byte0 = 0, 고장 해제 없음)뿐이다.
+  // 안전 고정(HW-09): 플러그인이 낸 프레임은 표의 다섯 가지뿐이고, 유형 3은 기동 검사를 통과한 모터에게만 갔다.
   void TearDown() override {
+    plugin.sys.reset();  // 소멸자의 끄기도 기록에 남게 가짜 모터보다 먼저 없앤다
     for (std::size_t leg = 0; leg < motors.size(); ++leg) {
       motors[leg]->stop();
-      for (const auto& cf : motors[leg]->received()) {
+      for (const auto& cf : motors[leg]->frames()) {
         EXPECT_TRUE(cf.can_id & CAN_EFF_FLAG);
         EXPECT_FALSE(cf.can_id & (CAN_RTR_FLAG | CAN_ERR_FLAG));
         EXPECT_EQ(cf.len, 8);
-        const uint32_t id = eff_id(cf);
-        const uint32_t type = id >> 24;
-        EXPECT_TRUE(type == 1 || type == 4) << "유형 " << type;
-        if (type == 4) {
-          EXPECT_EQ(cf.data[0], 0) << "고장 해제";
+        const uint8_t target = target_of(cf);
+        ASSERT_TRUE(target >= 3 * leg + 1 && target <= 3 * leg + 3) << "다른 버스의 모터 " << int{target};
+        switch (type_of(cf)) {
+          case 1: break;
+          case 3: EXPECT_TRUE(same(cf, rs::encode_enable(target))); break;
+          case 4: EXPECT_TRUE(same(cf, rs::encode_stop(target))) << "정지의 데이터가 0이 아니다(고장 해제)"; break;
+          case 17: EXPECT_TRUE(same(cf, rs::encode_read_can_timeout(target))) << "0x7028 아닌 읽기"; break;
+          case 18: EXPECT_TRUE(same(cf, rs::encode_run_mode_operation(target))) << "run_mode = 0 아닌 쓰기"; break;
+          default: ADD_FAILURE() << "허용되지 않은 유형 " << type_of(cf);
         }
-        const uint32_t target = id & 0xFF;
-        EXPECT_TRUE(target >= 3 * leg + 1 && target <= 3 * leg + 3) << "다른 버스의 모터 " << target;
       }
+      EXPECT_TRUE(motors[leg]->bad_enables().empty()) << "기동 검사를 통과하지 않은 모터에 enable";
     }
   }
 
-  std::vector<can_frame> frames(std::size_t leg) { return motors[leg]->received(); }
+  fake::FakeMotors& bus_of(uint8_t id) { return *motors[(id - 1) / 3]; }
+  void set(uint8_t id, const fake::Motor& m) { bus_of(id).set(id, m); }
+  // 기준점(mark) 뒤에 그 버스가 받은 프레임
+  void mark() {
+    for (std::size_t leg = 0; leg < 4; ++leg) base[leg] = motors[leg]->frames().size();
+  }
+  std::vector<can_frame> frames(std::size_t leg) {
+    auto all = motors[leg]->frames();
+    return {all.begin() + static_cast<std::ptrdiff_t>(std::min(base[leg], all.size())), all.end()};
+  }
+  std::vector<can_frame> frames_to(uint8_t id) {
+    std::vector<can_frame> out;
+    for (const auto& cf : frames((id - 1) / 3))
+      if (target_of(cf) == id) out.push_back(cf);
+    return out;
+  }
+  std::vector<uint32_t> types_to(uint8_t id) {
+    std::vector<uint32_t> out;
+    for (const auto& cf : frames_to(id)) out.push_back(type_of(cf));
+    return out;
+  }
+  std::size_t count_type(uint32_t type) {
+    std::size_t n = 0;
+    for (std::size_t leg = 0; leg < 4; ++leg)
+      for (const auto& cf : frames(leg)) n += type_of(cf) == type;
+    return n;
+  }
   std::size_t replies() {
     std::size_t n = 0;
     for (const auto& m : motors) n += m->replies();
@@ -193,45 +284,73 @@ class QuadSystemVcan : public ::testing::Test {
     std::this_thread::sleep_for(5ms);
     plugin.read();
   }
-  void silence(uint8_t id) { motors[(id - 1) / 3]->set(id, {.reply = false}); }
 
+  Spec spec = normal_spec();
   std::vector<std::unique_ptr<fake::FakeMotors>> motors;
+  std::vector<std::size_t> base;
   Plugin plugin;
+};
+
+// 설정을 마친 상태에서 시작한다. read()·write() 시험용.
+class QuadSystemVcan : public VcanBase {
+ protected:
+  void SetUp() override {
+    VcanBase::SetUp();
+    if (IsSkipped() || HasFatalFailure()) return;
+    ASSERT_EQ(plugin.configure(), CallbackReturn::SUCCESS);
+    for (const auto& j : spec.joints) plugin.command(j.name, {0, 0, 0, 0, 1});
+    mark();
+  }
+  void silence(uint8_t id) { set(id, {.reply = false}); }
 };
 
 // 3. 다시 설정하면 소켓을 새로 열고 래치와 상태를 지운다
 TEST_F(QuadSystemVcan, ReconfigureSucceeds) {
   tick();
   EXPECT_EQ(plugin.state("FL_hip_roll/age"), 0);
-  EXPECT_EQ(plugin.sys->on_cleanup(rclcpp_lifecycle::State()), CallbackReturn::SUCCESS);
+  EXPECT_EQ(plugin.sys->on_cleanup(kState), CallbackReturn::SUCCESS);
   EXPECT_EQ(plugin.configure(), CallbackReturn::SUCCESS);
-  EXPECT_EQ(plugin.state("FL_hip_roll/age"), kInf);
+  EXPECT_EQ(plugin.state("FL_hip_roll/age"), 0);
   tick();
   EXPECT_EQ(plugin.state("FL_hip_roll/age"), 0);
 }
 
-// 피드백 전: 도착하지 않은 관절(age +무한대, 값 NaN), IMU는 가짜 자세 없이 NaN, 버스 정상
-TEST_F(QuadSystemVcan, InitialStateIsNotArrived) {
-  for (const auto& j : normal_spec().joints) {
+// 설정이 끝나면 피드백이 반영되어 있다(모드 Reset). IMU는 가짜 자세 없이 NaN, 버스 정상
+TEST_F(QuadSystemVcan, StateAfterConfigure) {
+  for (const auto& j : spec.joints) {
+    EXPECT_EQ(plugin.state(j.name + "/age"), 0) << j.name;
+    EXPECT_EQ(plugin.state(j.name + "/fault"), 0) << j.name;
+    EXPECT_EQ(plugin.state(j.name + "/mode"), 0) << j.name;
+    EXPECT_NEAR(plugin.state(j.name + "/position"), 0.0, 1e-3) << j.name;
+    EXPECT_EQ(plugin.state(j.name + "/temperature"), 25.0) << j.name;
+  }
+  for (std::size_t k = 0; k + 1 < kImu.size(); ++k) EXPECT_TRUE(std::isnan(plugin.state("imu/" + kImu[k])));
+  EXPECT_EQ(plugin.state("imu/age"), kInf);
+  for (const auto& leg : kLegs) EXPECT_EQ(plugin.state("bus_" + leg + "/fault"), 0);
+  plugin.read();
+  EXPECT_EQ(plugin.state("imu/age"), kInf);
+  EXPECT_EQ(plugin.state("FL_hip_roll/age"), 1);
+}
+
+// 피드백을 한 번도 받지 못하면 "아직 도착하지 않음"(age +무한대, 값 NaN)
+TEST_F(VcanBase, NotArrivedBeforeFeedback) {
+  for (uint8_t id = 1; id <= 12; ++id) set(id, {.reply = false});
+  EXPECT_EQ(plugin.configure(), CallbackReturn::ERROR);
+  for (const auto& j : spec.joints) {
     EXPECT_EQ(plugin.state(j.name + "/age"), kInf);
     EXPECT_EQ(plugin.state(j.name + "/fault"), 0);
     for (const char* k : {"position", "velocity", "effort", "temperature", "mode"})
       EXPECT_TRUE(std::isnan(plugin.state(j.name + "/" + k))) << j.name << "/" << k;
   }
-  for (std::size_t k = 0; k + 1 < kImu.size(); ++k) EXPECT_TRUE(std::isnan(plugin.state("imu/" + kImu[k])));
   EXPECT_EQ(plugin.state("imu/age"), kInf);
-  for (const auto& leg : kLegs) EXPECT_EQ(plugin.state("bus_" + leg + "/fault"), 0);
-  // 읽어도 IMU는 그대로다
-  plugin.read();
-  EXPECT_EQ(plugin.state("imu/age"), kInf);
-  EXPECT_EQ(plugin.state("FL_hip_roll/age"), kInf);
 }
 
 // 4. 피드백 값, age 0, 없으면 1씩, 다시 오면 0
 TEST_F(QuadSystemVcan, FeedbackUpdatesStateAndAge) {
   const fake::Motor m{.reply = true, .position = 0x9000, .velocity = 0x7000, .torque = 0x8100, .temperature = 345,
                       .mode = 2, .fault = 0x05};
-  motors[3]->set(12, m);  // RR_knee_pitch, RS04
+  set(12, m);  // RR_knee_pitch, RS04
+  const uint64_t before = plugin.sys->joint_stats(11).feedback;
   tick();
   rs::Feedback fb;
   ASSERT_EQ(rs::decode_feedback(to_frame(fake::feedback_frame(12, m)), rs::Model::RS04, fb), rs::DecodeStatus::Ok);
@@ -241,8 +360,8 @@ TEST_F(QuadSystemVcan, FeedbackUpdatesStateAndAge) {
   EXPECT_EQ(plugin.state("RR_knee_pitch/temperature"), 34.5);
   EXPECT_EQ(plugin.state("RR_knee_pitch/mode"), 2);
   EXPECT_EQ(plugin.state("RR_knee_pitch/fault"), 0x05);
-  for (const auto& j : normal_spec().joints) EXPECT_EQ(plugin.state(j.name + "/age"), 0) << j.name;
-  EXPECT_EQ(plugin.sys->joint_stats(11).feedback, 1u);
+  for (const auto& j : spec.joints) EXPECT_EQ(plugin.state(j.name + "/age"), 0) << j.name;
+  EXPECT_EQ(plugin.sys->joint_stats(11).feedback, before + 1);
 
   silence(12);
   for (int t = 1; t <= 3; ++t) {
@@ -251,37 +370,39 @@ TEST_F(QuadSystemVcan, FeedbackUpdatesStateAndAge) {
     EXPECT_EQ(plugin.state("RR_knee_pitch/position"), fb.position);  // 마지막 값을 지킨다
     EXPECT_EQ(plugin.state("RR_hip_pitch/age"), 0);
   }
-  motors[3]->set(12, m);
+  set(12, m);
   tick();
   EXPECT_EQ(plugin.state("RR_knee_pitch/age"), 0);
 }
 
 // 5. 다른 버스의 모터 id와 없는 id는 반영하지 않고 센다
 TEST_F(QuadSystemVcan, ForeignMotorIdIsCounted) {
+  const uint64_t rx = plugin.sys->bus_stats(0).rx_frames;
   ASSERT_EQ(motors[0]->send(fake::feedback_frame(4, {})), 0);   // FR_hip_roll의 id가 bus_FL에
   ASSERT_EQ(motors[0]->send(fake::feedback_frame(99, {})), 0);
   ASSERT_EQ(motors[0]->send(fake::fault_report_frame(5, 1, 0)), 0);
   std::this_thread::sleep_for(5ms);
   plugin.read();
   EXPECT_EQ(plugin.sys->bus_stats(0).rx_unknown_motor, 3u);
-  EXPECT_EQ(plugin.sys->bus_stats(0).rx_frames, 3u);
-  EXPECT_EQ(plugin.state("FR_hip_roll/age"), kInf);
+  EXPECT_EQ(plugin.sys->bus_stats(0).rx_frames, rx + 3);
+  EXPECT_EQ(plugin.state("FR_hip_roll/age"), 1);
   EXPECT_EQ(plugin.state("FR_hip_pitch/fault"), 0);
-  EXPECT_EQ(plugin.state("FL_hip_roll/age"), kInf);
+  EXPECT_EQ(plugin.state("FL_hip_roll/age"), 1);
 }
 
-// 해석 실패(길이 3)와 호스트 명령은 버리고 센다
+// 해석 실패(길이 3)와 호스트 명령은 버리고 센다. 실행 중에는 세기만 한다
 TEST_F(QuadSystemVcan, BadFramesAndHostCommandsAreCounted) {
+  const uint64_t invalid = plugin.sys->bus_stats(0).rx_invalid;
   can_frame short_fb = fake::feedback_frame(1, {});
   short_fb.len = 3;
   ASSERT_EQ(motors[0]->send(short_fb), 0);
-  ASSERT_EQ(motors[0]->send(fake::ext((1u << 24) | (0x8000u << 8) | 2)), 0);  // 다른 프로세스의 운전 제어
+  ASSERT_EQ(motors[0]->send(host_command(2)), 0);
   std::this_thread::sleep_for(5ms);
   plugin.read();
-  EXPECT_EQ(plugin.sys->bus_stats(0).rx_invalid, 1u);
+  EXPECT_EQ(plugin.sys->bus_stats(0).rx_invalid, invalid + 1);
   EXPECT_EQ(plugin.sys->bus_stats(0).host_commands, 1u);
-  EXPECT_EQ(plugin.state("FL_hip_roll/age"), kInf);
-  EXPECT_EQ(plugin.state("bus_FL/fault"), 0);  // 이번에는 세기만 한다
+  EXPECT_EQ(plugin.state("FL_hip_roll/age"), 1);
+  EXPECT_EQ(plugin.state("bus_FL/fault"), 0);
 }
 
 // 6. 유형 21 고장은 0x40으로 래치, 경고는 fault를 바꾸지 않는다
@@ -306,7 +427,7 @@ TEST_F(QuadSystemVcan, FaultReportLatchesWarningsDoNot) {
     EXPECT_EQ(plugin.state("FR_hip_pitch/age"), 0);
     EXPECT_EQ(plugin.state("RR_knee_pitch/fault"), 0);
   }
-  motors[1]->set(5, {.fault = 0x02});
+  set(5, {.fault = 0x02});
   tick();
   EXPECT_EQ(plugin.state("FR_hip_pitch/fault"), 0x42);
 }
@@ -323,22 +444,24 @@ TEST_F(QuadSystemVcan, ErrorFrameLatchesThatBus) {
   plugin.read();
   plugin.read();
   EXPECT_EQ(plugin.state("bus_RL/fault"), 1);
-  plugin.sys->on_cleanup(rclcpp_lifecycle::State());
+  EXPECT_EQ(plugin.activate(), CallbackReturn::ERROR);  // 래치된 버스가 있으면 켜지 않는다
+  EXPECT_EQ(count_type(3), 0u);
+  plugin.sys->on_cleanup(kState);
   ASSERT_EQ(plugin.configure(), CallbackReturn::SUCCESS);
   EXPECT_EQ(plugin.state("bus_RL/fault"), 0);
 }
 
 // 8. 유형 1 프레임이 encode_operation과 바이트 단위로 같고 올바른 버스로 간다
 TEST_F(QuadSystemVcan, WriteMatchesEncoder) {
-  const auto spec = normal_spec();
   std::map<uint32_t, rs::Frame> expect;
+  std::vector<uint64_t> tx;
+  for (std::size_t b = 0; b < 4; ++b) tx.push_back(plugin.sys->bus_stats(b).tx_frames);
   for (std::size_t i = 0; i < spec.joints.size(); ++i) {
     const double x = static_cast<double>(i);
     const std::array<double, 5> c{0.1 * x - 0.5, 0.5 - 0.1 * x, 1.0 + x, 10.0 + 7 * x, 1.0 + 0.3 * x};
     plugin.command(spec.joints[i].name, c);
     rs::Frame f;
-    ASSERT_EQ(rs::encode_operation(spec.joints[i].model == "RS03" ? rs::Model::RS03 : rs::Model::RS04,
-                                   uint8_t(i + 1), {c[0], c[1], c[2], c[3], c[4]}, f),
+    ASSERT_EQ(rs::encode_operation(model_of(uint8_t(i + 1)), uint8_t(i + 1), {c[0], c[1], c[2], c[3], c[4]}, f),
               rs::EncodeStatus::Ok);
     expect[i + 1] = f;
   }
@@ -347,16 +470,10 @@ TEST_F(QuadSystemVcan, WriteMatchesEncoder) {
     ASSERT_TRUE(wait_until([&] { return frames(leg).size() >= 3; })) << leg;
     const auto got = frames(leg);
     ASSERT_EQ(got.size(), 3u);
-    for (const auto& cf : got) {
-      const rs::Frame& e = expect.at(eff_id(cf) & 0xFF);
-      EXPECT_EQ(eff_id(cf), e.id);
-      EXPECT_EQ(std::memcmp(cf.data, e.data.data(), 8), 0);
-      EXPECT_GE(eff_id(cf) & 0xFF, 3 * leg + 1);
-      EXPECT_LE(eff_id(cf) & 0xFF, 3 * leg + 3);
-    }
+    for (const auto& cf : got) EXPECT_TRUE(same(cf, expect.at(target_of(cf))));
   }
   for (std::size_t i = 0; i < 12; ++i) EXPECT_EQ(plugin.sys->joint_stats(i).rejected_commands, 0u);
-  for (std::size_t b = 0; b < 4; ++b) EXPECT_EQ(plugin.sys->bus_stats(b).tx_frames, 3u);
+  for (std::size_t b = 0; b < 4; ++b) EXPECT_EQ(plugin.sys->bus_stats(b).tx_frames, tx[b] + 3);
 }
 
 // 9. 비유한값과 범위 밖 명령은 그 관절만 댐핑(kp 0, kd = damping_kd)
@@ -367,23 +484,15 @@ TEST_F(QuadSystemVcan, BadCommandBecomesDamping) {
   plugin.command("RL_hip_pitch", {0, 18, 0, 10, 1});       // id 8, RS04 속도 ±15 밖(RS03이면 안)
   plugin.command("RR_hip_roll", {0, 18, 0, 10, 1});        // id 10, RS03 속도 ±20 안
   plugin.write();
-  std::map<uint32_t, rs::Frame> got;
+  std::map<uint32_t, can_frame> got;
   for (std::size_t leg = 0; leg < 4; ++leg) {
     ASSERT_TRUE(wait_until([&] { return frames(leg).size() >= 3; }));
-    for (const auto& cf : frames(leg)) got[eff_id(cf) & 0xFF] = to_frame(cf);
+    for (const auto& cf : frames(leg)) got[target_of(cf)] = cf;
   }
-  const auto damping = [](rs::Model m, uint8_t id) {
-    rs::Frame f;
-    EXPECT_EQ(rs::encode_operation(m, id, {0, 0, 0, 0, 5.0}, f), rs::EncodeStatus::Ok);
-    return f;
-  };
-  for (const auto& [id, model] : {std::pair{1, rs::Model::RS03}, {6, rs::Model::RS04}, {8, rs::Model::RS04}}) {
-    EXPECT_EQ(got.at(id).id, damping(model, id).id) << id;
-    EXPECT_EQ(got.at(id).data, damping(model, id).data) << id;
-  }
+  for (const uint8_t id : {1, 6, 8}) EXPECT_TRUE(same(got.at(id), damping_frame(id, 0.0))) << int{id};
   rs::Frame ok;
   ASSERT_EQ(rs::encode_operation(rs::Model::RS03, 10, {0, 18, 0, 10, 1}, ok), rs::EncodeStatus::Ok);
-  EXPECT_EQ(got.at(10).data, ok.data);
+  EXPECT_TRUE(same(got.at(10), ok));
   for (std::size_t i = 0; i < 12; ++i)
     EXPECT_EQ(plugin.sys->joint_stats(i).rejected_commands, (i == 0 || i == 5 || i == 7) ? 1u : 0u) << i;
 }
@@ -394,64 +503,306 @@ TEST_F(QuadSystemVcan, LatchedBusGetsStopOnly) {
   std::this_thread::sleep_for(5ms);
   plugin.read();
   ASSERT_EQ(plugin.state("bus_RL/fault"), 1);
+  const uint64_t tx = plugin.sys->bus_stats(2).tx_frames;
   plugin.write();
   plugin.write();
   for (std::size_t leg = 0; leg < 4; ++leg) {
     ASSERT_TRUE(wait_until([&] { return frames(leg).size() >= 6; }));
     for (const auto& f : frames(leg)) {
       if (leg == 2) {
-        const rs::Frame stop = rs::encode_stop(eff_id(f) & 0xFF);
-        EXPECT_EQ(eff_id(f), stop.id);
-        EXPECT_EQ(std::memcmp(f.data, stop.data.data(), 8), 0);
+        EXPECT_TRUE(same(f, rs::encode_stop(target_of(f))));
       } else {
-        EXPECT_EQ(eff_id(f) >> 24, 1u);
+        EXPECT_EQ(type_of(f), 1u);
       }
     }
   }
-  EXPECT_EQ(plugin.sys->bus_stats(2).tx_frames, 6u);
+  EXPECT_EQ(plugin.sys->bus_stats(2).tx_frames, tx + 6);
 }
 
 // 송신 실패 → 그 버스 래치, 같은 버스의 남은 모터는 정지로. vcan은 송신이 실패하지 않으므로 닫힌 소켓(EBADF)으로
 // 흉내 낸다. ENOBUFS(송신 버퍼 참)는 재현하지 못한다.
 TEST_F(QuadSystemVcan, SendFailureLatchesBus) {
-  ASSERT_EQ(plugin.sys->on_cleanup(rclcpp_lifecycle::State()), CallbackReturn::SUCCESS);
+  ASSERT_EQ(plugin.sys->on_cleanup(kState), CallbackReturn::SUCCESS);
   plugin.write();
   for (std::size_t b = 0; b < 4; ++b) {
-    EXPECT_EQ(plugin.sys->bus_stats(b).tx_failed, 1u) << b;    // 첫 모터의 유형 1
-    EXPECT_EQ(plugin.sys->bus_stats(b).stop_failed, 2u) << b;  // 남은 두 모터는 정지
+    EXPECT_EQ(plugin.sys->bus_stats(b).tx_failed, 3u) << b;  // 첫 모터의 유형 1, 남은 두 모터의 정지
     EXPECT_EQ(plugin.sys->bus_stats(b).last_errno, EBADF) << b;
   }
   plugin.write();
-  EXPECT_EQ(plugin.sys->bus_stats(0).tx_failed, 1u);  // 래치된 버스에는 유형 1을 더 보내지 않는다
-  EXPECT_EQ(plugin.sys->bus_stats(0).stop_failed, 5u);
+  EXPECT_EQ(plugin.sys->bus_stats(0).tx_failed, 6u);
   plugin.read();
   for (const auto& leg : kLegs) EXPECT_EQ(plugin.state("bus_" + leg + "/fault"), 1) << leg;
+  for (std::size_t leg = 0; leg < 4; ++leg) EXPECT_TRUE(frames(leg).empty());
 }
 
 // 11. 한 번의 read()는 버스당 상한까지만 꺼낸다
 TEST_F(QuadSystemVcan, ReadStopsAtPerBusCap) {
   constexpr int kExtra = 10;
+  const uint64_t rx0 = plugin.sys->bus_stats(0).rx_frames, rx1 = plugin.sys->bus_stats(1).rx_frames;
   for (int i = 0; i < QuadSystem::kMaxFramesPerBusPerTick + kExtra; ++i)
     ASSERT_EQ(motors[0]->send(fake::feedback_frame(1, {})), 0);
   ASSERT_EQ(motors[1]->send(fake::feedback_frame(4, {})), 0);
   std::this_thread::sleep_for(20ms);
   plugin.read();
-  EXPECT_EQ(plugin.sys->bus_stats(0).rx_frames, uint64_t(QuadSystem::kMaxFramesPerBusPerTick));
+  EXPECT_EQ(plugin.sys->bus_stats(0).rx_frames, rx0 + QuadSystem::kMaxFramesPerBusPerTick);
   EXPECT_EQ(plugin.sys->bus_stats(0).read_capped, 1u);
-  EXPECT_EQ(plugin.sys->bus_stats(1).rx_frames, 1u);  // 다른 버스는 그대로 읽는다
+  EXPECT_EQ(plugin.sys->bus_stats(1).rx_frames, rx1 + 1);  // 다른 버스는 그대로 읽는다
   EXPECT_EQ(plugin.state("FR_hip_roll/age"), 0);
   plugin.read();
-  EXPECT_EQ(plugin.sys->bus_stats(0).rx_frames, uint64_t(QuadSystem::kMaxFramesPerBusPerTick + kExtra));
+  EXPECT_EQ(plugin.sys->bus_stats(0).rx_frames, rx0 + QuadSystem::kMaxFramesPerBusPerTick + kExtra);
   EXPECT_EQ(plugin.sys->bus_stats(0).read_capped, 1u);
 }
 
-// 12. 기동 순서가 없으니 활성화는 실패하고 아무것도 보내지 않는다
-TEST_F(QuadSystemVcan, ActivateRefusesAndSendsNothing) {
-  EXPECT_EQ(plugin.sys->on_activate(rclcpp_lifecycle::State()), CallbackReturn::ERROR);
-  EXPECT_EQ(plugin.sys->on_deactivate(rclcpp_lifecycle::State()), CallbackReturn::SUCCESS);
-  EXPECT_EQ(plugin.sys->on_error(rclcpp_lifecycle::State()), CallbackReturn::SUCCESS);
+// ---- 수명주기 ----
+
+// L1. 정상 경로. 모터마다 4 → 18 → 17 → 4 → 1(kp 0) → 3 → 1(kp 0)
+TEST_F(VcanBase, NormalStartup) {
+  set(7, {.position = 0x9000});  // RL_hip_roll은 0이 아닌 각도에 있다
+  auto t0 = Clock::now();
+  ASSERT_EQ(plugin.configure(), CallbackReturn::SUCCESS);
+  const auto configure_ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+  t0 = Clock::now();
+  ASSERT_EQ(plugin.activate(), CallbackReturn::SUCCESS);
+  const auto activate_ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+  std::printf("[시간] 설정 %.1f ms, 활성화 %.1f ms\n", configure_ms, activate_ms);
+
+  for (uint8_t id = 1; id <= 12; ++id) {
+    const auto& j = spec.joints[id - 1].name;
+    EXPECT_EQ(types_to(id), (std::vector<uint32_t>{4, 18, 17, 4, 1, 3, 1})) << int{id};
+    const double q = plugin.state(j + "/position");
+    // HW-14: 명령 = 실측각 댐핑
+    EXPECT_EQ(plugin.command(j + "/position"), q);
+    EXPECT_EQ(plugin.command(j + "/velocity"), 0);
+    EXPECT_EQ(plugin.command(j + "/effort"), 0);
+    EXPECT_EQ(plugin.command(j + "/kp"), 0);
+    EXPECT_EQ(plugin.command(j + "/kd"), 5.0);
+    const auto f = frames_to(id);
+    ASSERT_EQ(f.size(), 7u);
+    EXPECT_TRUE(same(f[4], damping_frame(id, q))) << int{id};  // enable 전: kp 0
+    EXPECT_TRUE(same(f[6], damping_frame(id, q))) << int{id};  // enable 직후: kp 0
+  }
+  rs::Feedback fb;
+  ASSERT_EQ(rs::decode_feedback(to_frame(fake::feedback_frame(7, {.position = 0x9000})), rs::Model::RS03, fb),
+            rs::DecodeStatus::Ok);
+  EXPECT_EQ(plugin.state("RL_hip_roll/position"), fb.position);
+  EXPECT_EQ(plugin.command("RL_hip_roll/position"), fb.position);
+
+  // 제어기가 아무것도 쓰지 않으면 write()는 그 댐핑을 보낸다
+  mark();
+  tick();
+  for (uint8_t id = 1; id <= 12; ++id) {
+    const auto f = frames_to(id);
+    ASSERT_EQ(f.size(), 1u);
+    EXPECT_TRUE(same(f[0], damping_frame(id, plugin.command(spec.joints[id - 1].name + "/position"))));
+    EXPECT_EQ(plugin.state(spec.joints[id - 1].name + "/mode"), 2);
+  }
+
+  mark();
+  t0 = Clock::now();
+  EXPECT_EQ(plugin.sys->on_deactivate(kState), CallbackReturn::SUCCESS);
+  std::printf("[시간] 끄기 %.1f ms\n", std::chrono::duration<double, std::milli>(Clock::now() - t0).count());
+}
+
+// L2 ① 무응답 모터 하나: 그 모터에 정지 요청 정확히 3개, run_mode·enable 없음, 이름이 로그에
+TEST_F(VcanBase, RefusesSilentMotor) {
+  set(5, {.reply = false});
+  LogCapture log;
+  EXPECT_EQ(plugin.configure(), CallbackReturn::ERROR);
+  EXPECT_EQ(types_to(5), (std::vector<uint32_t>{4, 4, 4}));
+  EXPECT_EQ(count_type(3), 0u);
+  EXPECT_EQ(count_type(18), 0u);
+  EXPECT_NE(log.text().find("FR_hip_pitch(bus_FR vcan1 id 5)"), std::string::npos) << log.text();
+}
+
+// L2 ② 남은 고장: 피드백 6비트, 유형 21 고장 각각
+TEST_F(VcanBase, RefusesFeedbackFault) {
+  set(7, {.fault = 0x04});
+  LogCapture log;
+  EXPECT_EQ(plugin.configure(), CallbackReturn::ERROR);
+  EXPECT_EQ(count_type(3), 0u);
+  EXPECT_EQ(count_type(17), 0u);
+  EXPECT_NE(log.text().find("RL_hip_roll(bus_RL vcan2 id 7) 피드백 고장 0x04"), std::string::npos) << log.text();
+}
+
+TEST_F(VcanBase, RefusesFaultReport) {
+  set(8, {.report_faults = 0x10});
+  LogCapture log;
+  EXPECT_EQ(plugin.configure(), CallbackReturn::ERROR);
+  EXPECT_EQ(count_type(3), 0u);
+  EXPECT_NE(log.text().find("RL_hip_pitch(bus_RL vcan2 id 8) 유형 21 고장 0x00000010"), std::string::npos) << log.text();
+}
+
+// L3. 경고만 있는 유형 21(무릎 상시 경고)은 거부 사유가 아니다
+TEST_F(VcanBase, WarningOnlyReportIsAccepted) {
+  for (const uint8_t id : {3, 6, 9, 12}) set(id, {.report_warnings = 0x20000000});
+  ASSERT_EQ(plugin.configure(), CallbackReturn::SUCCESS);
+  EXPECT_EQ(plugin.activate(), CallbackReturn::SUCCESS);
+  EXPECT_GE(plugin.sys->joint_stats(11).warning_reports, 1u);
+}
+
+// L2 ③ canTimeout: 0, 기준과 다름, 읽기 실패. 무엇이 틀렸는지 값과 함께 알린다
+TEST_F(VcanBase, RefusesCanTimeout) {
+  const std::vector<std::pair<fake::Motor, std::string>> cases = {
+      {{.can_timeout = 0}, "FL_hip_pitch(bus_FL vcan0 id 2) 0(꺼짐)"},
+      {{.can_timeout = 12345}, "FL_hip_pitch(bus_FL vcan0 id 2) 12345"},
+      {{.read_status = 1}, "FL_hip_pitch(bus_FL vcan0 id 2) 읽기 실패(상태 1)"},
+  };
+  for (const auto& [m, text] : cases) {
+    set(2, m);
+    LogCapture log;
+    EXPECT_EQ(plugin.configure(), CallbackReturn::ERROR) << text;
+    EXPECT_NE(log.text().find(text), std::string::npos) << log.text();
+    EXPECT_EQ(plugin.sys->on_error(kState), CallbackReturn::SUCCESS);
+  }
+  EXPECT_EQ(count_type(3), 0u);
+  set(2, {});
+  EXPECT_EQ(plugin.configure(), CallbackReturn::SUCCESS);  // L8. 실패 뒤 다시 설정하면 된다
+}
+
+// L2 ④ 다른 프로세스가 호스트 명령을 보내는 중: 아무것도 보내지 않는다
+TEST_F(VcanBase, RefusesWhileAnotherProcessCommands) {
+  std::atomic<bool> done{false};
+  std::thread intruder([&] {
+    while (!done) {
+      motors[2]->send(host_command(7));
+      std::this_thread::sleep_for(5ms);
+    }
+  });
+  LogCapture log;
+  EXPECT_EQ(plugin.configure(), CallbackReturn::ERROR);
+  done = true;
+  intruder.join();
+  for (std::size_t leg = 0; leg < 4; ++leg) EXPECT_TRUE(frames(leg).empty()) << leg;
+  EXPECT_NE(log.text().find("버스: bus_RL(vcan2)"), std::string::npos) << log.text();
+  EXPECT_NE(log.text().find("이름을 찾지 못했다"), std::string::npos) << log.text();
+  EXPECT_EQ(plugin.sys->on_error(kState), CallbackReturn::SUCCESS);  // 켠 적이 없으니 on_error도 보내지 않는다
   std::this_thread::sleep_for(20ms);
   for (std::size_t leg = 0; leg < 4; ++leg) EXPECT_TRUE(frames(leg).empty()) << leg;
+}
+
+// L10. 이름 후보에 있는 프로세스가 돌고 있으면 이름과 pid를 알린다. 그 프로세스를 끄지 않는다
+TEST_F(VcanBase, NamesTheOtherProcess) {
+  struct Child {  // 시험이 띄운 자식만, 시험이 끝낸다
+    pid_t pid = fork();
+    ~Child() {
+      if (pid > 0) {
+        ::kill(pid, SIGKILL);
+        ::waitpid(pid, nullptr, 0);
+      }
+    }
+  } c;
+  const pid_t child = c.pid;
+  ASSERT_GE(child, 0);
+  if (child == 0) {
+    prctl(PR_SET_NAME, "quadfakectl");
+    for (;;) pause();
+  }
+  std::this_thread::sleep_for(50ms);  // 자식이 이름을 바꾼다
+  spec.other_names = "nothere, quadfakectl";
+  Plugin p;
+  ASSERT_EQ(p.init(spec), CallbackReturn::SUCCESS);
+  std::atomic<bool> done{false};
+  std::thread intruder([&] {
+    while (!done) {
+      motors[0]->send(host_command(1));
+      std::this_thread::sleep_for(5ms);
+    }
+  });
+  LogCapture log;
+  EXPECT_EQ(p.configure(), CallbackReturn::ERROR);
+  done = true;
+  intruder.join();
+  EXPECT_EQ(::kill(child, 0), 0) << "플러그인이 그 프로세스를 끄면 안 된다";
+  EXPECT_NE(log.text().find("quadfakectl(pid " + std::to_string(child) + ")"), std::string::npos) << log.text();
+}
+
+// L4. 정지해도 모드 2에 머무는 모터(누가 켜 두었다)
+TEST_F(VcanBase, RefusesMotorThatStaysRunning) {
+  set(3, {.stop_works = false});
+  LogCapture log;
+  EXPECT_EQ(plugin.configure(), CallbackReturn::ERROR);
+  EXPECT_EQ(count_type(3), 0u);
+  EXPECT_NE(log.text().find("FL_knee_pitch(bus_FL vcan0 id 3) 모드 2(기대 0)"), std::string::npos) << log.text();
+}
+
+// L5. enable 뒤 모드가 2가 아니거나 고장이 뜨면 실패하고, 이미 켠 모터를 포함해 모두 댐핑 뒤 정지를 받는다
+TEST_F(VcanBase, EnableFailureTurnsAllOff) {
+  for (const auto& [failing, motor] : {std::pair<uint8_t, fake::Motor>{9, {.enable_works = false}},
+                                       std::pair<uint8_t, fake::Motor>{4, {.fault_on_enable = 0x08}}}) {
+    SCOPED_TRACE(int{failing});
+    set(failing, motor);
+    ASSERT_EQ(plugin.configure(), CallbackReturn::SUCCESS);
+    mark();
+    LogCapture log;
+    EXPECT_EQ(plugin.activate(), CallbackReturn::ERROR);
+    EXPECT_NE(log.text().find("enable 뒤 확인 실패"), std::string::npos) << log.text();
+    for (uint8_t id = 1; id <= 12; ++id) {
+      const auto types = types_to(id);
+      const bool enabled = std::count(types.begin(), types.end(), 3u) == 1;
+      EXPECT_EQ(enabled, id <= failing) << int{id};  // 실패한 모터 뒤로는 enable이 없다
+      // 끝은 댐핑(kp 0) 다음 정지
+      ASSERT_GE(types.size(), 2u) << int{id};
+      const auto f = frames_to(id);
+      const auto stop = std::find_if(f.rbegin(), f.rend(), [](const can_frame& c) { return type_of(c) != 4; });
+      ASSERT_NE(stop, f.rend());
+      EXPECT_EQ(type_of(*stop), 1u) << int{id};
+      EXPECT_EQ(stop->data[4] | stop->data[5], 0) << "kp가 0이 아니다 " << int{id};
+      EXPECT_EQ(type_of(f.back()), 4u) << int{id};
+    }
+    EXPECT_EQ(plugin.sys->on_error(kState), CallbackReturn::SUCCESS);
+    set(failing, {});
+  }
+}
+
+// L6. 설정 뒤 활성화 전에 호스트 명령이 나타나면 거부, enable 없음
+TEST_F(VcanBase, RefusesActivateAfterIntrusion) {
+  ASSERT_EQ(plugin.configure(), CallbackReturn::SUCCESS);
+  mark();
+  ASSERT_EQ(motors[1]->send(host_command(4)), 0);
+  std::this_thread::sleep_for(5ms);
+  LogCapture log;
+  EXPECT_EQ(plugin.activate(), CallbackReturn::ERROR);
+  EXPECT_EQ(count_type(3), 0u);
+  for (std::size_t leg = 0; leg < 4; ++leg) EXPECT_TRUE(frames(leg).empty()) << leg;
+  EXPECT_NE(log.text().find("bus_FR(vcan1)"), std::string::npos) << log.text();
+}
+
+// 활성화 직전 조회에서 고장이 보이면 거부, enable 없음
+TEST_F(VcanBase, RefusesActivateWithNewFault) {
+  ASSERT_EQ(plugin.configure(), CallbackReturn::SUCCESS);
+  set(11, {.fault = 0x01});
+  mark();
+  EXPECT_EQ(plugin.activate(), CallbackReturn::ERROR);
+  EXPECT_EQ(count_type(3), 0u);
+  for (uint8_t id = 1; id <= 12; ++id) EXPECT_EQ(types_to(id), (std::vector<uint32_t>{4})) << int{id};
+}
+
+// L7. 끄기: 모터마다 댐핑(kp 0) 다음 정지. on_deactivate, on_error, on_shutdown, on_cleanup, 소멸자 모두.
+// L8. 비활성화 뒤 다시 활성화도 된다.
+TEST_F(VcanBase, EveryWayOutTurnsMotorsOff) {
+  const std::vector<std::pair<std::string, std::function<void()>>> ways = {
+      {"on_deactivate", [&] { EXPECT_EQ(plugin.sys->on_deactivate(kState), CallbackReturn::SUCCESS); }},
+      {"on_error", [&] { EXPECT_EQ(plugin.sys->on_error(kState), CallbackReturn::SUCCESS); }},
+      {"on_shutdown", [&] { EXPECT_EQ(plugin.sys->on_shutdown(kState), CallbackReturn::SUCCESS); }},
+      {"on_cleanup", [&] { EXPECT_EQ(plugin.sys->on_cleanup(kState), CallbackReturn::SUCCESS); }},
+      {"소멸자", [&] { plugin.sys.reset(); }},
+  };
+  ASSERT_EQ(plugin.configure(), CallbackReturn::SUCCESS);
+  for (const auto& [name, way] : ways) {
+    SCOPED_TRACE(name);
+    ASSERT_EQ(plugin.activate(), CallbackReturn::SUCCESS);
+    mark();
+    way();
+    for (uint8_t id = 1; id <= 12; ++id) {
+      const auto f = frames_to(id);
+      ASSERT_EQ(types_to(id), (std::vector<uint32_t>{1, 4})) << int{id};
+      EXPECT_TRUE(same(f[0], damping_frame(id, 0.0))) << int{id};
+    }
+    // on_deactivate 뒤에는 INACTIVE라 그대로 다시 활성화한다. 버스를 닫은 뒤에는 다시 설정한다.
+    if (name != "on_deactivate" && name != "소멸자") {
+      ASSERT_EQ(plugin.configure(), CallbackReturn::SUCCESS);
+    }
+  }
 }
 
 }  // namespace
@@ -499,6 +850,11 @@ TEST(QuadSystemInit, RejectsBadParameters) {
       {"damping_kd nan", [](Spec& s) { s.damping_kd = "nan"; }},
       {"damping_kd inf", [](Spec& s) { s.damping_kd = "inf"; }},
       {"damping_kd 글자", [](Spec& s) { s.damping_kd = "5x"; }},
+      {"can_timeout 없음", [](Spec& s) { s.can_timeout = ""; }},
+      {"can_timeout 0", [](Spec& s) { s.can_timeout = "0"; }},
+      {"can_timeout 음수", [](Spec& s) { s.can_timeout = "-1"; }},
+      {"can_timeout 글자", [](Spec& s) { s.can_timeout = "1s"; }},
+      {"can_timeout 32비트 밖", [](Spec& s) { s.can_timeout = "4294967296"; }},
       {"IMU 둘", [](Spec& s) { s.extra = "<sensor name=\"imu2\"><state_interface name=\"age\"/></sensor>"; }},
       {"double 아닌 형",
        [](Spec& s) {
@@ -548,7 +904,7 @@ TEST(QuadSystemInit, ConfigureFailsOnMissingInterface) {
   Plugin p;
   ASSERT_EQ(p.init(s), CallbackReturn::SUCCESS);
   EXPECT_EQ(p.configure(), CallbackReturn::ERROR);
-  EXPECT_EQ(p.sys->on_cleanup(rclcpp_lifecycle::State()), CallbackReturn::SUCCESS);
+  EXPECT_EQ(p.sys->on_cleanup(kState), CallbackReturn::SUCCESS);
   EXPECT_EQ(p.configure(), CallbackReturn::ERROR);
 }
 

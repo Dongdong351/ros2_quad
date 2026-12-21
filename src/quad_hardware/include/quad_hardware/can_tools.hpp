@@ -21,7 +21,7 @@ struct TimeoutReadTiming {
 };
 
 // can_timeout_read <인터페이스>:<모터id>,... ...  canTimeout(0x7028) 읽기 요청(유형 17)만 보낸다.
-// 0 = 전부 응답, 1 = 무응답·송신 실패 있음, 2 = 사용법·열기 실패, 3 = 다른 프로세스 감지로 거부.
+// 0 = 전부 응답, 1 = 읽기 실패·무응답·송신 실패 있음, 2 = 사용법·열기 실패, 3 = 다른 프로세스 감지로 거부.
 int can_timeout_read(const std::vector<std::string>& args, std::ostream& out, const TimeoutReadTiming& timing = {});
 
 }  // namespace quad_hardware::tools

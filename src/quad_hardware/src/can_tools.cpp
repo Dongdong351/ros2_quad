@@ -28,7 +28,7 @@ constexpr const char* kTimeoutUsage =
     "사용법: can_timeout_read <인터페이스>:<모터id>,<모터id>,... ...\n"
     "  예: can_timeout_read can2:1,2,3 can3:4,5,6 can4:7,8,9 can5:10,11,12\n"
     "  canTimeout(0x7028) 읽기 요청(유형 17)만 보낸다. 모터 id는 1~127. 인터페이스는 한 번씩만.\n"
-    "  종료 코드: 0 전부 응답, 1 무응답·송신 실패 있음, 2 사용법·열기 실패, 3 다른 프로세스 감지로 거부\n";
+    "  종료 코드: 0 전부 응답, 1 읽기 실패·무응답·송신 실패 있음, 2 사용법·열기 실패, 3 다른 프로세스 감지로 거부\n";
 
 bool wants_help(const std::vector<std::string>& args) {
   for (const auto& a : args) if (a == "--help" || a == "-h") return true;
@@ -226,7 +226,7 @@ int can_timeout_read(const std::vector<std::string>& args, std::ostream& out, co
   if (any_intruder) { out << "아무것도 보내지 않고 끝낸다\n"; return 3; }
 
   out << "버스  모터  값(원시)  초  bit23~16  판정\n";
-  int replied = 0, off = 0, silent = 0, send_failed = 0;
+  int replied = 0, off = 0, read_failed = 0, silent = 0, send_failed = 0;
   Clock::time_point last_send{};
   for (size_t b = 0; b < buses.size(); ++b) {
     for (const uint8_t motor : plans[b].motors) {
@@ -246,7 +246,10 @@ int can_timeout_read(const std::vector<std::string>& args, std::ostream& out, co
         if (any_intruder) { out << "멈춘다\n"; return 3; }
       }
       out << names[b] << "  " << int{motor} << "  ";
-      if (reply) {
+      if (reply && !reply->read_ok()) {  // 응답은 왔지만 모터가 읽기에 실패했다. 값을 믿지 않는다(매뉴얼 4.1.6)
+        out << "-  -  " << hex(reply->id_bits_23_16, 2) << "  읽기 실패(상태 " << hex(reply->id_bits_23_16, 2) << ")\n";
+        ++read_failed;
+      } else if (reply) {
         char sec[32];
         std::snprintf(sec, sizeof(sec), "%.3f", reply->value / 20000.0);  // 20000 = 1초(DESIGN 14.5)
         out << reply->value << "  " << sec << "  " << hex(reply->id_bits_23_16, 2) << "  "
@@ -262,9 +265,10 @@ int can_timeout_read(const std::vector<std::string>& args, std::ostream& out, co
       }
     }
   }
-  out << "요약: 응답 " << replied << ", 꺼짐 " << off << ", 무응답 " << silent << ", 송신 실패 " << send_failed << "\n";
+  out << "요약: 응답 " << replied << ", 꺼짐 " << off << ", 읽기 실패 " << read_failed << ", 무응답 " << silent
+      << ", 송신 실패 " << send_failed << "\n";
   for (size_t b = 0; b < buses.size(); ++b) print_bus_errors(out, names[b], buses[b].stats(), 0);
-  return silent + send_failed > 0 ? 1 : 0;
+  return read_failed + silent + send_failed > 0 ? 1 : 0;
 }
 
 }  // namespace quad_hardware::tools

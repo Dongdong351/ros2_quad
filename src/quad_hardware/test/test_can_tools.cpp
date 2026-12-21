@@ -86,7 +86,7 @@ struct Raw {
 };
 
 enum class Act { Reply, Silent, Junk };
-struct Motor { Act act{Act::Reply}; uint32_t value{20000}; };
+struct Motor { Act act{Act::Reply}; uint32_t value{20000}; uint8_t status{0}; };  // status: 응답 ID bit 23~16
 
 // 가짜 모터들. 유형 17·0x7028 요청에 응답하고, 도구에게서 받은 프레임을 모두 기록한다.
 // intrude_after가 있으면 그 뒤로 5 ms마다 호스트 명령(유형 1, 모터 1)을 보낸다. 자기 소켓이 보낸 것은
@@ -119,7 +119,7 @@ class FakeMotors {
       const uint8_t target = id & 0xFF;
       const auto it = motors_.find(target);
       if (it == motors_.end() || (id >> 24) != 17 || cf.data[0] != 0x28 || cf.data[1] != 0x70) continue;
-      if (it->second.act == Act::Reply) raw_.send(ext(mid(17, 0, target, 0xFD), le(0x7028, it->second.value)));
+      if (it->second.act == Act::Reply) raw_.send(ext(mid(17, it->second.status, target, 0xFD), le(0x7028, it->second.value)));
       if (it->second.act == Act::Junk) {
         raw_.send(ext(mid(17, 0, target + 50, 0xFD), le(0x7028, 1)));  // 다른 모터 id
         raw_.send(ext(mid(17, 0, target, 0xFD), le(0x7005, 1)));        // 다른 인덱스
@@ -209,7 +209,7 @@ TEST_F(CanToolsVcan, AllReply) {
   for (const char* row : {"vcan1  1  20000  1.000  0x00  켜짐", "vcan1  2  20000  1.000  0x00  켜짐",
                           "vcan1  3  20000  1.000  0x00  켜짐"})
     EXPECT_NE(text.find(row), std::string::npos) << text;
-  EXPECT_NE(text.find("요약: 응답 3, 꺼짐 0, 무응답 0, 송신 실패 0"), std::string::npos) << text;
+  EXPECT_NE(text.find("요약: 응답 3, 꺼짐 0, 읽기 실패 0, 무응답 0, 송신 실패 0"), std::string::npos) << text;
   const auto n = requests_by_motor(motors.received(), {1, 2, 3});
   EXPECT_EQ(n, (std::map<uint8_t, int>{{1, 1}, {2, 1}, {3, 1}}));
 }
@@ -221,7 +221,7 @@ TEST_F(CanToolsVcan, ZeroIsOffButAnswered) {
   EXPECT_EQ(run_read({"vcan1:4,5"}, text), 0) << text;
   motors.stop();
   EXPECT_NE(text.find("vcan1  5  0  0.000  0x00  꺼짐(0)"), std::string::npos) << text;
-  EXPECT_NE(text.find("요약: 응답 2, 꺼짐 1, 무응답 0"), std::string::npos) << text;
+  EXPECT_NE(text.find("요약: 응답 2, 꺼짐 1, 읽기 실패 0, 무응답 0"), std::string::npos) << text;
   requests_by_motor(motors.received(), {4, 5});
 }
 
@@ -232,11 +232,23 @@ TEST_F(CanToolsVcan, SilentMotorGetsExactlyThreeRequests) {
   EXPECT_EQ(run_read({"vcan1:1,2,3"}, text, {30ms, 30ms, 20ms}), 1) << text;
   motors.stop();
   EXPECT_NE(text.find("vcan1  2  -  -  -  무응답"), std::string::npos) << text;
-  EXPECT_NE(text.find("요약: 응답 2, 꺼짐 0, 무응답 1"), std::string::npos) << text;
+  EXPECT_NE(text.find("요약: 응답 2, 꺼짐 0, 읽기 실패 0, 무응답 1"), std::string::npos) << text;
   const auto frames = motors.received();
   EXPECT_EQ(requests_by_motor(frames, {1, 2, 3}), (std::map<uint8_t, int>{{1, 1}, {2, 3}, {3, 1}}));
   for (size_t i = 1; i < frames.size(); ++i)  // 20 ms 간격. 받는 쪽 스레드 깨어남 지연만큼 여유를 둔다
     EXPECT_GE(frames[i].second - frames[i - 1].second, 15ms) << i;
+}
+
+// 읽기 실패 응답(bit 23~16 = 0x01)은 값으로 인정하지 않고, 다시 묻지 않는다(매뉴얼 4.1.6)
+TEST_F(CanToolsVcan, ReadFailureIsNotAValue) {
+  FakeMotors motors({{1, {}}, {2, {Act::Reply, 20000, 0x01}}});
+  ASSERT_TRUE(motors.ok());
+  EXPECT_EQ(run_read({"vcan1:1,2"}, text), 1) << text;
+  motors.stop();
+  EXPECT_NE(text.find("vcan1  2  -  -  0x01  읽기 실패(상태 0x01)"), std::string::npos) << text;
+  EXPECT_EQ(text.find("vcan1  2  20000"), std::string::npos) << text;
+  EXPECT_NE(text.find("요약: 응답 1, 꺼짐 0, 읽기 실패 1, 무응답 0, 송신 실패 0"), std::string::npos) << text;
+  EXPECT_EQ(requests_by_motor(motors.received(), {1, 2}), (std::map<uint8_t, int>{{1, 1}, {2, 1}}));
 }
 
 // 6. 엉뚱한 응답은 인정하지 않는다
