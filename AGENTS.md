@@ -69,7 +69,6 @@ Mistakes that break only your own code are OK. These break other people's work. 
 - Do not commit big files or recorded data: rosbags, maps, point clouds, trained weights, datasets, videos. Ask a person before you commit a file over 5 MB. (Exception: the policy model in `models/`.) The blocked list is in `.gitignore`.
 - Do not commit secrets: passwords, tokens, key files, `.env`.
 - AI on the Jetson: if the person working with you cannot see the real robot with their own eyes (for example, remote work), read only (ssh, `ls`, `cat`). No build, launch, scripts, install, delete or config change. A person does these.
-- AI and the real robot: the AI never sends commands to the real robot. A person does this.
 
 ## ROS 2 rules
 
