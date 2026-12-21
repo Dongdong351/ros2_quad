@@ -41,8 +41,8 @@
 ## 3. 할 일 (순서대로)
 
 ### 3.1 준비
-- [ ] D3 적용: `/etc/security/limits.d/99-realtime.conf`에 rtprio 한 줄(sudo), 다시 로그인, `ulimit -r` 확인
-- [ ] Jetson에 저장소 받기, `colcon build --packages-up-to quad_hardware`. Jetson: Ubuntu 24.04, Jazzy, aarch64. ros2_quad는 아직 없다
+- [x] D3 적용(2026-12-21): `/etc/security/limits.d/99-realtime.conf`에 `yuilsw - rtprio 95`. 새 ssh 로그인은 `ulimit -r` = 95다. 그 전에 뜬 VS Code 서버 아래의 터미널은 0으로 남는다. 서버는 `yuilsw` 계정을 함께 쓰는 사람과 공유하므로 혼자 죽이지 않는다. 재부팅하면 풀린다. 그 전에 실시간 우선순위가 필요하면 일반 ssh 터미널에서 띄운다
+- [x] Jetson에 저장소 받기와 빌드(2026-12-21): `~/ros2_quad`, `feat/quad-hardware`. `colcon build --packages-up-to quad_hardware --parallel-workers 2` 34초, 시험 25개 통과. Jetson: Ubuntu 24.04, Jazzy, aarch64
 
 ### 3.2 `quad_hardware` 플러그인 (DESIGN 14절, 요구사항 HW-01~20, IMU-01~07)
 - [ ] `hardware_interface::SystemInterface` 플러그인. 관절 12개 상태 7개·명령 5개(HW-03)
@@ -59,7 +59,7 @@
 - [ ] `canTimeout`(0x7028, 유형 17) 읽기 도구(3단계). 20000 = 1초
 - [ ] CAL-01: 토크 없이 손으로 움직이고 Enter로 12개 각을 기록(4단계)
 - [ ] 실기체 launch: 처음에는 `joint_state_broadcaster`만(6단계 루프 시간 측정)
-- [ ] `b-jetson-procedure.md`의 `TBD` 6곳 채우기
+- [ ] `b-jetson-procedure.md`의 남은 `TBD` 채우기(1단계는 채웠다. 2, 3, 4, 6단계가 남았다)
 
 ### 3.3a `quad_power_bridge` (M8, 보행이 된 뒤)
 - [ ] `can6` 전원보드 조회(읽기만, 요청 사이 50 ms 이상), 전압 평균 → 환산표 → `/battery_state`. 나머지 값은 `/power_status`, 오류 비트는 `/diagnostics`

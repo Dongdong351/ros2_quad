@@ -13,8 +13,17 @@
 ## 1. Jetson 준비 (토크 없음)
 
 - [ ] 충민과 시간 합의. Rust 제어기 `quadruped-robot`이 꺼져 있는지 확인: `pgrep -a quadruped-robot`이 비어 있어야 한다
-- [ ] 저장소 받기와 빌드: `TBD`(경로, 브랜치, `colcon build --packages-up-to quad_hardware`)
-- [ ] 실시간 권한: `ulimit -r`이 0이면 `limits.d` 설정이 필요하다(RT-03). 넣을지 동완이 정한다
+- [ ] 저장소 받기와 빌드(`~/ros2_quad`, 브랜치 `feat/quad-hardware`). 2026-12-21에 34초, 시험 25개 통과:
+
+  ```bash
+  cd ~/ros2_quad && git switch feat/quad-hardware && git pull
+  source /opt/ros/jazzy/setup.bash
+  colcon build --packages-up-to quad_hardware --parallel-workers 2 --cmake-args -DCMAKE_BUILD_TYPE=RelWithDebInfo
+  source install/setup.bash
+  colcon test --packages-select quad_hardware && colcon test-result --verbose
+  ```
+
+- [ ] 실시간 권한: `ulimit -r`이 95여야 한다(RT-03. `limits.d` 설정은 2026-12-21에 넣었다). VS Code 터미널에서 0이면 일반 ssh 터미널에서 띄운다(`b-handoff.md` 3.1)
 - [ ] CAN 상태: `ip -details link show can2`~`can5`가 UP, 1 000 000 bit/s, 오류 카운터 0
 - [ ] IMU: `/dev/iahrs`가 있고 `dialout` 그룹으로 열린다
 

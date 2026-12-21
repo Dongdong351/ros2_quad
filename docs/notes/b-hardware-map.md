@@ -27,14 +27,16 @@
 
 | 항목 | 값 | 우리에게 주는 뜻 |
 |---|---|---|
-| OS, ROS | Ubuntu 24.04.5, Jazzy, aarch64, RAM 15 GiB | 빌드 환경은 있다. ros2_quad는 아직 없다 |
+| OS, ROS | Ubuntu 24.04.5, Jazzy, aarch64, RAM 15 GiB | 빌드 환경은 있다. ros2_quad는 `~/ros2_quad`에 받았다(12-21) |
 | CAN 이름 | udev `99-robstride-socketcan.rules`가 gs_usb 시리얼로 `can2`~`can6`을 붙인다 | 보정값의 시리얼과 같다. 새로 만들 필요 없음 |
 | CAN 기동 | `robstride-can@.service`가 1 Mbit/s로 올린다. `can6`은 drop-in `override.conf`로 941 176 bit/s, `restart-ms 0` | W-4의 "누가 설정하나"는 이 drop-in이다. 현재 비트레이트: can2~5 1 000 000, can6 941 176 |
 | bus-off 복구 | `restart-ms 0` (can2 기준) | 버스가 bus-off가 되면 자동 복구되지 않는다. 우리 프로세스는 root가 아니라 직접 되살릴 수 없다. W-13 판단에 넣는다 |
 | 송신 큐 | `tx_queue_len` 10 | 틱마다 버스당 3프레임이면 여유가 있지만, 응답이 막히면 금방 찬다. 송신 실패를 버스 고장으로 올리는 설계(14.3)와 맞다 |
 | IMU | `/dev/iahrs` → ttyUSB 번호는 바뀐다(12-18 ttyUSB0, 12-21 ttyUSB5. 5G 모뎀이 ttyUSB0~4를 차지할 때가 있다) (`99-iahrs.rules`, CP2102 10c4:ea60 시리얼 0001). `/dev/imu_usb`도 같은 장치를 가리킨다(`imu_usb.rules`, USB 포트 경로 기준) | `/dev/iahrs`를 쓴다 |
 | 옛 규칙 | `99-robstride-legs.rules`: CH340 USB-시리얼을 `robstride/can_*`로 연결 | 지금 구성(gs_usb)과 무관해 보인다. 충민에게 확인 |
-| 실시간 권한 | `yuilsw`의 `ulimit -r` = 0. `limits.conf`에 rtprio·memlock 설정 없음 | RT-03(sudo 없이 실시간 우선순위)을 지금은 못 한다. 실험 전에 `limits.d`에 한 줄이 필요하다(동완 판단) |
+| 실시간 권한 | 12-18: `yuilsw`의 `ulimit -r` = 0. 12-21: `limits.d/99-realtime.conf`에 `yuilsw - rtprio 95`를 넣었다. memlock은 1 996 560 kB 그대로 | RT-03(sudo 없이 실시간 우선순위)이 된다. 새 로그인부터 적용된다(`b-handoff.md` 3.1) |
+| 코어 격리 (12-21, 현장) | 커널 인자 `isolcpus=domain,managed_irq,1-3 nohz_full=1-3 rcu_nocbs=1-3 irqaffinity=0,4-7`. 코어 8개 중 1~3이 격리돼 있다 | DESIGN 17절의 "코어 격리 방법"은 이미 되어 있다. 예시 `cpu_affinity: [1]`은 격리된 코어 안이다. 어느 코어를 쓸지는 M4 측정에서 정한다 |
+| 가상 CAN (12-21, 현장) | `vcan` 모듈이 이 커널에 있다(`modinfo vcan`). 올려져 있지는 않다 | 절차서 0단계의 가상 CAN 시험을 Jetson에서도 할 수 있다. 올릴 때 sudo가 필요하다 |
 | 함께 도는 것 | Rust `quadruped-robot`(root, sudo, 10:06 시작), RealSense 카메라 노드, `monitor_can6.py`·대시보드(can6) | Rust가 켜져 있으면 B6 이후는 못 한다. M4 루프 측정은 "함께 도는 프로세스를 켠 상태"가 조건이다 |
 | 다른 프로세스 찾기 | root 프로세스의 이름과 명령줄은 `yuilsw`로 읽힌다(`ps`에 보임). 그 프로세스의 파일 기술자는 읽을 수 없다 | DESIGN 14.1의 "확인 필요"에 대한 답: 버스를 들어서 감지하고, 이름은 후보 목록(`quadruped-robot` 등)으로 찾는 수밖에 없다 |
 
