@@ -340,6 +340,7 @@ New decisions are added as rows at the bottom of this table (date in the Topic o
 | Network | Robot Wi-Fi hotspot | Same as past demos; works anywhere without site Wi-Fi |
 | Bridge | rosbridge only | |
 | RViz2 | Removed from the design | RViz2 needs DDS on the client; DDS stays on the Jetson |
+| Motor CAN timeout (2026-12-21) | The start-up check expects `canTimeout` = 20000 (1 s) on all 12 motors | Read from the robot on 2026-12-21: all 12 motors hold 20000. The value is stored in the motor. The plugin only reads it |
 
 ---
 
