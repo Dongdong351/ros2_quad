@@ -32,7 +32,7 @@
 | CAN 기동 | `robstride-can@.service`가 1 Mbit/s로 올린다. `can6`은 drop-in `override.conf`로 941 176 bit/s, `restart-ms 0` | W-4의 "누가 설정하나"는 이 drop-in이다. 현재 비트레이트: can2~5 1 000 000, can6 941 176 |
 | bus-off 복구 | `restart-ms 0` (can2 기준) | 버스가 bus-off가 되면 자동 복구되지 않는다. 우리 프로세스는 root가 아니라 직접 되살릴 수 없다. W-13 판단에 넣는다 |
 | 송신 큐 | `tx_queue_len` 10 | 틱마다 버스당 3프레임이면 여유가 있지만, 응답이 막히면 금방 찬다. 송신 실패를 버스 고장으로 올리는 설계(14.3)와 맞다 |
-| IMU | `/dev/iahrs` → ttyUSB0 (`99-iahrs.rules`, CP2102 10c4:ea60 시리얼 0001). `/dev/imu_usb`도 같은 장치를 가리킨다(`imu_usb.rules`, USB 포트 경로 기준) | `/dev/iahrs`를 쓴다 |
+| IMU | `/dev/iahrs` → ttyUSB 번호는 바뀐다(12-18 ttyUSB0, 12-21 ttyUSB5. 5G 모뎀이 ttyUSB0~4를 차지할 때가 있다) (`99-iahrs.rules`, CP2102 10c4:ea60 시리얼 0001). `/dev/imu_usb`도 같은 장치를 가리킨다(`imu_usb.rules`, USB 포트 경로 기준) | `/dev/iahrs`를 쓴다 |
 | 옛 규칙 | `99-robstride-legs.rules`: CH340 USB-시리얼을 `robstride/can_*`로 연결 | 지금 구성(gs_usb)과 무관해 보인다. 충민에게 확인 |
 | 실시간 권한 | `yuilsw`의 `ulimit -r` = 0. `limits.conf`에 rtprio·memlock 설정 없음 | RT-03(sudo 없이 실시간 우선순위)을 지금은 못 한다. 실험 전에 `limits.d`에 한 줄이 필요하다(동완 판단) |
 | 함께 도는 것 | Rust `quadruped-robot`(root, sudo, 10:06 시작), RealSense 카메라 노드, `monitor_can6.py`·대시보드(can6) | Rust가 켜져 있으면 B6 이후는 못 한다. M4 루프 측정은 "함께 도는 프로세스를 켠 상태"가 조건이다 |
@@ -57,3 +57,17 @@ HW 담당자는 인수인계 자료 없이 Jetson에 자료를 남기고 부서�
 | 7. bus-off를 겪은 적이 있나, 어떻게 되살렸나 | `rust/docs/FIELD_FAULT_LOG.md`, 로그, `comm_test_20261111/CAN1_REPAIR.md` | 된다 |
 | 8. `wit_ros2_imu`(robot_ws)는 무엇인가 | `robot_ws/src`의 launch와 설정, 연결된 장치 | 된다 |
 | 9. 모터 규격 원문 | Jetson `~/RS03User Manual260713.pdf`, `~/RS04User Manual260713.pdf`와 `MOTOR_SPEC_RS03_RS04.md` 대조 | 된다 |
+
+## 5. 조사 결과 (2026-12-21, 읽기만)
+
+4절 1, 2, 4, 7, 8, 9번. Jetson은 ssh로 읽기만 했고(로봇 제어기는 꺼져 있었다), 4번은 개발 PC의 `quad-robot-sm/20261217-go2-rise.zip`(12-17 Rust 제어기 기립·보행 기록)으로 봤다.
+
+| 항목 | 결과 | 우리에게 주는 뜻 |
+|---|---|---|
+| 1. `99-robstride-legs.rules` | 쓰지 않는다. USB에 CH340(1a86:7523)이 없고 `/dev/robstride/`도 없다. Rust 코드에는 `/dev/robstride/can_*` 문자열이 남아 있지만 버스 이름표일 뿐이고, 실제로는 `socketcan_init.rs`의 `can2`~`can5`를 연다(`MOTOR_SCAN_REFERENCE.md` 32행). `rust/docs/CAN_STATE_MACHINE.md`의 버스표(FR 1~3, FL 4~6, RR 7~9, RL 10~12)는 옛 USB-시리얼 시절 문서로, 코드(`config/robot.rs`, FL 1~3, FR 4~6, RL 7~9, RR 10~12)와 다르다 | 무시한다. 1절 표는 코드와 같다 |
+| 2. `/dev/iahrs`와 `/dev/imu_usb` | 둘 다 지금 같은 CP2102(iAHRS)를 가리킨다. `/dev/iahrs`는 장치 시리얼 기준이라 포트를 바꿔도 따라가고, `/dev/imu_usb`는 USB 포트 2.1 경로 기준이라 그 포트에 꽂힌 무엇이든 가리킨다. iAHRS를 쓰는 코드(Rust `imu/mod.rs`, `comm_test` 점검 스크립트)는 모두 `/dev/iahrs`, 921600 bps | `/dev/iahrs`를 쓴다(확정) |
+| 8. `wit_ros2_imu` | `robot_ws/src`의 WIT IMU 드라이버(2026-08). `/dev/imu_usb`를 **9600 bps**로 연다. 자체 규칙 파일은 CH340 기준인데 그 장치는 지금 없다. 실행 중이 아니고, systemd, `yuil_slam`, `yuil_nav2`, 카메라 작업 공간 어디에서도 부르지 않는다 | 옛 IMU용으로 보인다. **주의**: 누가 이 노드를 띄우면 iAHRS 포트를 9600 bps로 다시 설정해 우리 IMU 입력이 깨진다. 충민에게 알릴 것 |
+| 4. 방향 부호와 영점 | 간접 근거로는 1절 부호와 맞는다. ① Rust 제어기는 관절 부호·영점 변환 없이 모터 각을 그대로 정책 관측에 넣고(`rust/src` 검색에 부호 변환 없음), 그 상태로 s92d가 걸었다. 기본 자세 `q_default`는 ros2_quad의 `default_pose`와 같다([0, ∓0.6, ±0.3]). ② 엎드린 자세(FL −0.21, −1.21, 1.98 / FR 0.20, 1.19, −1.96 / RL 0.16, −1.14, 1.94 / RR −0.18, 1.15, −1.93)의 좌우 부호가 1절 표의 무늬와 맞고, 무릎은 문서대로 FL·RL +, FR·RR −로 접힌다. 엎드린 자세는 ros2_quad의 기계 한계 안이다(무릎 여유 약 0.12 rad). ③ 수평으로 엎드렸을 때 `projected_gravity` = [−0.005, −0.013, −1.0](몸체 축 +X 앞, +Y 왼쪽, +Z 위), 쿼터니언 순서 wxyz. Rust는 IMU 축을 몸체 축으로 그대로 쓴다(장착 회전 없음) | 정책 관측의 부호 체계는 실기체와 시뮬레이션이 같다고 봐도 된다. 앞·뒤 같은 절대 방향은 V-22에서 확정한다. `robot-rest-go2.json`의 `joint_limits_rad`는 ros2_quad의 기계 한계 임시값과 같은 수(출처가 같음)라서 W-1의 새 근거는 아니다 |
+| 7. bus-off | 기록된 bus-off는 없다. 비슷한 사건은 11-16 17:01 RR 버스 전체 끊김 하나(`FIELD_FAULT_LOG.md` 3.9): 모터 10~12가 같은 주기에 응답을 멈췄고, 14 ms 뒤 송신 대기열이 차서 `ENOBUFS`(os error 105)로 제어기가 멈췄다. 전원을 껐다 켜서 되살렸고, 인터페이스 상태(bus-off 여부)는 재부팅으로 사라졌다. 원인 후보는 배선·전원·어댑터이고 가려지지 않았다. `quad-logs`의 12-17, 12-18 실행 3개에는 bus-off, `ENOBUFS`, error-passive가 없다. `CAN1_REPAIR.md`는 BMS용 `can1`(SPI) 드라이버 수리 기록이라 다리 버스와 무관하다 | 버스 끊김은 "응답 없음 → 송신 대기열 참(ENOBUFS)" 순서로 온다. 14.3의 "송신 실패 = 버스 고장" 판정이 이 경우를 잡는다. 재발하면 재부팅 전에 `ip -details -statistics link show canN`을 남긴다 |
+| 9. 모터 규격 원문 | `MOTOR_SPEC_RS03_RS04.md`의 주요 값이 매뉴얼 원문과 맞다: 정격·최대 토크, 무부하 200 rpm, 토크 상수, 통신 범위(위치 ±4π, 속도 RS03 ±20 / RS04 ±15 rad/s, Kp 0~5000, Kd 0~100), 과열 고장 145 °C, `canTimeout` 파라미터 `0x7028`(uint32, 20000 = 1초, 기본 0 = 꺼짐). 원문에는 **과열 경고 기본값 135 °C**(유형 21 경고 bit0)가 있다. 무릎 상시 경고 `0x20000000`(bit29)의 뜻은 원문에도 없다 | W-9(과열 경고 135 °C)의 근거는 제조사 기본값이다. `canTimeout` 기본값이 0(꺼짐)이므로 절차서 3단계의 실측이 꼭 필요하다(SAF-26) |
+
