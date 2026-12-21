@@ -114,6 +114,9 @@ class FakeMotors {
     done_ = true;
     if (thread_.joinable()) thread_.join();
   }
+  // 응답 전에 이만큼 쉰다. 그동안 온 요청은 소켓에 쌓이므로 응답이 뒤따르는 요청보다 늦게 나간다
+  // (실기체 USB-CAN의 왕복 지연을 흉내 낸다).
+  void set_reply_delay(std::chrono::microseconds delay) { reply_delay_us_ = delay.count(); }
   void set(uint8_t id, const Motor& m) {
     std::lock_guard lock(mutex_);
     motors_[id] = m;
@@ -186,6 +189,7 @@ class FakeMotors {
       } else {
         continue;
       }
+      if (const long delay = reply_delay_us_; delay > 0) std::this_thread::sleep_for(std::chrono::microseconds(delay));
       if (::write(fd_, &out, sizeof(out)) == static_cast<ssize_t>(sizeof(out))) ++replies_;
       if (type == 4 && (m.report_faults || m.report_warnings)) {
         const can_frame report = fault_report_frame(motor, m.report_faults, m.report_warnings);
@@ -200,6 +204,7 @@ class FakeMotors {
   uint32_t expected_can_timeout_;
   std::atomic<bool> done_{false};
   std::atomic<std::size_t> replies_{0};
+  std::atomic<long> reply_delay_us_{0};
   std::mutex mutex_;
   std::vector<Received> received_;
   std::set<uint8_t> stop_ok_, run_mode_ok_, can_timeout_ok_, faulted_;

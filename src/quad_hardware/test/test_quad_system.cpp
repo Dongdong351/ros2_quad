@@ -265,6 +265,10 @@ class VcanBase : public ::testing::Test {
     return wait_until([&] { return plugin.sys->imu_stats().connected.load(); }, 2000ms);
   }
 
+  void every_way_out();
+  void delay_replies(std::chrono::microseconds d) {
+    for (auto& m : motors) m->set_reply_delay(d);
+  }
   fake::FakeMotors& bus_of(uint8_t id) { return *motors[(id - 1) / 3]; }
   void set(uint8_t id, const fake::Motor& m) { bus_of(id).set(id, m); }
   // 기준점(mark) 뒤에 그 버스가 받은 프레임
@@ -285,6 +289,10 @@ class VcanBase : public ::testing::Test {
     std::vector<uint32_t> out;
     for (const auto& cf : frames_to(id)) out.push_back(type_of(cf));
     return out;
+  }
+  std::size_t count_type_to(uint8_t id, uint32_t type) {
+    const auto t = types_to(id);
+    return static_cast<std::size_t>(std::count(t.begin(), t.end(), type));
   }
   std::size_t count_type(uint32_t type) {
     std::size_t n = 0;
@@ -849,7 +857,80 @@ TEST_F(VcanBase, RefusesActivateWithNewFault) {
 
 // L7. 끄기: 모터마다 댐핑(kp 0) 다음 정지. on_deactivate, on_error, on_shutdown, on_cleanup, 소멸자 모두.
 // L8. 비활성화 뒤 다시 활성화도 된다.
-TEST_F(VcanBase, EveryWayOutTurnsMotorsOff) {
+TEST_F(VcanBase, EveryWayOutTurnsMotorsOff) { every_way_out(); }
+
+// 응답이 늦어 다음 요청 뒤로 밀려도(실기체 USB-CAN) 끄기는 모터마다 댐핑 하나, 정지 하나다.
+TEST_F(VcanBase, EveryWayOutTurnsMotorsOffWithSlowReplies) {
+  delay_replies(1500us);
+  every_way_out();
+}
+
+// 응답이 늦어 뒤따르는 요청 뒤로 밀려도 켜고 끄는 순서는 정확히 그대로다(모터마다 4 → 18 → 17 → 4 → 1 → 3 → 1,
+// 끄기 1 → 4). 가짜 모터의 실제 모드가 판정과 같다.
+TEST_F(VcanBase, SlowRepliesKeepStartupExact) {
+  for (const auto delay : {500us, 2000us}) {
+    SCOPED_TRACE(delay.count());
+    delay_replies(delay);
+    mark();
+    ASSERT_EQ(plugin.configure(), CallbackReturn::SUCCESS);
+    ASSERT_EQ(plugin.activate(), CallbackReturn::SUCCESS);
+    for (uint8_t id = 1; id <= 12; ++id) {
+      EXPECT_EQ(types_to(id), (std::vector<uint32_t>{4, 18, 17, 4, 1, 3, 1})) << int{id};
+      EXPECT_EQ(bus_of(id).get(id).mode, 2) << int{id};
+    }
+    mark();
+    EXPECT_EQ(plugin.sys->on_deactivate(kState), CallbackReturn::SUCCESS);
+    for (uint8_t id = 1; id <= 12; ++id) {
+      EXPECT_EQ(types_to(id), (std::vector<uint32_t>{1, 4})) << int{id};
+      EXPECT_EQ(bus_of(id).get(id).mode, 0) << int{id};
+    }
+    EXPECT_EQ(plugin.sys->on_cleanup(kState), CallbackReturn::SUCCESS);
+  }
+}
+
+// 늦은 응답(제한 시간 100 ms를 넘어 다음 요청의 응답으로 세어지는 것 포함)이 확인을 속이지 못한다. 정지해도 Reset이
+// 되지 않는 모터, enable해도 Motor가 되지 않는 모터는 어떤 지연에서도 통과하지 못하고, 그 뒤로는 enable이 없다.
+// 시간을 줄이려고 지연은 그 모터의 버스에만 둔다.
+TEST_F(VcanBase, SlowRepliesDoNotFoolChecks) {
+  const auto settle = [&](std::chrono::microseconds delay) {  // 쌓인 요청을 지연 없이 다 처리하게 한다
+    delay_replies(0us);
+    std::this_thread::sleep_for(delay + 50ms);
+    for (uint8_t k = 1; k <= 12; ++k) set(k, {});
+  };
+  for (const auto delay : {500us, 2000us, 150000us}) {
+    SCOPED_TRACE(delay.count());
+    // 설정: 정지 뒤에도 모드 2인 모터 → 거부, enable 없음
+    mark();
+    set(3, {.stop_works = false});
+    bus_of(3).set_reply_delay(delay);
+    EXPECT_EQ(plugin.configure(), CallbackReturn::ERROR);
+    EXPECT_EQ(count_type(3), 0u);
+    EXPECT_EQ(plugin.sys->on_error(kState), CallbackReturn::SUCCESS);
+    settle(delay);
+
+    // 활성화 직전 조회: 설정 뒤 누가 켜 두어 정지해도 모드 2에 머무는 모터 → 거부, enable 없음
+    ASSERT_EQ(plugin.configure(), CallbackReturn::SUCCESS);
+    mark();
+    set(5, {.stop_works = false});
+    bus_of(5).set_reply_delay(delay);
+    EXPECT_EQ(plugin.activate(), CallbackReturn::ERROR);
+    EXPECT_EQ(count_type(3), 0u);
+    EXPECT_EQ(plugin.sys->on_error(kState), CallbackReturn::SUCCESS);
+    settle(delay);
+
+    // 활성화: enable해도 모드 0에 머무는 모터 → 실패, 그 뒤의 모터는 enable을 받지 않는다
+    ASSERT_EQ(plugin.configure(), CallbackReturn::SUCCESS);
+    mark();
+    set(9, {.enable_works = false});
+    bus_of(9).set_reply_delay(delay);
+    EXPECT_EQ(plugin.activate(), CallbackReturn::ERROR);
+    for (uint8_t k = 10; k <= 12; ++k) EXPECT_EQ(count_type_to(k, 3), 0u) << int{k};
+    EXPECT_EQ(plugin.sys->on_error(kState), CallbackReturn::SUCCESS);
+    settle(delay);
+  }
+}
+
+void VcanBase::every_way_out() {
   const std::vector<std::pair<std::string, std::function<void()>>> ways = {
       {"on_deactivate", [&] { EXPECT_EQ(plugin.sys->on_deactivate(kState), CallbackReturn::SUCCESS); }},
       {"on_error", [&] { EXPECT_EQ(plugin.sys->on_error(kState), CallbackReturn::SUCCESS); }},

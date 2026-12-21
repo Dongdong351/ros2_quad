@@ -107,7 +107,8 @@ class QuadSystem : public hardware_interface::SystemInterface {
   // 아래는 설정·활성화·끄기 전용이다. 기다린다. 실시간 경로에서 부르지 않는다.
   void drain();
   bool wait_until(Clock::time_point deadline, const std::function<bool()>& done);
-  bool transact(std::size_t joint, const robstride::Frame& request, bool can_timeout_reply, int attempts);
+  bool transact(std::size_t joint, const robstride::Frame& request, bool can_timeout_reply, int attempts,
+                const std::function<bool()>& accept = nullptr);
   std::string ask_all(const std::function<robstride::Frame(const Joint&)>& request, bool can_timeout_reply,
                       int attempts);
   std::string bad_motor(std::size_t joint, uint8_t expected_mode) const;

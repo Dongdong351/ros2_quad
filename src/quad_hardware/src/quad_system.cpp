@@ -355,10 +355,10 @@ void QuadSystem::turn_off() {
   for (std::size_t i = 0; i < joints_.size(); ++i) {
     const Joint& j = joints_[i];
     if (!buses_[j.bus].can.is_open()) continue;
-    bool reset = false;
-    for (int a = 0; a < kAttempts && !reset; ++a)
-      reset = transact(i, robstride::encode_stop(j.motor_id), false, 1) && j.value[kMode] == kModeReset;
-    if (!reset) not_reset += " " + who(j);
+    // 앞서 보낸 댐핑이나 write()의 늦은 응답(모드 2)이 정지보다 늦게 올 수 있다. 그것은 정지의 응답이 아니므로
+    // 넘기고, 정지를 보낸 뒤 모드 Reset이 보일 때까지 기다린다.
+    if (!transact(i, robstride::encode_stop(j.motor_id), false, kAttempts, [&] { return j.value[kMode] == kModeReset; }))
+      not_reset += " " + who(j);
   }
   enabled_ = false;
   if (!not_reset.empty())
@@ -383,8 +383,10 @@ bool QuadSystem::wait_until(Clock::time_point deadline, const std::function<bool
   }
 }
 
-// 요청 하나를 보내고 그 모터의 응답(유형 2, 또는 canTimeout 읽기 응답)을 기다린다.
-bool QuadSystem::transact(std::size_t i, const robstride::Frame& request, bool can_timeout_reply, int attempts) {
+// 요청 하나를 보내고 그 모터의 응답(유형 2, 또는 canTimeout 읽기 응답)을 기다린다. 응답에는 짝이 없으므로
+// 보낸 뒤 온 그 모터의 응답을 모두 후보로 본다. accept가 있으면 그것이 참인 응답이 올 때까지 기다린다.
+bool QuadSystem::transact(std::size_t i, const robstride::Frame& request, bool can_timeout_reply, int attempts,
+                          const std::function<bool()>& accept) {
   const auto replies = [&] {
     return can_timeout_reply ? joints_[i].can_timeout_replies : joint_stats_[i].feedback.load(std::memory_order_relaxed);
   };
@@ -392,7 +394,8 @@ bool QuadSystem::transact(std::size_t i, const robstride::Frame& request, bool c
     drain();  // 이전 요청의 늦은 응답을 이 요청의 것으로 세지 않는다
     const uint64_t before = replies();
     if (!send(joints_[i].bus, request)) return false;
-    if (wait_until(Clock::now() + kReplyTimeout, [&] { return replies() > before; })) return true;
+    if (wait_until(Clock::now() + kReplyTimeout, [&] { return replies() > before && (!accept || accept()); }))
+      return true;
     if (!intruders().empty()) return false;
   }
   return false;
