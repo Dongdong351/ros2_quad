@@ -27,6 +27,13 @@ add_executable(joint_record src/joint_record_main.cpp)
 target_link_libraries(joint_record quad_hardware_tools)
 install(TARGETS can_listen can_timeout_read joint_record RUNTIME DESTINATION lib/${PROJECT_NAME})
 
+# IMU 축·사원수 순서 확인 도구(IMU-05). ROS 의존 없음. CAN을 쓰지 않는다.
+add_library(quad_hardware_imu_monitor STATIC src/imu_monitor.cpp)
+target_link_libraries(quad_hardware_imu_monitor quad_hardware_protocol)
+add_executable(imu_monitor src/imu_monitor_main.cpp)
+target_link_libraries(imu_monitor quad_hardware_imu_monitor)
+install(TARGETS imu_monitor RUNTIME DESTINATION lib/${PROJECT_NAME})
+
 # ros2_control 하드웨어 플러그인(DESIGN 14).
 add_library(quad_hardware SHARED src/quad_system.cpp)
 target_link_libraries(quad_hardware PUBLIC
@@ -50,6 +57,8 @@ if(BUILD_TESTING)
   target_link_libraries(test_can_bus quad_hardware_protocol)
   ament_add_gtest(test_can_tools test/test_can_tools.cpp)
   target_link_libraries(test_can_tools quad_hardware_tools)
+  ament_add_gtest(test_imu_monitor test/test_imu_monitor.cpp)
+  target_link_libraries(test_imu_monitor quad_hardware_imu_monitor)
   # executor를 주지 않으므로 플러그인은 노드를 만들지 않는다. ROS 그래프에 나타나지 않는다.
   ament_add_gtest(test_quad_system test/test_quad_system.cpp)
   target_link_libraries(test_quad_system quad_hardware)
