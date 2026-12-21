@@ -18,7 +18,9 @@
 
 | 하는 중 / 다음 | 내용 |
 |---|---|
-| 하는 중 | `robot.launch.py`에 `controller:=true`(IMU 방송기와 `quad_controller`)를 더하고, 가상 CAN의 가짜 모터로 Init → Passive → Stand → Walk 상태와 주기 시간을 확인 |
+| 된 것(22:40) | `robot.launch.py`의 `controller:=true`. 가상 CAN의 가짜 모터로 Init → Passive → Stand → Walk, 소프트 정지, 오류 해제, Ctrl-C로 끄기를 확인했다. 실시간 우선순위 없이 읽기 33 µs, 쓰기 50 µs, 제어기 15 µs. 정책 추론은 기한을 9번 넘겼다(고장은 아님) |
+| 된 것(22:50, 실기체) | **1단계 통과**: `ros2 launch quad_bringup robot.launch.py`를 Mac ssh 창에서 띄웠다. 기동 검사 통과(버스당 9프레임, 재시도 없음), 모터 12개 Reset·고장 0, IMU 수신, 버스 오류 0, 제어 스레드 SCHED_FIFO 90·코어 1, 메모리 잠금 1.7 GB. 로봇은 바닥에 엎드려 있다(FL [−0.210, −1.143, 1.964]) |
+| 지금 | 2단계 직전: `ros2 control set_hardware_component_state quad active`(모터 켜기, 댐핑만). 그다음 3단계 `kill -9 $(pgrep -f 'controller_manager/ros2_control_node')`로 1초 안에 모터가 꺼지는지 본다 |
 | 다음(로봇, 동완과 같이) | ① 매단 상태에서 켜기: `ros2 launch quad_bringup robot.launch.py`(검사만) → `ros2 control set_hardware_component_state quad active`. 강제 종료(`kill -9`)하면 1초 안에 모터가 꺼지는지 본다 ② `hardware_state:=active controller:=true`로 매단 상태 일어서기 ③ 바닥에서 일어서기 ④ 걷기 |
 | 그다음 | README에 실기체 실행 방법, push, 전체 빌드가 되면 `main`에 merge |
 
