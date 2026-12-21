@@ -62,6 +62,18 @@ They were written after the robot tests. Dongwan could not test them on the robo
 | Policy thread gets real-time priority 80 and its own core (core 2) | Built and unit-tested. **Not tested on the robot** |
 | Damping gain 5 → 12 (hip roll), 20 (hip pitch, knee). Same values as the stand gain | Built and unit-tested. **Not tested on the robot** |
 
+What the branch changes (checked against the finished branch, 360 tests pass, 3 of them new):
+
+| Change | Where | Note |
+|---|---|---|
+| New `quad_controller` parameters `policy.thread_priority` (0 = normal thread, 1 to 98 = SCHED_FIFO) and `policy.cpu` (-1 = any core, else one core) | Code: `src/quad_controller/src/policy_runner.cpp`, `quad_controller.cpp` | Defaults are 0 and -1, the old behaviour. Simulation uses the defaults |
+| Real-robot values: priority 80, core 2 | `src/quad_bringup/launch/robot.launch.py` (the `--controller-ros-args` line) | The control loop is priority 90 on core 1 (`config/robot.yaml`). Cores 1 to 3 are isolated on this Jetson |
+| If the priority or core cannot be set | — | The thread runs as before. The log shows one error: `policy thread: policy.thread_priority or policy.cpu could not be set` |
+| `damping_kd` 5 → 12, 20, 20 per leg | `src/quad_core/src/config.cpp` and `src/quad_bringup/config/quad_core.yaml`. The two must be equal. A test checks it | Used in INIT, PASSIVE and ERROR |
+| The hardware plugin's own damping 5 → 20, one value for all 12 joints | `src/quad_description/urdf/quad.ros2_control.xacro` (`hardware:=real` only) | Used before the controller sends commands and when a command is not valid. Hip roll gets 20 here, not 12 |
+
+To try another damping value, change these three places together.
+
 The simulation was not run with the new damping gain. The check `check_stand.py` (README section 8) may fail on this branch: it expects the joints to stop within 3 s after a soft stop, and with gain 20 the body goes down slower. If so, make the wait in the check longer.
 
 `feat/quad-hardware` is the code that walked on 2026-12-21. The programs installed on the Jetson (`install/`) are built from it.
