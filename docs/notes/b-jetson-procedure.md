@@ -23,6 +23,13 @@
   colcon test --packages-select quad_hardware && colcon test-result --verbose
   ```
 
+  시험은 가상 버스 `vcan0`~`vcan3`을 쓴다. 없으면 건너뜀으로 나온다(합격이 아니다). 재부팅하면 사라지므로 다시 올린다:
+
+  ```bash
+  sudo modprobe vcan
+  for i in 0 1 2 3; do sudo ip link add dev vcan$i type vcan && sudo ip link set vcan$i up; done
+  ```
+
 - [ ] 실시간 권한: `ulimit -r`이 95여야 한다(RT-03. `limits.d` 설정은 2026-12-21에 넣었다). VS Code 터미널에서 0이면 일반 ssh 터미널에서 띄운다(`b-handoff.md` 3.1)
 - [ ] CAN 상태: `ip -details link show can2`~`can5`가 UP, 1 000 000 bit/s, 오류 카운터 0
 - [ ] IMU: `/dev/iahrs`가 있고 `dialout` 그룹으로 열린다
@@ -31,14 +38,28 @@
 
 ## 2. 버스 듣기 (토크 없음, 보내지 않음)
 
-- [ ] 각 버스를 몇 초 듣는다: `TBD`(수신 전용 도구). Rust가 꺼져 있으면 호스트 명령이 보이지 않아야 한다
+- [ ] 각 버스를 5초 듣는다. 도구는 아무것도 보내지 않는다. Rust가 꺼져 있으면 호스트 명령이 보이지 않아야 한다(종료 코드 0):
+
+  ```bash
+  ros2 run quad_hardware can_listen 5 can2 can3 can4 can5 | tee ~/can_listen_$(date +%m%d_%H%M).txt; echo "종료 코드 ${PIPESTATUS[0]}"
+  ```
+
+  종료 코드: 0 호스트 명령 없음, 1 감지, 2 사용법·열기 실패. "전체 프레임 0"이나 "마지막 OS 오류" 줄이 있으면 그 버스가 내려갔는지 본다
 - [ ] Rust를 켠 상태에서 같은 도구를 돌려 "다른 프로세스 감지"가 되는지 본다(V-20의 넷째 경우)
 
 기록: 버스별 수신 프레임 수, 감지 결과.
 
 ## 3. `canTimeout` 읽기 (토크 없음)
 
-- [ ] 12개 모터에 유형 17로 `canTimeout`(0x7028)만 읽는다: `TBD`
+- [ ] **전원을 껐다 켠 직후에 읽는다.** 유형 18로 쓴 값은 전원을 끄면 사라지고 기본값은 0(꺼짐)이다. 비상정지는 Jetson까지 전원을 끊으므로, 비상정지 뒤의 값이 실제로 쓰게 될 값이다
+- [ ] 12개 모터에 유형 17로 `canTimeout`(0x7028)만 읽는다. 도구가 버스에 내는 프레임은 이 읽기 요청뿐이다(모터당 최대 3개). 보내기 전에 0.3초 듣고, 호스트 명령이 보이면 아무것도 보내지 않는다:
+
+  ```bash
+  pgrep -a quadruped-robot    # 비어 있어야 한다
+  ros2 run quad_hardware can_timeout_read can2:1,2,3 can3:4,5,6 can4:7,8,9 can5:10,11,12 | tee ~/can_timeout_$(date +%m%d_%H%M).txt; echo "종료 코드 ${PIPESTATUS[0]}"
+  ```
+
+  종료 코드: 0 전부 응답(값이 0이어도 0), 1 무응답·송신 실패 있음, 2 사용법·열기 실패, 3 다른 프로세스 감지로 거부
 - [ ] 모터 무응답이 있으면 여기서 멈춘다
 
 기록: 모터별 값. → 동완이 W-3 기준값을 정한다. 정하기 전에는 4단계 이후로 가지 않는다.

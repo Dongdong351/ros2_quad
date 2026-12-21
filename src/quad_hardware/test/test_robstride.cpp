@@ -231,3 +231,13 @@ TEST(RobStrideDecode, MalformedFramesReportReason) {
   EXPECT_EQ(comm_type(0x15000CFDu), CommType::FaultReport);
   EXPECT_EQ(source_motor_id(0x15000CFDu), 12);
 }
+
+TEST(RobStrideDecode, HostCommandDirection) {
+  for (const Frame& f : {encode_enable(1), encode_stop(12), encode_run_mode_operation(5), encode_read_can_timeout(3),
+                         encode_ok(Model::RS04, 7, {})})
+    EXPECT_TRUE(is_host_command(f.id));
+  EXPECT_FALSE(is_host_command(0x02800CFDu));  // 유형 2 피드백, 모터 12 → 호스트
+  EXPECT_FALSE(is_host_command(0x15000CFDu));  // 유형 21
+  EXPECT_FALSE(is_host_command(0x11000CFDu));  // 유형 17 응답
+  EXPECT_TRUE(is_host_command(0x0100FDFEu));   // 목적지 0xFE: 호스트가 아니다
+}

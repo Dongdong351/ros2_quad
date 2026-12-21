@@ -55,6 +55,8 @@ enum class DecodeStatus : uint8_t {
 inline constexpr CommType comm_type(uint32_t id) noexcept { return static_cast<CommType>((id >> 24) & 0x1F); }
 // 모터가 보낸 프레임(유형 2, 17, 21)의 보낸 모터 id. bit 15~8.
 inline constexpr uint8_t source_motor_id(uint32_t id) noexcept { return static_cast<uint8_t>((id >> 8) & 0xFF); }
+// 목적지(bit 7~0)가 호스트가 아니면 누군가 모터에게 보낸 명령이다. 내가 보내지 않은 것이 보이면 다른 프로세스다(HW-20).
+inline constexpr bool is_host_command(uint32_t id) noexcept { return (id & 0xFF) != kHostId; }
 
 // 유형 2. mode는 0 Reset, 1 Cali, 2 Motor. 3은 매뉴얼에 없지만 그대로 넘긴다(Motor가 아니므로 안전 감시가 잡는다).
 struct Feedback {
