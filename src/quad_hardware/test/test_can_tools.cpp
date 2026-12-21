@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <numbers>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -454,11 +455,17 @@ std::map<uint8_t, std::vector<Clock::time_point>> stops_by_motor(
   }
   return by;
 }
-// 화면 묶음의 모터 한 칸: "id: 지금 각도 (시작 때와의 차이)", 폭 고정
-std::string cell(int id, double now, double start) {
+// 화면 묶음의 모터 한 칸: "id: 지금 각도 [최소 ~ 최대]", 폭 고정
+std::string cell(int id, double now, double min, double max) {
   char b[64];
-  std::snprintf(b, sizeof(b), "%3d: %+7.3f (%+7.3f)", id, now, now - start);
+  std::snprintf(b, sizeof(b), "%3d: %+7.3f [%+7.3f ~ %+7.3f]", id, now, min, max);
   return b;
+}
+const std::string kSilentCell = "  2: 무응답" + std::string(21, ' ');
+// 끝의 한계 표 한 줄: 버스, 모터, 시작, 최소, 최대, 범위(rad), 범위(도)
+std::string limit_row(int id, double start, double min, double max) {
+  return "vcan1\t" + std::to_string(id) + "\t" + num("%+.3f", start) + "\t" + num("%+.3f", min) + "\t" +
+         num("%+.3f", max) + "\t" + num("%.3f", max - min) + "\t" + num("%.1f", (max - min) * 180.0 / std::numbers::pi) + "\n";
 }
 // 시작 상태의 모터 한 줄
 std::string start_line(int id, double start, const std::string& state) {
@@ -485,59 +492,66 @@ TEST(CanToolsArgs, JointRecordUsageErrors) {
   EXPECT_FALSE(std::filesystem::exists(path));
 }
 
-// 1~3. 각도, 차이, 최소·최대, 기록 줄, 끝의 표. q로 끝난다.
-TEST_F(CanToolsVcan, JointRecordAnglesRecordsAndSummary) {
+// 1~3. 화면의 최소 ~ 최대가 넓어진다. 글자 줄은 기록하고 계속 돈다. 중간 저장. 빈 Enter 한 번으로 끝나고 한계 표를 남긴다.
+TEST_F(CanToolsVcan, JointRecordLimitsWidenAndEmptyEnterEnds) {
   const std::string path = temp_path("angles");
   FakeMotors motors({{1, {.position = 0.5}}, {2, {.position = -1.0}}, {3, {.position = 2.0}}});
   ASSERT_TRUE(motors.ok());
-  RecordRun run({path, "vcan1:1,2,3"});
-  std::this_thread::sleep_for(250ms);
-  run.type("\n");
-  std::this_thread::sleep_for(50ms);  // 기록이 끝난 뒤에 각도를 바꾼다
-  motors.set_position(1, 1.25);
+  RecordRun run({path, "vcan1:1,2,3"}, {30ms, 20ms, 100ms, 150ms});
   std::this_thread::sleep_for(250ms);
   run.type("FL_knee 접힘 끝\n");
-  std::this_thread::sleep_for(50ms);
+  std::this_thread::sleep_for(50ms);  // 기록이 끝난 뒤에 각도를 바꾼다
+  motors.set_position(1, 1.25);
+  std::this_thread::sleep_for(300ms);
+  // 끝내기 전에도 그때까지의 한계가 파일에 있다(입력을 열어 둔 채 읽는다)
+  const double a = decoded(0.5), b = decoded(1.25), c = decoded(-0.75), m2 = decoded(-1.0), m3 = decoded(2.0);
+  {
+    const auto mid_lines = lines_of(path);
+    EXPECT_NE(std::find(mid_lines.begin(), mid_lines.end(), "# vcan1:1\t" + num("%+.3f", a) + "\t" + num("%+.3f", b)),
+              mid_lines.end());
+    EXPECT_TRUE(std::any_of(mid_lines.begin(), mid_lines.end(),
+                            [](const std::string& l) { return l.rfind("# 중간 저장 경과 ", 0) == 0; }));
+  }
   motors.set_position(1, -0.75);
   std::this_thread::sleep_for(250ms);
-  run.type("q\n");
-  ASSERT_TRUE(run.ends_within(1000ms)) << "q로 끝나지 않았다";
+  EXPECT_FALSE(run.ends_within(0ms)) << "기록 줄에서 끝났다";
+  run.type("\n");
+  ASSERT_TRUE(run.ends_within(1000ms)) << "빈 Enter로 끝나지 않았다";
   EXPECT_EQ(run.finish(), 0) << run.text;
   motors.stop();
   const std::string& out = run.text;
 
-  const double a = decoded(0.5), b = decoded(1.25), c = decoded(-0.75), m2 = decoded(-1.0), m3 = decoded(2.0);
   EXPECT_NE(out.find("시작 상태(모터별 시작 각도):\n" + start_line(1, a, "모드 Reset 고장 0x00") + "\n" +
                      start_line(2, m2, "모드 Reset 고장 0x00") + "\n" + start_line(3, m3, "모드 Reset 고장 0x00") + "\n"),
             std::string::npos) << out;
-  // 버스마다 한 줄. 정상일 때는 모드·고장을 붙이지 않는다.
-  EXPECT_NE(out.find("\nvcan1  " + cell(1, a, a) + "  " + cell(2, m2, m2) + "  " + cell(3, m3, m3) + "\n"),
-            std::string::npos) << out;
-  EXPECT_NE(out.find("\nvcan1  " + cell(1, b, a) + "  " + cell(2, m2, m2) + "  " + cell(3, m3, m3) + "\n"),
-            std::string::npos) << out;
-  EXPECT_NE(out.find("\nvcan1  " + cell(1, c, a) + "  " + cell(2, m2, m2) + "  " + cell(3, m3, m3) + "\n"),
-            std::string::npos) << out;
+  // 버스마다 한 줄. 최소 ~ 최대가 각도를 따라 넓어진다. 정상일 때는 모드·고장을 붙이지 않는다.
+  const std::string rest = "  " + cell(2, m2, m2, m2) + "  " + cell(3, m3, m3, m3) + "\n";
+  EXPECT_NE(out.find("\nvcan1  " + cell(1, a, a, a) + rest), std::string::npos) << out;
+  EXPECT_NE(out.find("\nvcan1  " + cell(1, b, a, b) + rest), std::string::npos) << out;
+  EXPECT_NE(out.find("\nvcan1  " + cell(1, c, c, b) + rest), std::string::npos) << out;
   EXPECT_EQ(out.find("!!"), std::string::npos) << out;
-  EXPECT_NE(out.find("기록 1: (이름표 없음)"), std::string::npos) << out;
-  EXPECT_NE(out.find("기록 2: FL_knee 접힘 끝"), std::string::npos) << out;
-  const std::string summary_1 = "vcan1\t1\t" + num("%+.3f", c) + "\t" + num("%+.3f", b) + "\t" + num("%.3f", b - c);
-  EXPECT_NE(out.find(summary_1), std::string::npos) << out;
-  EXPECT_NE(out.find("vcan1\t3\t" + num("%+.3f", m3) + "\t" + num("%+.3f", m3) + "\t0.000"), std::string::npos);
-  EXPECT_NE(out.find("기록 2개, 무응답이 있던 모터: 없음, 송신 실패 0"), std::string::npos) << out;
+  EXPECT_NE(out.find("기록 1: FL_knee 접힘 끝"), std::string::npos) << out;
+  const std::string table = "한계(이번 실행의 최소·최대)\n버스\t모터\t시작\t최소\t최대\t범위(rad)\t범위(도)\n" +
+                            limit_row(1, a, c, b) + limit_row(2, m2, m2, m2) + limit_row(3, m3, m3, m3) +
+                            "기록 1개, 무응답이 있던 모터: 없음, 송신 실패 0\n";
+  EXPECT_NE(out.find(table), std::string::npos) << out;
 
   const auto lines = lines_of(path);
-  ASSERT_GE(lines.size(), 6u);
+  ASSERT_GE(lines.size(), 5u);
   EXPECT_EQ(lines[0].rfind("# joint_record 시작 ", 0), 0u);
   EXPECT_EQ(lines[1], "# 배치: vcan1:1,2,3");
   EXPECT_EQ(lines[3], "번호\t경과초\t이름표\tvcan1:1\tvcan1:2\tvcan1:3");
-  const auto r1 = tabs(lines[4]), r2 = tabs(lines[5]);
-  ASSERT_EQ(r1.size(), 6u) << lines[4];
-  ASSERT_EQ(r2.size(), 6u) << lines[5];
-  EXPECT_EQ(r1, (std::vector<std::string>{"1", r1[1], "", num("%.3f", a), num("%.3f", m2), num("%.3f", m3)}));
-  EXPECT_EQ(r2, (std::vector<std::string>{"2", r2[1], "FL_knee 접힘 끝", num("%.3f", b), num("%.3f", m2),
-                                          num("%.3f", m3)}));
-  EXPECT_LT(std::stod(r1[1]), std::stod(r2[1]));
-  EXPECT_EQ(std::count(lines.begin(), lines.end(), summary_1), 1);  // 끝의 표도 파일에 있다
+  // 중간 저장 묶음이 기록 줄보다 먼저 올 수 있다. 기록 줄은 번호로 찾는다.
+  const auto rec = std::find_if(lines.begin(), lines.end(), [](const std::string& l) { return l.rfind("1\t", 0) == 0; });
+  ASSERT_NE(rec, lines.end());
+  const auto r1 = tabs(*rec);
+  ASSERT_EQ(r1.size(), 6u) << *rec;
+  EXPECT_EQ(r1, (std::vector<std::string>{"1", r1[1], "FL_knee 접힘 끝", num("%.3f", a), num("%.3f", m2), num("%.3f", m3)}));
+  EXPECT_EQ(std::count_if(lines.begin(), lines.end(), [](const std::string& l) { return l.rfind("2\t", 0) == 0; }), 0)
+      << "빈 줄이 기록됐다";
+  std::string file;
+  for (const auto& l : lines) file += l + "\n";
+  EXPECT_NE(file.find(table), std::string::npos) << file;  // 끝의 표가 파일에도 있다
   stops_by_motor(motors.received(), {1, 2, 3});
   std::filesystem::remove(path);
 }
@@ -558,7 +572,7 @@ TEST_F(CanToolsVcan, JointRecordEndsAtEof) {
   const auto r1 = tabs(lines[4]);
   ASSERT_EQ(r1.size(), 4u) << lines[4];
   EXPECT_EQ(r1, (std::vector<std::string>{"1", r1[1], "a", num("%.3f", decoded(0.25))}));
-  EXPECT_EQ(lines[5].rfind("요약", 0), 0u) << "b가 기록됐다";
+  EXPECT_EQ(lines[5].rfind("한계", 0), 0u) << "b가 기록됐다";
   stops_by_motor(motors.received(), {1});
   std::filesystem::remove(path);
 }
@@ -570,7 +584,7 @@ TEST_F(CanToolsVcan, JointRecordSilentMotor) {
   ASSERT_TRUE(motors.ok());
   RecordRun run({path, "vcan1:1,2"});
   std::this_thread::sleep_for(350ms);  // 시작 상태는 화면 주기 두 번(200 ms) 뒤에 나온다
-  run.type("\nq\n");
+  run.type("memo\n\n");
   ASSERT_TRUE(run.ends_within(1000ms));
   EXPECT_EQ(run.finish(), 1) << run.text;
   motors.stop();
@@ -578,14 +592,14 @@ TEST_F(CanToolsVcan, JointRecordSilentMotor) {
   EXPECT_NE(run.text.find(start_line(1, a, "모드 Reset 고장 0x00") + "\nvcan1    2: 무응답 !!\n"
                                                                      "!! 응답 없는 모터: vcan1:2\n"),
             std::string::npos) << run.text;
-  EXPECT_NE(run.text.find("\nvcan1  " + cell(1, a, a) + "    2: 무응답           \n"), std::string::npos) << run.text;
-  EXPECT_NE(run.text.find("vcan1\t2\t-\t-\t-\t피드백 없음"), std::string::npos) << run.text;
+  EXPECT_NE(run.text.find("\nvcan1  " + cell(1, a, a, a) + "  " + kSilentCell + "\n"), std::string::npos) << run.text;
+  EXPECT_NE(run.text.find("vcan1\t2\t-\t-\t-\t-\t-\t피드백 없음"), std::string::npos) << run.text;
   EXPECT_NE(run.text.find("무응답이 있던 모터: vcan1:2,"), std::string::npos) << run.text;
   const auto lines = lines_of(path);
   ASSERT_GE(lines.size(), 5u);
   const auto r1 = tabs(lines[4]);
   ASSERT_EQ(r1.size(), 5u) << lines[4];
-  EXPECT_EQ(r1, (std::vector<std::string>{"1", r1[1], "", num("%.3f", a), "-"}));
+  EXPECT_EQ(r1, (std::vector<std::string>{"1", r1[1], "memo", num("%.3f", a), "-"}));
   const auto by = stops_by_motor(motors.received(), {1, 2});
   EXPECT_GT(by.at(2).size(), 3u);  // 답이 없어도 계속 묻는다
   std::filesystem::remove(path);
@@ -680,7 +694,7 @@ TEST_F(CanToolsVcan, JointRecordShowsModeAndFault) {
                           "\n"),
             std::string::npos) << run.text;
   // 정상이 아닌 모터만 줄 끝에 붙는다
-  EXPECT_NE(run.text.find("\nvcan1  " + cell(1, z, z) + "  " + cell(2, z, z) + "  !! 1: 모드 Motor 고장 0x05\n"),
+  EXPECT_NE(run.text.find("\nvcan1  " + cell(1, z, z, z) + "  " + cell(2, z, z, z) + "  !! 1: 모드 Motor 고장 0x05\n"),
             std::string::npos) << run.text;
   EXPECT_EQ(run.text.find("!! 2:"), std::string::npos) << run.text;
   stops_by_motor(motors.received(), {1, 2});

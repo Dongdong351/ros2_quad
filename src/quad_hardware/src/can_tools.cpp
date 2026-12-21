@@ -14,6 +14,7 @@
 #include <cstring>
 #include <ctime>
 #include <map>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <thread>
@@ -40,9 +41,10 @@ constexpr const char* kTimeoutUsage =
 constexpr const char* kRecordUsage =
     "사용법: joint_record <출력 파일> <인터페이스>:<모터id>,<모터id>,... ...\n"
     "  예: joint_record ~/joint_record.txt can2:1,2,3 can3:4,5,6 can4:7,8,9 can5:10,11,12\n"
-    "  토크 없이 손으로 관절을 움직이며 각도를 본다(CAL-01). 정지 프레임(유형 4, 고장 해제 없음)만 보낸다.\n"
-    "  화면: 시작 때 모터별 시작 각도, 그 뒤 0.5초마다 버스마다 한 줄 '모터id: 지금 각도(시작 때와의 차이)' rad.\n"
-    "  Enter: 기록, 이름표 + Enter: 이름표를 붙여 기록, q + Enter 또는 입력 끝: 끝(최소·최대 요약을 낸다).\n"
+    "  토크 없이 손으로 관절을 양 끝까지 움직여 한계를 잰다(CAL-01). 정지 프레임(유형 4, 고장 해제 없음)만 보낸다.\n"
+    "  화면: 시작 때 모터별 시작 각도, 그 뒤 0.5초마다 버스마다 한 줄 '모터id: 지금 각도 [최소 ~ 최대]' rad.\n"
+    "  Enter: 끝내고 한계 표를 저장. 글자 + Enter: 그 순간의 각도를 이름표와 함께 기록. q + Enter, 입력 끝도 끝.\n"
+    "  Ctrl+C로 끝내면 한계 표가 저장되지 않는다(최소·최대가 바뀌면 5초마다 파일에 중간 저장한다).\n"
     "  출력 파일이 이미 있으면 덮어쓰지 않는다. 모터 id는 1~127. 인터페이스는 한 번씩만.\n"
     "  종료 코드: 0 정상, 1 무응답·송신 실패 있음, 2 사용법·열기 실패·파일 있음, 3 다른 프로세스 감지\n";
 
@@ -374,20 +376,21 @@ int joint_record(const std::vector<std::string>& args, std::ostream& out, int in
 
   out << "모터 " << joints.size() << "개. 모터마다 " << timing.poll_period.count()
       << " ms에 한 번 정지 프레임(유형 4)을 보내 각도를 읽는다. 토크를 켜지 않는다.\n"
-      << "Enter: 기록 / 이름표 + Enter: 이름표를 붙여 기록 / q + Enter: 끝\n";
+      << "관절을 하나씩 양 끝까지 손으로 움직인다. 화면의 [최소 ~ 최대]가 넓어진다.\n"
+      << "Enter: 끝내고 한계를 저장 / 글자 + Enter: 그 순간을 이름표와 함께 기록 / (q + Enter도 끝)\n"
+      << "Ctrl+C로 끝내면 한계 표가 저장되지 않는다\n";
 
   const auto start = Clock::now();
   const auto fresh = [&](const Joint& j, Clock::time_point now) { return j.seen && now - j.last <= timing.display_period; };
   int records = 0;
   const auto record = [&](std::string label) {
-    if (!label.empty() && label.back() == '\r') label.pop_back();
     std::replace(label.begin(), label.end(), '\t', ' ');  // 파일은 탭 구분이다
     const auto now = Clock::now();
     std::string line = std::to_string(++records) + "\t" +
                        num("%.3f", std::chrono::duration<double>(now - start).count()) + "\t" + label;
     for (const Joint& j : joints) line += "\t" + (fresh(j, now) ? num("%.3f", j.now) : std::string("-"));
     write_synced(file, line + "\n", out);
-    out << "기록 " << records << ": " << (label.empty() ? "(이름표 없음)" : label) << "\n";
+    out << "기록 " << records << ": " << label << "\n";
   };
   size_t name_width = 0;
   for (const auto& n : names) name_width = std::max(name_width, n.size());
@@ -415,8 +418,8 @@ int joint_record(const std::vector<std::string>& args, std::ostream& out, int in
     }
     if (!silent.empty()) out << "!! 응답 없는 모터:" << silent << "\n";
   };
-  // 0.5초마다 버스(다리)마다 한 줄: 지금 각도(시작 때와의 차이). 칸 폭을 고정해 줄이 흔들리지 않게 한다.
-  // 모드·고장은 정상이 아닐 때만 줄 끝에 붙인다. 최소·최대는 끝의 요약 표에만 낸다.
+  // 0.5초마다 버스(다리)마다 한 줄: 지금 각도 [최소 ~ 최대]. 칸 폭을 고정해 줄이 흔들리지 않게 한다.
+  // 모드·고장은 정상이 아닐 때만 줄 끝에 붙인다.
   const auto display = [&](Clock::time_point now) {
     for (size_t b = 0; b < names.size(); ++b) {
       std::string line = bus_name(b), alarms;
@@ -424,11 +427,11 @@ int joint_record(const std::vector<std::string>& args, std::ostream& out, int in
         if (j.bus != b) continue;
         char cell[64];
         if (fresh(j, now)) {
-          std::snprintf(cell, sizeof(cell), "%3d: %+7.3f (%+7.3f)", j.id, j.now, j.now - j.start);
+          std::snprintf(cell, sizeof(cell), "%3d: %+7.3f [%+7.3f ~ %+7.3f]", j.id, j.now, j.min, j.max);
           if (abnormal(j)) alarms += "  !! " + std::to_string(j.id) + ": " + state(j);
         } else {
           j.was_silent = true;
-          std::snprintf(cell, sizeof(cell), "%3d: 무응답%11s", j.id, "");  // "무응답"은 화면 6칸. 다른 칸과 폭을 맞춘다
+          std::snprintf(cell, sizeof(cell), "%3d: 무응답%21s", j.id, "");  // "무응답"은 화면 6칸. 다른 칸과 폭을 맞춘다
         }
         line += std::string("  ") + cell;
       }
@@ -441,7 +444,8 @@ int joint_record(const std::vector<std::string>& args, std::ostream& out, int in
       std::chrono::duration_cast<Clock::duration>(timing.poll_period) / static_cast<Clock::rep>(joints.size());
   auto next_send = start;
   auto next_display = start + timing.display_period;
-  bool started = false;
+  auto next_checkpoint = start + timing.checkpoint_period;
+  bool started = false, limits_changed = false;
   size_t next_joint = 0;
   uint64_t send_failed = 0, shown_failed = 0;
   int last_send_errno = 0;
@@ -461,6 +465,7 @@ int joint_record(const std::vector<std::string>& args, std::ostream& out, int in
       for (Joint& j : joints) {
         if (j.bus != b || j.id != fb.motor_id) continue;
         if (!j.seen) j.start = j.min = j.max = fb.position;
+        limits_changed = limits_changed || !j.seen || fb.position < j.min || fb.position > j.max;
         j.seen = true;
         j.now = fb.position;
         j.min = std::min(j.min, fb.position);
@@ -484,6 +489,18 @@ int joint_record(const std::vector<std::string>& args, std::ostream& out, int in
       shown_failed = send_failed;
       next_display = now + timing.display_period;
     }
+    // 전원이 갑자기 끊겨도 한계가 남도록, 바뀐 것이 있으면 중간 저장한다. 화면에는 내지 않는다.
+    if (now >= next_checkpoint) {
+      if (limits_changed) {
+        std::string block = "# 중간 저장 경과 " + num("%.1f", std::chrono::duration<double>(now - start).count()) +
+                            "초 (모터, 최소, 최대 rad)\n";
+        for (const Joint& j : joints)
+          block += "# " + label_of(j) + "\t" + (j.seen ? num("%+.3f", j.min) + "\t" + num("%+.3f", j.max) : "-\t-") + "\n";
+        write_synced(file, block, out);
+        limits_changed = false;
+      }
+      next_checkpoint = now + timing.checkpoint_period;
+    }
     // 입력을 기다리는 1 ms가 루프의 쉼이다. 실시간 경로가 아니다.
     pollfd p{input_fd, POLLIN, 0};
     if (::poll(&p, 1, 1) <= 0) continue;
@@ -494,7 +511,8 @@ int joint_record(const std::vector<std::string>& args, std::ostream& out, int in
     for (size_t nl; !done && (nl = pending.find('\n')) != std::string::npos;) {
       std::string line = pending.substr(0, nl);
       pending.erase(0, nl + 1);
-      if (line == "q" || line == "q\r") done = true;
+      if (!line.empty() && line.back() == '\r') line.pop_back();
+      if (line.empty() || line == "q") done = true;  // 빈 Enter = 끝내고 한계를 저장
       else record(std::move(line));
     }
   }
@@ -502,13 +520,14 @@ int joint_record(const std::vector<std::string>& args, std::ostream& out, int in
 
   // 끝: 사람이 양 끝까지 움직였다면 최소·최대가 기계 한계다(CAL-01). 다른 프로세스 감지로 멈춰도 낸다.
   const auto end = Clock::now();
-  std::string summary = "요약(이번 실행의 최소·최대·범위, rad)\n버스\t모터\t최소\t최대\t범위\n";
+  std::string summary = "한계(이번 실행의 최소·최대)\n버스\t모터\t시작\t최소\t최대\t범위(rad)\t범위(도)\n";
   std::string silent;
   for (Joint& j : joints) {
     if (!fresh(j, end)) j.was_silent = true;
     summary += names[j.bus] + "\t" + std::to_string(j.id) + "\t";
-    summary += j.seen ? num("%+.3f", j.min) + "\t" + num("%+.3f", j.max) + "\t" + num("%.3f", j.max - j.min)
-                      : std::string("-\t-\t-\t피드백 없음");
+    summary += j.seen ? num("%+.3f", j.start) + "\t" + num("%+.3f", j.min) + "\t" + num("%+.3f", j.max) + "\t" +
+                            num("%.3f", j.max - j.min) + "\t" + num("%.1f", (j.max - j.min) * 180.0 / std::numbers::pi)
+                      : std::string("-\t-\t-\t-\t-\t피드백 없음");
     summary += "\n";
     if (j.was_silent) silent += " " + label_of(j);
   }

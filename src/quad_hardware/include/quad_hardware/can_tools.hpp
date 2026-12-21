@@ -29,10 +29,11 @@ struct JointRecordTiming {
   std::chrono::milliseconds pre_listen{300};      // 보내기 전에 듣는 시간
   std::chrono::milliseconds poll_period{50};      // 모터마다 정지 프레임 주기
   std::chrono::milliseconds display_period{500};  // 화면 주기. 이보다 오래 피드백이 없으면 무응답
+  std::chrono::milliseconds checkpoint_period{5000};  // 최소·최대가 바뀌었으면 이 주기로 파일에 중간 저장
 };
 
 // joint_record <출력 파일> <인터페이스>:<모터id>,... ...  관절 각도 기록(CAL-01). 정지(유형 4)만 보낸다.
-// input_fd에서 한 줄씩 읽는다: 줄 = 기록(글자는 이름표), q 또는 입력 끝 = 끝.
+// input_fd에서 한 줄씩 읽는다: 빈 줄·q·입력 끝 = 끝(한계 표 저장), 글자 줄 = 그 순간 각도를 이름표와 기록.
 // 0 = 정상, 1 = 무응답·송신 실패 있음, 2 = 사용법·열기 실패·파일 있음, 3 = 다른 프로세스 감지.
 int joint_record(const std::vector<std::string>& args, std::ostream& out, int input_fd,
                  const JointRecordTiming& timing = {});
