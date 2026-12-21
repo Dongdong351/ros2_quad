@@ -1,0 +1,76 @@
+# B 단계 인계: `quad_hardware`를 노트북 + Jetson에서 이어 하기
+
+2026-12-21, 개발 PC(WSL) 세션에서 씀. 노트북 세션은 개발 PC 세션의 메모리를 못 본다. 이 문서와 아래 "읽을 문서"만 보고 이어 한다.
+
+## 0. 먼저 정할 것
+
+| # | 정할 것 | 왜 |
+|---|---|---|
+| D1 | AGENTS.md 71행 "AI on the Jetson: read only"를 이 작업에서 어떻게 다룰지 | 노트북 Claude가 Jetson에서 작업하면 이 규칙 때문에 빌드도 못 한다. 선택지: (a) 규칙을 지키고 AI는 코드만 쓰며 빌드·실행은 동완이 한다, (b) 동완의 B 작업에서만 "빌드·단위 시험은 허용, CAN 송신·모터 명령·설치·설정 변경은 사람만"으로 고친다 |
+| D2 | 코드를 Jetson으로 옮기는 방법 | Jetson에는 git 자격 증명이 없다(12-17 확인). 노트북에서 clone 후 rsync/scp, 또는 Jetson에 읽기 전용 deploy key |
+| D3 | 실시간 권한 | Jetson `yuilsw`의 `ulimit -r`이 0이다. RT-03을 지키려면 `/etc/security/limits.d/`에 rtprio·memlock 한 줄이 필요하다(sudo, 동완 판단) |
+| D4 | `quad_power_bridge`(M8)를 이번 범위에 넣을지 | B 합격 기준(V-20~V-27)에는 없다. 요구사항 PWR-01~08은 있다 |
+
+## 1. 지킬 것
+
+- **실기체**: AI는 모터 명령, CAN 송신, enable을 직접 실행하지 않는다. 명령과 도구를 준비해 동완에게 넘긴다. 로봇을 움직이는 단계는 비상정지를 든 사람이 있을 때 동완이 시작한다.
+- **구현 시작**: 동완이 "시작해"라고 할 때만 구현한다. 그 전에는 점검 → 보고 → 확인.
+- **기존 Rust 코드**(`~/quadruped-robot-sim2real`): 읽기만 한다. 복사하거나 호환 계층을 두지 않는다(DEV-09). 숨은 버그가 옮겨 올 수 있다. 이 폴더는 정리 대상이 아니다. 건드리지 않는다.
+- **Jetson 공유**: 충민이 같은 Jetson으로 실기체 시험을 한다. Rust 제어기 `quadruped-robot`(root)이 켜져 있으면 CAN 작업을 하지 않는다(`pgrep -a quadruped-robot`). 시간은 충민과 맞춘다.
+- **Jetson 설정**(udev, `robstride-can@.service`, can6 drop-in, limits): 바꾸기 전에 동완에게 묻는다. 만든 사람(전 HW 담당)이 인수인계 없이 떠났다.
+- **빌드 부하**: Jetson RAM 15 GiB, 카메라 노드가 함께 돈다. `colcon build --parallel-workers 2` 정도로 제한한다.
+- **정책 동작 제한**: 정책이 다리를 움직이는 동안(Align·Join, Walk) 명령을 깎는 제한(속도·가속도·저크)을 넣지 않는다. 예전에 ruckig로 제한했을 때 following error가 커서 못 걸었다. 무릎 속도(시뮬레이션 18.3 rad/s, RS04 피드백은 ±15에서 잘림)와 그 안전 문제는 알고 있으나 **일부러 미룬 과제**다. 막힌 일로 다시 꺼내지 않는다.
+- **git**: 브랜치 `feat/quad-hardware`. 자주 커밋·push. 커밋 메시지는 한국어 한 줄. 검토 없이 main에 merge한다(빌드가 깨지면 main에 push하지 않는다). 파일은 이름으로 add.
+
+## 2. 지금 상태
+
+| 위치 | 커밋 | 내용 |
+|---|---|---|
+| `main` | `fa04f1d` | A 단계 완료(PR #1): `quad_core`, `quad_controller`, `quad_policy`(ONNX Runtime, s92d), MuJoCo 보행. 합격 시험 V-10~V-17 통과, 단위 시험 246개. 팀 규칙(AGENTS.md 등) |
+| `feat/quad-hardware` | `d02c5f0` (main 위로 rebase됨) | `quad_hardware`: RobStride 프레임 변환(`robstride.cpp`), iAHRS 레코드 해석(`iahrs.cpp`). ROS 의존 없는 정적 라이브러리, 시험 25개 통과. 문서 `b-hardware-map.md`, `b-jetson-procedure.md`(초안), 이 문서 |
+
+아직 없는 것: ros2_control 하드웨어 플러그인 본체, CAN 소켓 입출력, IMU 수신 스레드, 실기체 launch, 시험 도구.
+
+## 3. 할 일 (순서대로)
+
+### 3.1 준비
+- [ ] D1~D4 결정
+- [ ] Jetson에 저장소 받기, `colcon build --packages-up-to quad_hardware`. Jetson: Ubuntu 24.04, Jazzy, aarch64. ros2_quad는 아직 없다
+
+### 3.2 `quad_hardware` 플러그인 (DESIGN 14절, 요구사항 HW-01~20, IMU-01~07)
+- [ ] `hardware_interface::SystemInterface` 플러그인. 관절 12개 상태 7개·명령 5개(HW-03)
+- [ ] **`bus_{FL,FR,RL,RR}/fault` 상태 인터페이스**. 없으면 `quad_controller`가 활성화되지 않는다(`quad_controller.cpp:97-98`)
+- [ ] SocketCAN `can2`~`can5` 비차단 입출력(HW-04, HW-06). 송신 실패는 버스 고장으로 올린다(14.3). 버스 끊김은 "응답 없음 → 송신 대기열 참(ENOBUFS)" 순서로 온다(`b-hardware-map.md` 5절 7번)
+- [ ] 수명주기 순서: 버스 4개 열기·12개 응답 확인(HW-10) → disable → `run_mode` → 고장 확인(HW-11, HW-12) → 기계 한계 확인(HW-13, **W-1 실측 전에는 실기에서 끈다**) → 목표각을 실측각으로, kp 0(HW-14) → enable 확인(HW-15). 끌 때 댐핑 후 disable(HW-16)
+- [ ] 기동 거부(V-20): 모터 무응답, 남은 고장, `canTimeout` 꺼짐(**모터 기본값이 0 = 꺼짐**, SAF-26), 다른 프로세스의 CAN 사용(HW-20)
+- [ ] iAHRS: `/dev/iahrs`, 921600 bps, 루프 밖 스레드(IMU-01). 실행 중 설정 명령만(IMU-03). 사원수 wxyz(W-11 임시)
+- [ ] 무릎 상시 경고 `0x20000000`은 고장 아님(HW-19). `/diagnostics`에 버스·IMU 통계(HW-18, IMU-07)
+- [ ] 가상 CAN(`vcan`)으로 위 동작과 V-20 네 경우 재현(절차서 0단계)
+
+### 3.3 도구와 launch
+- [ ] 수신 전용 버스 듣기 도구(절차서 2단계)
+- [ ] `canTimeout`(0x7028, 유형 17) 읽기 도구(3단계). 20000 = 1초
+- [ ] CAL-01: 토크 없이 손으로 움직이고 Enter로 12개 각을 기록(4단계)
+- [ ] 실기체 launch: 처음에는 `joint_state_broadcaster`만(6단계 루프 시간 측정)
+- [ ] `b-jetson-procedure.md`의 `TBD` 6곳 채우기
+
+### 3.4 동완이 하는 실기체 시험
+절차서 1~7단계(토크 없음 → `canTimeout` 읽기 → CAL-01 → 기동 거부 → 루프 시간 → ★매단 상태 `canTimeout` 동작) 다음 ACCEPTANCE 3.3의 V-22~V-27.
+시험으로 정할 값: W-1 기계 한계, W-3 `canTimeout` 기준, W-8 부호·영점, W-11 IMU 축·사원수, W-16 기립 확인 기준, W-7 루프 시간 기준. W-9(과열 경고 135 °C)는 제조사 기본값임을 확인했다(요구사항 문서 반영은 동완 결정).
+
+### 3.5 그 밖에 남은 것
+- `wit_ros2_imu`(robot_ws)가 `/dev/imu_usb`를 9600 bps로 연다. 지금 그 링크가 iAHRS를 가리키므로, 누가 띄우면 IMU 입력이 깨진다. 충민에게 알린다
+- 충민이 12-18에 s114d, s119d 정책으로 실기체를 돌렸다. 우리는 s92d. 바꿀지 동완에게 확인
+- `MOTOR_SPEC_RS03_RS04.md`는 개발 PC에만 있다(커밋 안 됨). 노트북에서 필요하면 Jetson의 매뉴얼 PDF(`~/RS03User Manual260713.pdf`, `~/RS04User Manual260713.pdf`)를 본다
+- A 단계 V-18(팀원이 README만 보고 실행), 요구사항 ARCH-03 클래스 이름(`QuadrupedController` vs 코드 `QuadController`)
+
+## 4. 읽을 문서
+
+| 문서 | 볼 곳 |
+|---|---|
+| `AGENTS.md` | 팀 규칙 |
+| `docs/DESIGN.md` | 10절(인터페이스), 14절(`quad_hardware`), 17절(bringup·실시간), 18절(마일스톤) |
+| `docs/REQUIREMENTS.md` | HW, IMU, RT, CAL, SAF 묶음. 확인 대기 목록(W-n) |
+| `docs/ACCEPTANCE.md` | 3.3절 실기체 합격 기준(V-20~V-27) |
+| `docs/notes/b-hardware-map.md` | 관절·버스·모터 표, Jetson 현황, 5절 조사 결과 |
+| `docs/notes/b-jetson-procedure.md` | 실험 절차 |
