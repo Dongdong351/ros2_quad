@@ -214,6 +214,56 @@ TEST_F(ImuReaderTest, ReconnectsWhenDeviceComesBack) {
   fs::remove_all(dir);
 }
 
+// 장치가 스스로 내는 레코드(시각 뒤). test_iahrs.cpp의 예와 같은 값
+const std::string kDeviceTail = ",25.5,0,0.5,1,180,0,-90,0.1,0.2,0.3,0.5,0.1,0.2,0.3,4,5,6";
+
+// 실기체: sd=0x1AF 뒤 약 2초 지나야 출력이 시작된다. 접속 한 번으로 받아야 한다. 일찍 다시 접속하면
+// sd=0이 장치의 시작을 매번 되돌려 영영 받지 못한다(2026-12-21 실기체, 59초 동안 27번 접속, 표본 0).
+TEST_F(ImuReaderTest, WaitsForSlowStartWithOneConnect) {
+  imu.run_device(2000ms, kDeviceTail);
+  reader.start(imu.path());
+  quad_hardware::iahrs::Sample s;
+  Clock::time_point t;
+  ASSERT_TRUE(wait_until([&] { return reader.latest(s, t); }, 4000ms));
+  EXPECT_EQ(s.orientation_xyzw, (std::array<double, 4>{0.1, 0.2, 0.3, 0.5}));
+  EXPECT_EQ(reader.stats().connects, 1u);
+  EXPECT_EQ(reader.stats().connect_failures, 0u);
+  EXPECT_EQ(imu.received(), fake::connect_bytes());
+  const auto l = logs();
+  ASSERT_EQ(l.size(), 1u);
+  EXPECT_TRUE(l[0].first);
+  EXPECT_NE(l[0].second.find("수신 시작(접속 뒤 2."), std::string::npos) << l[0].second;  // 실제 지연을 잰다
+}
+
+// 출력이 한도 안에 시작되지 않으면 실패 로그 한 번 뒤 다시 접속한다. 장치가 늦지 않게 되면 받는다.
+TEST_F(ImuReaderTest, NoStartWithinLimitLogsOnceAndReconnects) {
+  std::mutex m;
+  std::vector<std::pair<bool, std::string>> l;
+  ImuReader r([&](bool ok, const std::string& text) {
+    std::lock_guard lock(m);
+    l.emplace_back(ok, text);
+  }, {.first_record = 300ms, .silence = 1000ms, .retry = 100ms});
+  imu.run_device(600ms, kDeviceTail);
+  r.start(imu.path());
+  ASSERT_TRUE(wait_until([&] { return r.stats().connects >= 3; }, 3000ms));
+  EXPECT_EQ(r.stats().received, 0u);
+  {
+    std::lock_guard lock(m);
+    ASSERT_EQ(l.size(), 1u);
+    EXPECT_FALSE(l[0].first);
+    EXPECT_NE(l[0].second.find("접속 뒤 0.3초 동안 레코드가 없다. 0.1초마다 다시 연결한다"), std::string::npos)
+        << l[0].second;
+  }
+  imu.set_device(100ms, kDeviceTail);
+  quad_hardware::iahrs::Sample s;
+  Clock::time_point t;
+  ASSERT_TRUE(wait_until([&] { return r.latest(s, t); }, 2000ms));
+  r.stop();
+  std::lock_guard lock(m);
+  ASSERT_EQ(l.size(), 2u);
+  EXPECT_TRUE(l[1].first);
+}
+
 // 7. 멈춤은 어느 단계에서든 곧 끝난다. 시작·멈춤을 되풀이해도 스레드와 파일 기술자가 남지 않는다
 TEST_F(ImuReaderTest, StopIsPromptAndLeavesNothing) {
   const auto timed_stop = [&] {

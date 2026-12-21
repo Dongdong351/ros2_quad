@@ -158,9 +158,14 @@ int imu_monitor(const std::vector<std::string>& args, std::ostream& out, int inp
         fmt("  잘못 %llu 누락 %llu", static_cast<unsigned long long>(st.malformed.load()),
             static_cast<unsigned long long>(st.missing.load()));
     if (!fresh(now)) {
-      out << fmt("%7.1fs  ", seconds(now))
-          << (has_sample ? fmt("IMU 없음(나이 %.0f ms)", age(now) * 1000) : std::string("IMU 없음(표본 없음)")) << tail
-          << "\n";
+      // 장치는 접속 명령 뒤 출력을 시작하기까지 약 2초 걸린다. 그동안을 고장으로 오해하지 않게 따로 낸다.
+      const Clock::time_point sent{Clock::duration(st.commands_sent.load())};
+      const std::string what =
+          has_sample      ? fmt("IMU 없음(나이 %.0f ms)", age(now) * 1000)
+          : st.connected  ? fmt("IMU 기다리는 중(접속 뒤 %.1f초, 보통 2초쯤 걸린다)",
+                                std::chrono::duration<double>(now - sent).count())
+                          : std::string("IMU 없음(표본 없음)");
+      out << fmt("%7.1fs  ", seconds(now)) << what << tail << "\n";
       return;
     }
     const Vec3 gq = gravity_from_quaternion(s.orientation_xyzw), ga = gravity_from_accel(s.linear_acceleration);

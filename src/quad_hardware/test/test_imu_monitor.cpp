@@ -269,6 +269,23 @@ TEST_F(ImuMonitorTest, StaleImuAndEof) {
 }
 
 // 6. 장치가 없다(없는 경로): 죽지 않고 IMU 없음, 열기 실패 로그 한 번, 종료 코드 1.
+// 6. 장치가 출력을 시작하기 전(실기체 약 2초)에는 고장이 아니라 기다리는 중이라고 낸다. 접속은 한 번이다.
+TEST_F(ImuMonitorTest, ShowsWaitingUntilDeviceStarts) {
+  imu.run_device(400ms, kRightDown);
+  MonitorRun run({path, imu.path()});
+  std::this_thread::sleep_for(1000ms);
+  run.type("q\n");
+  ASSERT_TRUE(run.ends_within(1s));
+  EXPECT_EQ(run.finish(), 0) << run.text;
+  EXPECT_TRUE(has_line(run.text, "IMU 기다리는 중(접속 뒤 0.")) << run.text;
+  EXPECT_TRUE(has_line(run.text, ", 보통 2초쯤 걸린다)")) << run.text;
+  EXPECT_TRUE(has_line(run.text, "수신 시작(접속 뒤 0.4초)")) << run.text;
+  EXPECT_TRUE(has_line(run.text, "중력(사원수) -0.00 -0.50 -0.87")) << run.text;
+  // 끊김으로 보지 않는다. 접속 명령을 보내는 0.2초 동안의 첫 줄만 "IMU 없음(표본 없음)"일 수 있다(실행 파일은 첫 줄이 0.5초)
+  EXPECT_FALSE(has_line(run.text, "IMU 없음(나이")) << run.text;
+  EXPECT_TRUE(has_line(run.text, "접속 1, 접속 실패 0")) << run.text;
+}
+
 TEST_F(ImuMonitorTest, NoDevice) {
   MonitorRun run({path, kNoDevice});
   std::this_thread::sleep_for(350ms);

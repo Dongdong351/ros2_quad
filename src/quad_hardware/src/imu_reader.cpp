@@ -6,10 +6,19 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <cstdio>
 #include <cstring>
 #include <string_view>
 
 namespace quad_hardware {
+namespace {
+// 1000 ms → "1", 300 ms → "0.3"
+std::string seconds(std::chrono::duration<double> d) {
+  char b[32];
+  std::snprintf(b, sizeof(b), "%g", d.count());
+  return b;
+}
+}  // namespace
 
 void ImuReader::start(const std::string& device) {
   stop();  // DESIGN 14.1: 이전 실행의 스레드를 남기지 않는다
@@ -44,13 +53,14 @@ bool ImuReader::sleep_for(Clock::duration d) {
   return !stop_cv_.wait_for(lock, d, [this] { return stop_.load(); });
 }
 
-// IMU-06: 끊기면 닫고 kRetryInterval 뒤 다시 연다. 실패 로그는 다시 붙을 때까지 한 번만.
+// IMU-06: 끊기면 닫고 timing_.retry 뒤 다시 연다. 실패 로그는 다시 붙을 때까지 한 번만.
 void ImuReader::run(const std::string& device) {
   while (!stop_) {
     std::string why;
     const int fd = connect(device, why);
     if (fd >= 0) {
       stats_.connects.fetch_add(1);
+      stats_.commands_sent = commands_sent_.time_since_epoch().count();
       stats_.connected = true;
       why = receive(fd, device);
       stats_.connected = false;
@@ -59,9 +69,10 @@ void ImuReader::run(const std::string& device) {
       stats_.connect_failures.fetch_add(1);
     }
     if (stop_) break;
-    if (last_log_ != false && log_) log_(false, "IMU " + device + ": " + why + ". 1초마다 다시 연결한다");
+    if (last_log_ != false && log_)
+      log_(false, "IMU " + device + ": " + why + ". " + seconds(timing_.retry) + "초마다 다시 연결한다");
     last_log_ = false;
-    if (!sleep_for(kRetryInterval)) break;
+    if (!sleep_for(timing_.retry)) break;
   }
 }
 
@@ -96,6 +107,7 @@ int ImuReader::connect(const std::string& device, std::string& why) {
   for (const std::string_view command : iahrs::kConnectCommands) {
     const std::string line = std::string(command) + '\n';
     if (::write(fd, line.data(), line.size()) != static_cast<ssize_t>(line.size())) return fail("접속 명령 송신 실패");
+    commands_sent_ = Clock::now();  // 마지막 것(sd=0x1AF)이 남는다. 장치의 출력 시작 지연을 여기서 잰다
     if (!sleep_for(kCommandGap)) return stopped();
   }
   // 명령 응답과 출력이 바뀌는 사이의 바이트를 버린다(Rust의 drain). 줄 중간부터 오면 한 줄이 잘못된 레코드로 세진다.
@@ -109,7 +121,8 @@ int ImuReader::connect(const std::string& device, std::string& why) {
 std::string ImuReader::receive(int fd, const std::string& device) {
   constexpr int kPollMs = 50;  // 멈춤 요청에 늦어도 이만큼만 늦게 답한다
   char buffer[1024];
-  Clock::time_point last_sample = Clock::now();
+  bool started = false;  // 이번 접속에서 유효한 레코드를 받았다
+  Clock::time_point last_sample{};
   while (!stop_) {
     pollfd p{fd, POLLIN, 0};
     const int ready = ::poll(&p, 1, kPollMs);
@@ -127,16 +140,25 @@ std::string ImuReader::receive(int fd, const std::string& device) {
           received_ = now;
           has_sample_ = true;
         }
+        if (!started && last_log_ != true && log_) {
+          char after[32];
+          std::snprintf(after, sizeof(after), "%.1f", std::chrono::duration<double>(now - commands_sent_).count());
+          log_(true, "IMU " + device + " 수신 시작(접속 뒤 " + after + "초)");
+        }
+        started = true;
         last_sample = now;
-        if (last_log_ != true && log_) log_(true, "IMU " + device + " 수신 시작");
         last_log_ = true;
       }
       stats_.received.store(parser_.received(), std::memory_order_relaxed);
       stats_.malformed.store(parser_.malformed(), std::memory_order_relaxed);
       stats_.missing.store(parser_.missing(), std::memory_order_relaxed);
     }
-    // 장치가 붙어 있어도 출력이 멈췄거나 마스크가 풀렸으면(장치 재시작) 다시 접속해 명령을 다시 보낸다.
-    if (now - last_sample > kSilenceLimit) return "1초 동안 유효한 레코드가 없다";
+    // 출력이 시작되기 전에는 길게 기다린다. 너무 일찍 다시 접속하면 sd=0이 장치의 시작을 매번 되돌린다.
+    if (!started && now - commands_sent_ > timing_.first_record)
+      return "접속 뒤 " + seconds(timing_.first_record) + "초 동안 레코드가 없다";
+    // 받다가 멈췄거나 마스크가 풀렸으면(장치 재시작) 다시 접속해 명령을 다시 보낸다.
+    if (started && now - last_sample > timing_.silence)
+      return seconds(timing_.silence) + "초 동안 유효한 레코드가 없다";
   }
   return {};
 }

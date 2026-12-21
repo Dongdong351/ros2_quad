@@ -4,10 +4,15 @@
 #include <termios.h>
 #include <unistd.h>
 
+#include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 
 #include "quad_hardware/iahrs.hpp"
@@ -81,21 +86,66 @@ class FakeImu {
     return ::write(master_, bytes.data(), bytes.size()) == static_cast<ssize_t>(bytes.size());
   }
   // 지금까지 수신기가 보낸 바이트 전부
-  const std::string& received() {
-    char b[256];
-    for (ssize_t n; master_ >= 0 && (n = ::read(master_, b, sizeof(b))) > 0;) received_.append(b, static_cast<size_t>(n));
+  std::string received() {
+    std::lock_guard lock(mutex_);
+    read_master();
     return received_;
   }
+
+  // 실제 장치처럼 스스로 낸다: sd=0x1AF를 받고 start_delay가 지난 뒤부터 4 ms(250 Hz)마다
+  // 장치 시각 + record_tail 레코드. sd=0을 받으면 멈추고 다음 sd=0x1AF부터 다시 센다.
+  // 실기체는 출력 시작에 약 2초 걸리고, 포트를 닫아도 계속 낸다(2026-12-21).
+  void run_device(std::chrono::milliseconds start_delay, std::string record_tail) {
+    set_device(start_delay, std::move(record_tail));
+    device_ = std::thread([this] {
+      using Clock = std::chrono::steady_clock;
+      std::optional<Clock::time_point> start;
+      std::size_t scanned = 0;
+      for (int t = 1000; !stop_; t += 4) {
+        {
+          std::lock_guard lock(mutex_);
+          read_master();
+          for (std::size_t nl; (nl = received_.find('\n', scanned)) != std::string::npos; scanned = nl + 1) {
+            const std::string_view line(received_.data() + scanned, nl - scanned);
+            if (line == "sd=0") start.reset();
+            else if (line == "sd=0x1AF") start = Clock::now() + start_delay_;
+          }
+          if (start && Clock::now() >= *start) send(std::to_string(t) + record_tail_ + "\r\n");  // 버퍼가 차면 버린다
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(4));
+      }
+    });
+  }
+  // 다음 sd=0x1AF부터의 시작 지연과, 지금부터 낼 레코드
+  void set_device(std::chrono::milliseconds start_delay, std::string record_tail) {
+    std::lock_guard lock(mutex_);
+    start_delay_ = start_delay;
+    record_tail_ = std::move(record_tail);
+  }
+
   // 장치가 사라진 것처럼. 열린 종 쪽은 끊김(POLLHUP)을 본다.
   void close() {
-    if (master_ >= 0) received();
+    stop_ = true;
+    if (device_.joinable()) device_.join();
+    std::lock_guard lock(mutex_);
+    read_master();
     for (int* fd : {&slave_, &master_})
       if (*fd >= 0) ::close(std::exchange(*fd, -1));
   }
 
  private:
+  void read_master() {  // mutex_를 쥐고 부른다
+    char b[256];
+    for (ssize_t n; master_ >= 0 && (n = ::read(master_, b, sizeof(b))) > 0;) received_.append(b, static_cast<size_t>(n));
+  }
+
   int master_{-1}, slave_{-1};
-  std::string path_, received_;
+  std::string path_;
+  std::mutex mutex_;
+  std::string received_, record_tail_;
+  std::chrono::milliseconds start_delay_{};
+  std::atomic<bool> stop_{false};
+  std::thread device_;
 };
 
 }  // namespace fake
