@@ -21,6 +21,7 @@
   <exec_depend>imu_sensor_broadcaster</exec_depend>
   <exec_depend>quad_controller</exec_depend>
   <exec_depend>quad_sim</exec_depend>
+  <exec_depend>quad_hardware</exec_depend>
   <exec_depend>quad_msgs</exec_depend>
   <exec_depend>mujoco_ros2_control</exec_depend>
   <exec_depend>rclpy</exec_depend>

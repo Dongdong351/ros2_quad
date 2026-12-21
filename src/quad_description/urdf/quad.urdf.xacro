@@ -1,9 +1,15 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="quad">
-  <!-- mock | mujoco -->
+  <!-- mock | mujoco | real -->
   <xacro:arg name="hardware" default="mock"/>
   <!-- hardware:=mujoco only: run the simulation without its window. -->
   <xacro:arg name="headless" default="false"/>
+  <!-- hardware:=real only: SocketCAN interface per leg and the IMU serial device (docs/HARDWARE.md). -->
+  <xacro:arg name="bus_fl" default="can2"/>
+  <xacro:arg name="bus_fr" default="can3"/>
+  <xacro:arg name="bus_rl" default="can4"/>
+  <xacro:arg name="bus_rr" default="can5"/>
+  <xacro:arg name="imu_device" default="/dev/iahrs"/>
   <xacro:include filename="$(find quad_description)/urdf/quad_body.urdf"/>
   <xacro:include filename="$(find quad_description)/urdf/quad.ros2_control.xacro"/>
 </robot>

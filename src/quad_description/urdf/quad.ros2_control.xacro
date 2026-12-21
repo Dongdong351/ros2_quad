@@ -3,37 +3,62 @@
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
   <xacro:property name="hardware" value="$(arg hardware)"/>
 
-  <xacro:macro name="quad_joint" params="name initial_position">
+  <!-- mock and real have the full interface set. real gives no initial_value: quad_hardware starts at NaN/inf. -->
+  <xacro:property name="full" value="${hardware in ('mock', 'real')}"/>
+  <xacro:property name="real" value="${hardware == 'real'}"/>
+
+  <!-- bus, motor_id, model: used by hardware:=real only. -->
+  <xacro:macro name="quad_joint" params="name initial_position bus motor_id model">
     <joint name="${name}">
-      <xacro:if value="${hardware == 'mock'}">
+      <xacro:if value="${real}">
+        <param name="bus">${bus}</param>
+        <param name="motor_id">${motor_id}</param>
+        <param name="model">${model}</param>
+      </xacro:if>
+      <xacro:if value="${full}">
         <command_interface name="position"/>
         <command_interface name="velocity"/>
       </xacro:if>
       <command_interface name="effort"/>
-      <xacro:if value="${hardware == 'mock'}">
+      <xacro:if value="${full}">
         <command_interface name="kp"/>
         <command_interface name="kd"/>
       </xacro:if>
-      <state_interface name="position">
-        <param name="initial_value">${initial_position}</param>
-      </state_interface>
+      <xacro:if value="${real}">
+        <state_interface name="position"/>
+      </xacro:if>
+      <xacro:unless value="${real}">
+        <state_interface name="position">
+          <param name="initial_value">${initial_position}</param>
+        </state_interface>
+      </xacro:unless>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
-      <xacro:if value="${hardware == 'mock'}">
+      <xacro:if value="${full}">
         <state_interface name="temperature"/>
         <state_interface name="fault"/>
-        <state_interface name="mode">
-          <param name="initial_value">2</param>
-        </state_interface>
+        <xacro:if value="${real}">
+          <state_interface name="mode"/>
+        </xacro:if>
+        <xacro:unless value="${real}">
+          <state_interface name="mode">
+            <param name="initial_value">2</param>
+          </state_interface>
+        </xacro:unless>
         <state_interface name="age"/>
       </xacro:if>
     </joint>
   </xacro:macro>
 
   <xacro:macro name="imu_state" params="name initial:=0">
-    <state_interface name="${name}">
-      <param name="initial_value">${initial}</param>
-    </state_interface>
+    <xacro:if value="${real}">
+      <state_interface name="${name}"/>
+    </xacro:if>
+    <xacro:unless value="${real}">
+      <state_interface name="${name}">
+        <param name="initial_value">${initial}</param>
+      </state_interface>
+    </xacro:unless>
   </xacro:macro>
 
   <ros2_control name="quad" type="system">
@@ -50,27 +75,40 @@
         <param name="odom_topic">/sim/odom</param>
         <param name="headless">$(arg headless)</param>
       </xacro:if>
-      <xacro:unless value="${hardware in ('mock', 'mujoco')}">
-        ${xacro.fatal("hardware:=" + hardware + " is not supported; use hardware:=mock or hardware:=mujoco")}
+      <xacro:if value="${real}">
+        <plugin>quad_hardware/QuadSystem</plugin>
+        <!-- kd of the damping the plugin sends by itself. Same as damping_kd in quad_bringup/config/quad_core.yaml. -->
+        <param name="damping_kd">5.0</param>
+        <!-- The motors' canTimeout the plugin expects (20000 = 1 s). Measured on all 12 motors 2026-12-21 (W-3). -->
+        <param name="can_timeout">20000</param>
+        <!-- Processes that may also drive the motor buses: the Rust controller (HW-20). -->
+        <param name="other_controller_names">quadruped-robot</param>
+      </xacro:if>
+      <xacro:unless value="${hardware in ('mock', 'mujoco', 'real')}">
+        ${xacro.fatal("hardware:=" + hardware + " is not supported; use hardware:=mock, hardware:=mujoco or hardware:=real")}
       </xacro:unless>
     </hardware>
 
-    <!-- Initial positions: ready_pose (Task 5). -->
-    <xacro:quad_joint name="FL_hip_roll" initial_position="-0.1"/>
-    <xacro:quad_joint name="FL_hip_pitch" initial_position="-1.24"/>
-    <xacro:quad_joint name="FL_knee_pitch" initial_position="1.70"/>
-    <xacro:quad_joint name="FR_hip_roll" initial_position="0.1"/>
-    <xacro:quad_joint name="FR_hip_pitch" initial_position="1.24"/>
-    <xacro:quad_joint name="FR_knee_pitch" initial_position="-1.70"/>
-    <xacro:quad_joint name="RL_hip_roll" initial_position="0.1"/>
-    <xacro:quad_joint name="RL_hip_pitch" initial_position="-1.24"/>
-    <xacro:quad_joint name="RL_knee_pitch" initial_position="1.70"/>
-    <xacro:quad_joint name="RR_hip_roll" initial_position="-0.1"/>
-    <xacro:quad_joint name="RR_hip_pitch" initial_position="1.24"/>
-    <xacro:quad_joint name="RR_knee_pitch" initial_position="-1.70"/>
+    <!-- Initial positions (mock, mujoco): ready_pose (Task 5).
+         Bus, motor id and model (real): the only copy of this table (HW-02, docs/notes/b-hardware-map.md section 1). -->
+    <xacro:quad_joint name="FL_hip_roll" initial_position="-0.1" bus="bus_FL" motor_id="1" model="RS03"/>
+    <xacro:quad_joint name="FL_hip_pitch" initial_position="-1.24" bus="bus_FL" motor_id="2" model="RS04"/>
+    <xacro:quad_joint name="FL_knee_pitch" initial_position="1.70" bus="bus_FL" motor_id="3" model="RS04"/>
+    <xacro:quad_joint name="FR_hip_roll" initial_position="0.1" bus="bus_FR" motor_id="4" model="RS03"/>
+    <xacro:quad_joint name="FR_hip_pitch" initial_position="1.24" bus="bus_FR" motor_id="5" model="RS04"/>
+    <xacro:quad_joint name="FR_knee_pitch" initial_position="-1.70" bus="bus_FR" motor_id="6" model="RS04"/>
+    <xacro:quad_joint name="RL_hip_roll" initial_position="0.1" bus="bus_RL" motor_id="7" model="RS03"/>
+    <xacro:quad_joint name="RL_hip_pitch" initial_position="-1.24" bus="bus_RL" motor_id="8" model="RS04"/>
+    <xacro:quad_joint name="RL_knee_pitch" initial_position="1.70" bus="bus_RL" motor_id="9" model="RS04"/>
+    <xacro:quad_joint name="RR_hip_roll" initial_position="-0.1" bus="bus_RR" motor_id="10" model="RS03"/>
+    <xacro:quad_joint name="RR_hip_pitch" initial_position="1.24" bus="bus_RR" motor_id="11" model="RS04"/>
+    <xacro:quad_joint name="RR_knee_pitch" initial_position="-1.70" bus="bus_RR" motor_id="12" model="RS04"/>
 
     <!-- mock_components leaves sensor values without initial_value at NaN; start at rest with identity orientation. -->
     <sensor name="imu">
+      <xacro:if value="${real}">
+        <param name="device">$(arg imu_device)</param>
+      </xacro:if>
       <xacro:if value="${hardware == 'mujoco'}">
         <param name="mujoco_type">imu</param>
         <param name="mujoco_sensor_name">imu</param>
@@ -85,24 +123,30 @@
       <xacro:imu_state name="linear_acceleration.x"/>
       <xacro:imu_state name="linear_acceleration.y"/>
       <xacro:imu_state name="linear_acceleration.z"/>
-      <xacro:if value="${hardware == 'mock'}">
+      <xacro:if value="${full}">
         <xacro:imu_state name="age"/>
       </xacro:if>
     </sensor>
 
-    <!-- One CAN bus per leg (DESIGN.md 10): 0 healthy, 1 error. -->
-    <xacro:if value="${hardware == 'mock'}">
-      <xacro:macro name="bus" params="name">
+    <!-- One CAN bus per leg (DESIGN.md 10): 0 healthy, 1 error. interface: the SocketCAN interface (real only). -->
+    <xacro:if value="${full}">
+      <xacro:macro name="bus" params="name interface">
         <gpio name="${name}">
-          <state_interface name="fault">
-            <param name="initial_value">0</param>
-          </state_interface>
+          <xacro:if value="${real}">
+            <param name="interface">${interface}</param>
+            <state_interface name="fault"/>
+          </xacro:if>
+          <xacro:unless value="${real}">
+            <state_interface name="fault">
+              <param name="initial_value">0</param>
+            </state_interface>
+          </xacro:unless>
         </gpio>
       </xacro:macro>
-      <xacro:bus name="bus_FL"/>
-      <xacro:bus name="bus_FR"/>
-      <xacro:bus name="bus_RL"/>
-      <xacro:bus name="bus_RR"/>
+      <xacro:bus name="bus_FL" interface="$(arg bus_fl)"/>
+      <xacro:bus name="bus_FR" interface="$(arg bus_fr)"/>
+      <xacro:bus name="bus_RL" interface="$(arg bus_rl)"/>
+      <xacro:bus name="bus_RR" interface="$(arg bus_rr)"/>
     </xacro:if>
   </ros2_control>
 </robot>

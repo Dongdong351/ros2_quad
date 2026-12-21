@@ -1,0 +1,11 @@
+# Real robot only (robot.launch.py), loaded after controllers.yaml. Simulation does not use these.
+# Starting point: DESIGN.md 17. This Jetson isolates cores 1-3 (isolcpus=1-3).
+controller_manager:
+  ros__parameters:
+    thread_priority: 90
+    cpu_affinity: [1]
+    lock_memory: true
+    # A failed start-up check (configure) logs which motor and keeps the controller manager running, so a person
+    # can fix it and retry: ros2 control set_hardware_component_state quad inactive. true aborts the process.
+    hardware_components_initial_state:
+      shutdown_on_initial_state_failure: false
