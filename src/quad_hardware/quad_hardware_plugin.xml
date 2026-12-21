@@ -1,0 +1,6 @@
+<library path="quad_hardware">
+  <class name="quad_hardware/QuadSystem" type="quad_hardware::QuadSystem"
+         base_class_type="hardware_interface::SystemInterface">
+    <description>RobStride CAN motors (12) and iAHRS IMU on the real robot (DESIGN.md 14).</description>
+  </class>
+</library>

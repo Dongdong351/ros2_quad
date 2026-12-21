@@ -5,6 +5,10 @@ set(CMAKE_CXX_STANDARD 20)
 add_compile_options(-Wall -Wextra -Wpedantic)
 
 find_package(ament_cmake REQUIRED)
+find_package(hardware_interface REQUIRED)
+find_package(pluginlib REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(rclcpp_lifecycle REQUIRED)
 
 # CAN 프레임과 IMU 레코드 변환, SocketCAN 입출력. ROS 의존 없음. 하드웨어 플러그인(공유 라이브러리)에 링크한다.
 add_library(quad_hardware_protocol STATIC src/robstride.cpp src/iahrs.cpp src/can_bus.cpp)
@@ -21,6 +25,17 @@ add_executable(can_timeout_read src/can_timeout_read_main.cpp)
 target_link_libraries(can_timeout_read quad_hardware_tools)
 install(TARGETS can_listen can_timeout_read RUNTIME DESTINATION lib/${PROJECT_NAME})
 
+# ros2_control 하드웨어 플러그인(DESIGN 14).
+add_library(quad_hardware SHARED src/quad_system.cpp)
+target_link_libraries(quad_hardware PUBLIC
+  quad_hardware_protocol
+  hardware_interface::hardware_interface
+  pluginlib::pluginlib
+  rclcpp::rclcpp
+  rclcpp_lifecycle::rclcpp_lifecycle)
+pluginlib_export_plugin_description_file(hardware_interface quad_hardware_plugin.xml)
+install(TARGETS quad_hardware LIBRARY DESTINATION lib)
+
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_robstride test/test_robstride.cpp)
@@ -31,6 +46,9 @@ if(BUILD_TESTING)
   target_link_libraries(test_can_bus quad_hardware_protocol)
   ament_add_gtest(test_can_tools test/test_can_tools.cpp)
   target_link_libraries(test_can_tools quad_hardware_tools)
+  # executor를 주지 않으므로 플러그인은 노드를 만들지 않는다. ROS 그래프에 나타나지 않는다.
+  ament_add_gtest(test_quad_system test/test_quad_system.cpp)
+  target_link_libraries(test_quad_system quad_hardware)
 endif()
 
 ament_package()
