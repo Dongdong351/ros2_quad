@@ -2,14 +2,21 @@
 
 2026-12-21, 개발 PC(WSL) 세션에서 씀. 노트북 세션은 개발 PC 세션의 메모리를 못 본다. 이 문서와 아래 "읽을 문서"만 보고 이어 한다.
 
-## 0. 먼저 정할 것
+## 0. 정한 것 (2026-12-21, 동완)
 
-| # | 정할 것 | 왜 |
-|---|---|---|
-| D1 | AGENTS.md 71행 "AI on the Jetson: read only"를 이 작업에서 어떻게 다룰지 | 노트북 Claude가 Jetson에서 작업하면 이 규칙 때문에 빌드도 못 한다. 선택지: (a) 규칙을 지키고 AI는 코드만 쓰며 빌드·실행은 동완이 한다, (b) 동완의 B 작업에서만 "빌드·단위 시험은 허용, CAN 송신·모터 명령·설치·설정 변경은 사람만"으로 고친다 |
-| D2 | 코드를 Jetson으로 옮기는 방법 | Jetson에는 git 자격 증명이 없다(12-17 확인). 노트북에서 clone 후 rsync/scp, 또는 Jetson에 읽기 전용 deploy key |
-| D3 | 실시간 권한 | Jetson `yuilsw`의 `ulimit -r`이 0이다. RT-03을 지키려면 `/etc/security/limits.d/`에 rtprio·memlock 한 줄이 필요하다(sudo, 동완 판단) |
-| D4 | `quad_power_bridge`(M8)를 이번 범위에 넣을지 | B 합격 기준(V-20~V-27)에는 없다. 요구사항 PWR-01~08은 있다 |
+| # | 결정 |
+|---|---|
+| D1 | AGENTS.md를 고쳤다(main `05cf76a`): 함께 일하는 사람이 로봇 실물을 눈으로 볼 수 없는 원격 작업에서만 AI는 Jetson에서 읽기만 한다. 실물이 보이는 곳에서는 빌드·실행을 해도 된다. AGENTS.md 72행("AI는 실기체에 명령을 보내지 않는다")은 그대로다 |
+| D2 | Jetson에서 `git pull`로 받는다(동완이 자격 증명을 준비) |
+| D3 | 실시간 우선순위 한도: 설명을 듣고 동완이 정한다. 아래 "실시간 권한" 참고 |
+| D4 | `quad_power_bridge`를 넣는다. 전원보드(`can6`, 941 176 bit/s) 전압을 몇 초 평균해 환산표로 배터리 %를 구해 `/battery_state`로 낸다(DESIGN 16절, PWR-01~08). `can1`은 BMS용이고 BMS가 고장이라 쓰지 않는다. 환산표(W-10)는 출처가 없어 정해야 한다 |
+
+### 실시간 권한 (D3)
+
+- Jetson 커널은 실시간 커널이다(`6.8.12-1029-rt-tegra`, `/sys/kernel/realtime` = 1). memlock 한도는 약 1.9 GB로 이미 충분하다(`ulimit -l` = 1996556).
+- 부족한 것은 `ulimit -r`(rtprio) = 0 하나다. 이대로면 `ros2_control_node`가 제어 스레드를 SCHED_FIFO 90(DESIGN 17절 `thread_priority: 90`)으로 올리지 못하고, RT-02에 따라 제어를 활성화하지 않는다.
+- 한도는 root만 고칠 수 있는 `/etc/security/limits.d/`에 있어서 **한 번만** sudo가 필요하다. 그 뒤 제어기는 sudo 없이 돈다(RT-03).
+- 예: `/etc/security/limits.d/99-realtime.conf`에 `yuilsw - rtprio 95` 한 줄. 다시 로그인해야 적용된다. 다른 프로세스의 동작은 바뀌지 않는다(쓸 수 있는 한도만 늘어난다).
 
 ## 1. 지킬 것
 
@@ -34,7 +41,7 @@
 ## 3. 할 일 (순서대로)
 
 ### 3.1 준비
-- [ ] D1~D4 결정
+- [ ] D3 결정(실시간 우선순위 한도)
 - [ ] Jetson에 저장소 받기, `colcon build --packages-up-to quad_hardware`. Jetson: Ubuntu 24.04, Jazzy, aarch64. ros2_quad는 아직 없다
 
 ### 3.2 `quad_hardware` 플러그인 (DESIGN 14절, 요구사항 HW-01~20, IMU-01~07)
@@ -53,6 +60,10 @@
 - [ ] CAL-01: 토크 없이 손으로 움직이고 Enter로 12개 각을 기록(4단계)
 - [ ] 실기체 launch: 처음에는 `joint_state_broadcaster`만(6단계 루프 시간 측정)
 - [ ] `b-jetson-procedure.md`의 `TBD` 6곳 채우기
+
+### 3.3a `quad_power_bridge` (M8, 보행이 된 뒤)
+- [ ] `can6` 전원보드 조회(읽기만, 요청 사이 50 ms 이상), 전압 평균 → 환산표 → `/battery_state`. 나머지 값은 `/power_status`, 오류 비트는 `/diagnostics`
+- [ ] 환산표(W-10) 정하기. 프로토콜은 `rust/docs/POWERBOARD.md`, `powerboard_test/`를 읽기만 하고 참고한다
 
 ### 3.4 동완이 하는 실기체 시험
 절차서 1~7단계(토크 없음 → `canTimeout` 읽기 → CAL-01 → 기동 거부 → 루프 시간 → ★매단 상태 `canTimeout` 동작) 다음 ACCEPTANCE 3.3의 V-22~V-27.
