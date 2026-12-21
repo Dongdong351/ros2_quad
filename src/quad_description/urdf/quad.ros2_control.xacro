@@ -77,8 +77,11 @@
       </xacro:if>
       <xacro:if value="${real}">
         <plugin>quad_hardware/QuadSystem</plugin>
-        <!-- kd of the damping the plugin sends by itself. Same as damping_kd in quad_bringup/config/quad_core.yaml. -->
-        <param name="damping_kd">5.0</param>
+        <!-- The plugin's own fallback damping kd, one value for all joints: used before a controller commands and when
+             a command is invalid. Once quad_controller runs, the per-joint damping_kd in
+             quad_bringup/config/quad_core.yaml applies. 20 = the largest of those (set 2026-12-21; 5.0 let the 52 kg
+             body fall nearly freely). -->
+        <param name="damping_kd">20.0</param>
         <!-- The motors' canTimeout the plugin expects (20000 = 1 s). Measured on all 12 motors 2026-12-21 (W-3). -->
         <param name="can_timeout">20000</param>
         <!-- Processes that may also drive the motor buses: the Rust controller (HW-20). -->

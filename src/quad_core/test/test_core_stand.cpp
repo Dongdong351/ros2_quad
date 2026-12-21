@@ -123,8 +123,8 @@ TickOutput scripted_step(Rig& rig, uint64_t passive_at, const Edit& edit = nullp
 }
 struct Scenario { std::vector<TickOutput> trace; uint64_t passive_at{kNever}; };
 // 엎드림 → 기립 → Stand 50틱 → 착석 → Passive 50틱. trace[k]는 틱 k의 출력이다.
-Scenario stand_and_sit() {
-  Rig rig;
+Scenario stand_and_sit(const Config& c = default_config()) {
+  Rig rig(c);
   Scenario s;
   int passive_tail = 0;
   while (s.trace.size() < kMaxTicks && passive_tail < 50) {
@@ -264,10 +264,14 @@ TEST(CoreStand, FirstTargetEqualsActualWhenLeavingPassive) {
 // V-06: 목표각과 게인의 틱 사이 변화가 각 단계에 설정된 한계 이하다(first_jump, support.hpp).
 TEST(CoreStand, TargetsAndGainsAreContinuous) {
   const Config c = default_config();
-  const auto trace = stand_and_sit().trace;
-  ASSERT_EQ(state_sequence(trace), (std::vector<State>{State::Passive, State::StandUp, State::Stand,
-                                                         State::SitDown, State::Passive}));
-  EXPECT_EQ(first_jump(trace, c), "") << "stand and sit";
+  Config ramped = c;   // the default damping_kd equals stand_kd, so its kd ramps are flat; this one ramps kd too
+  for (int i = 0; i < kNumJoints; ++i) ramped.damping_kd[i] = c.stand_kd[i] / 4;
+  for (const Config& config : {c, ramped}) {
+    const auto trace = stand_and_sit(config).trace;
+    ASSERT_EQ(state_sequence(trace), (std::vector<State>{State::Passive, State::StandUp, State::Stand,
+                                                           State::SitDown, State::Passive}));
+    EXPECT_EQ(first_jump(trace, config), "") << "stand and sit, damping_kd[0] " << config.damping_kd[0];
+  }
 
   // 엎드린 실측 자세(무릎 ±1.97, 운용 한계 밖)에서 일어선다.
   JointArray lying = lying_pose(c);

@@ -26,9 +26,10 @@ Config default_config() {
       c.joint_velocity_limit[i] = j == 0 ? 19.0 : 14.5;
       c.stand_kp[i] = j == 0 ? 150.0 : 200.0;
       c.stand_kd[i] = j == 0 ? 12.0 : 20.0;
+      // = stand_kd, set on the real robot 2026-12-21: 5.0 (MuJoCo, task 16) let the 52 kg body fall nearly freely.
+      c.damping_kd[i] = c.stand_kd[i];
     }
   }
-  c.damping_kd.fill(5.0);   // shortcut: tuned in MuJoCo only (task 16, wsl-results.md), retune on the real robot at M6
   return c;
 }
 

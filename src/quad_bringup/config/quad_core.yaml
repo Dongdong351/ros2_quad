@@ -15,7 +15,8 @@ quad_controller:
     joint_velocity_limit: [19.0, 14.5, 14.5, 19.0, 14.5, 14.5, 19.0, 14.5, 14.5, 19.0, 14.5, 14.5]
     stand_kp: [150.0, 200.0, 200.0, 150.0, 200.0, 200.0, 150.0, 200.0, 200.0, 150.0, 200.0, 200.0]
     stand_kd: [12.0, 20.0, 20.0, 12.0, 20.0, 20.0, 12.0, 20.0, 20.0, 12.0, 20.0, 20.0]
-    damping_kd: [5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0]
+    # = stand_kd, set on the real robot 2026-12-21: 5.0 (MuJoCo) let the 52 kg body fall nearly freely
+    damping_kd: [12.0, 20.0, 20.0, 12.0, 20.0, 20.0, 12.0, 20.0, 20.0, 12.0, 20.0, 20.0]
     ready_pose: [-0.1, -1.24, 1.70, 0.1, 1.24, -1.70, 0.1, -1.24, 1.70, -0.1, 1.24, -1.70]
     stand_drop: 0.25                 # m the feet move down from the ready pose to stand
     # rad a joint may end from its last target at the end of STAND_UP (W-16: s92d simulation droop 0.0976, 5 of 5
