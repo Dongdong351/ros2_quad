@@ -69,6 +69,7 @@ bool parse(const std::string& text, T& out) {
 QuadSystem::~QuadSystem() {
   // 프로세스가 끝날 때 모터가 켜진 채 남지 않게 한다(HW-16).
   if (enabled_) turn_off();
+  imu_reader_.stop();  // 수신 스레드가 이 객체의 로거를 쓰므로 멤버가 사라지기 전에 멈춘다
 }
 
 QuadSystem::CallbackReturn QuadSystem::on_init(const hardware_interface::HardwareComponentInterfaceParams& params) {
@@ -126,6 +127,9 @@ QuadSystem::CallbackReturn QuadSystem::on_init(const hardware_interface::Hardwar
   if (info_.sensors.size() != 1 || !info_.sensors[0].command_interfaces.empty() ||
       !same_interfaces(info_.sensors[0].state_interfaces, kImuStates))
     return fail("<sensor>가 하나가 아니거나 IMU 상태 인터페이스가 DESIGN 10절과 다르다");
+  const std::string* device = param(info_.sensors[0].parameters, "device");
+  if (!device || device->empty()) return fail("<sensor>에 device 파라미터(IMU 시리얼 경로)가 없다");
+  imu_device_ = *device;
 
   if (info_.joints.empty()) return fail("관절이 없다");
   for (const auto& j : info_.joints) {
@@ -164,6 +168,7 @@ QuadSystem::CallbackReturn QuadSystem::on_init(const hardware_interface::Hardwar
 }
 
 QuadSystem::CallbackReturn QuadSystem::on_configure(const rclcpp_lifecycle::State&) {
+  imu_reader_.stop();
   close_buses();
   // 내보낸 핸들을 한 번만 이름으로 찾아 둔다. 틱 경로는 색인으로만 접근한다.
   try {
@@ -246,12 +251,16 @@ QuadSystem::CallbackReturn QuadSystem::on_configure(const rclcpp_lifecycle::Stat
   for (auto& j : joints_) j.value[kAge] = 0;  // 방금 모두 응답했다
   publish(true);
   remember_host_commands();
+  // 기동 검사를 통과한 뒤에만 IMU를 연다. 지금 붙지 않아도 실패하지 않는다. 수신 스레드가 계속 시도하고,
+  // 그동안 age가 +무한대라 quad_core가 낡은 IMU로 본다(DESIGN 14.6).
+  imu_reader_.start(imu_device_);
   return CallbackReturn::SUCCESS;
 }
 
 QuadSystem::CallbackReturn QuadSystem::on_cleanup(const rclcpp_lifecycle::State&) {
   if (enabled_) turn_off();
   close_buses();
+  imu_reader_.stop();
   return CallbackReturn::SUCCESS;
 }
 
@@ -259,6 +268,7 @@ QuadSystem::CallbackReturn QuadSystem::on_shutdown(const rclcpp_lifecycle::State
   // controller manager는 종료 요청(SIGINT 포함) 때 상태와 관계없이 이것을 부른다.
   if (enabled_) turn_off();
   close_buses();
+  imu_reader_.stop();
   return CallbackReturn::SUCCESS;
 }
 
@@ -333,6 +343,7 @@ QuadSystem::CallbackReturn QuadSystem::on_error(const rclcpp_lifecycle::State&) 
   // 켠 적이 없으면 보내지 않는다. 설정이 다른 프로세스 때문에 실패했을 때 그 버스에 끼어들지 않는다.
   if (enabled_) turn_off();
   close_buses();
+  imu_reader_.stop();
   return CallbackReturn::SUCCESS;
 }
 
@@ -467,8 +478,10 @@ void QuadSystem::reset_state() {
     b.fault_latched = false;
     std::ignore = b.fault->set_value(0.0, true);
   }
-  for (std::size_t k = 0; k < imu_.size(); ++k)
-    std::ignore = imu_[k]->set_value(k + 1 == imu_.size() ? kInf : kNaN, true);
+  imu_value_.fill(kNaN);
+  imu_value_.back() = kInf;
+  imu_received_ = {};
+  for (std::size_t k = 0; k < imu_.size(); ++k) std::ignore = imu_[k]->set_value(imu_value_[k], true);
 }
 
 void QuadSystem::receive(Bus& bus, BusStats& stats, const robstride::Frame& f) {
@@ -541,6 +554,18 @@ QuadSystem::return_type QuadSystem::read(const rclcpp::Time&, const rclcpp::Dura
     if (drain_bus(b, kMaxFramesPerBusPerTick) == kMaxFramesPerBusPerTick)
       bus_stats_[b].read_capped.fetch_add(1, std::memory_order_relaxed);
   for (auto& j : joints_) j.value[kAge] = j.fresh ? 0.0 : j.value[kAge] + 1.0;
+
+  // IMU-02: 수신 스레드가 쓰는 중이면 직전 표본을 그대로 두고 나이만 늘린다. 끊긴 뒤에도 같다.
+  iahrs::Sample s;
+  if (imu_reader_.latest(s, imu_received_)) {
+    for (int k = 0; k < 4; ++k) imu_value_[k] = s.orientation_xyzw[k];
+    for (int k = 0; k < 3; ++k) {
+      imu_value_[4 + k] = s.angular_velocity[k];
+      imu_value_[7 + k] = s.linear_acceleration[k];
+    }
+  }
+  if (imu_received_ != Clock::time_point{})
+    imu_value_.back() = std::chrono::duration<double>(Clock::now() - imu_received_).count();
   publish(false);
   return return_type::OK;
 }
@@ -578,6 +603,7 @@ void QuadSystem::publish(bool wait) {
     for (int k = 0; k < kNumStates; ++k) std::ignore = j.state[k]->set_value(j.value[k], wait);
   }
   for (auto& b : buses_) std::ignore = b.fault->set_value(b.fault_latched ? 1.0 : 0.0, wait);
+  for (std::size_t k = 0; k < imu_.size(); ++k) std::ignore = imu_[k]->set_value(imu_value_[k], wait);
 }
 
 // 플러그인의 유일한 송신 지점. 실패하면 그 버스의 고장을 래치한다(DESIGN 14.3). 할당·로그 없음.

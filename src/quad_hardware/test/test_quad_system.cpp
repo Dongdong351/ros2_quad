@@ -10,13 +10,16 @@
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <filesystem>
 #include <functional>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <mutex>
 #include <set>
 #include <sstream>
 
+#include "fake_imu.hpp"
 #include "fake_motors.hpp"
 #include "hardware_interface/component_parser.hpp"
 #include "pluginlib/class_loader.hpp"
@@ -51,6 +54,7 @@ struct Spec {
   std::string damping_kd{"5.0"};
   std::string can_timeout{"20000"};
   std::string other_names;  // 비면 파라미터를 넣지 않는다
+  std::string imu_device{"/dev/pts/quad_test_none"};  // 비면 파라미터를 넣지 않는다. 기본값은 없는 경로
   std::vector<std::string> joint_states{kStates}, joint_commands{kCommands}, imu_states{kImu}, bus_states{"fault"};
   std::string extra;  // <ros2_control> 안에 덧붙일 것
 };
@@ -91,6 +95,7 @@ std::string urdf(const Spec& s) {
     o << "</joint>";
   }
   o << "<sensor name=\"imu\">";
+  if (!s.imu_device.empty()) o << "<param name=\"device\">" << fake::only_pts(s.imu_device) << "</param>";
   for (const auto& c : s.imu_states) o << "<state_interface name=\"" << c << "\"/>";
   o << "</sensor>";
   for (const auto& [name, interface] : s.buses) {
@@ -217,6 +222,8 @@ class VcanBase : public ::testing::Test {
       ASSERT_TRUE(motors.back()->ok());
     }
     base.assign(4, 0);
+    ASSERT_TRUE(imu.ok());
+    spec.imu_device = imu.path();
     ASSERT_EQ(plugin.init(spec), CallbackReturn::SUCCESS);
   }
 
@@ -242,6 +249,20 @@ class VcanBase : public ::testing::Test {
       }
       EXPECT_TRUE(motors[leg]->bad_enables().empty()) << "기동 검사를 통과하지 않은 모터에 enable";
     }
+    // IMU-03: IMU에 간 바이트는 접속 명령뿐이다.
+    EXPECT_TRUE(fake::only_connect_commands(imu.received())) << imu.received();
+  }
+
+  // 이 프로세스에서 가짜 IMU의 종 쪽을 연 파일 기술자 수. 가짜 IMU가 하나를 쥐고 있다.
+  std::size_t imu_fds() {
+    std::size_t n = 0;
+    std::error_code ec;
+    for (const auto& e : std::filesystem::directory_iterator("/proc/self/fd"))
+      n += std::filesystem::read_symlink(e.path(), ec) == imu.path();
+    return n;
+  }
+  bool imu_connected() {
+    return wait_until([&] { return plugin.sys->imu_stats().connected.load(); }, 2000ms);
   }
 
   fake::FakeMotors& bus_of(uint8_t id) { return *motors[(id - 1) / 3]; }
@@ -288,6 +309,7 @@ class VcanBase : public ::testing::Test {
   Spec spec = normal_spec();
   std::vector<std::unique_ptr<fake::FakeMotors>> motors;
   std::vector<std::size_t> base;
+  fake::FakeImu imu;  // 플러그인보다 늦게 사라진다
   Plugin plugin;
 };
 
@@ -553,6 +575,54 @@ TEST_F(QuadSystemVcan, ReadStopsAtPerBusCap) {
   EXPECT_EQ(plugin.sys->bus_stats(0).read_capped, 1u);
 }
 
+// IMU 레코드가 read() 뒤 상태 10개와 age(초)로 나온다. 축과 순서는 바꾸지 않는다(W-11은 실기체에서)
+TEST_F(QuadSystemVcan, ImuSampleReachesStates) {
+  ASSERT_TRUE(imu_connected());
+  ASSERT_TRUE(imu.send(fake::imu_record(1000)));
+  ASSERT_TRUE(wait_until([&] { return plugin.sys->imu_stats().received == 1; }));
+  plugin.read();
+  constexpr double g = 9.80665, pi = std::numbers::pi;
+  const std::vector<double> want = {0.1, 0.2, 0.3, 0.5, pi, 0, -pi / 2, g, 0.5 * g, g};
+  for (std::size_t k = 0; k < want.size(); ++k) EXPECT_DOUBLE_EQ(plugin.state("imu/" + kImu[k]), want[k]) << kImu[k];
+  const double age = plugin.state("imu/age");
+  EXPECT_GE(age, 0.0);
+  EXPECT_LT(age, 0.1);
+  std::this_thread::sleep_for(50ms);  // 새 표본이 없으면 값은 그대로, age만 는다
+  plugin.read();
+  EXPECT_GE(plugin.state("imu/age"), age + 0.05);
+  EXPECT_DOUBLE_EQ(plugin.state("imu/orientation.w"), 0.5);
+  EXPECT_EQ(plugin.sys->imu_stats().malformed, 0u);
+}
+
+// 다시 설정해도 수신기는 하나다(DESIGN 14.1). 정리하면 장치를 닫는다
+TEST_F(QuadSystemVcan, ReconfigureKeepsOneImuReader) {
+  ASSERT_TRUE(imu_connected());
+  EXPECT_EQ(imu_fds(), 2u);
+  const auto threads = std::distance(std::filesystem::directory_iterator("/proc/self/task"), {});
+  ASSERT_EQ(plugin.configure(), CallbackReturn::SUCCESS);  // 정리 없이 다시
+  ASSERT_TRUE(imu_connected());
+  EXPECT_EQ(imu_fds(), 2u);
+  EXPECT_EQ(std::distance(std::filesystem::directory_iterator("/proc/self/task"), {}), threads);
+  EXPECT_EQ(plugin.sys->on_cleanup(kState), CallbackReturn::SUCCESS);
+  EXPECT_EQ(imu_fds(), 1u);
+  EXPECT_FALSE(plugin.sys->imu_stats().connected);
+  ASSERT_EQ(plugin.configure(), CallbackReturn::SUCCESS);
+  ASSERT_TRUE(imu_connected());
+  EXPECT_EQ(imu_fds(), 2u);
+  EXPECT_EQ(plugin.state("imu/age"), kInf);  // 새 실행은 표본 없이 시작한다
+}
+
+// CAN 기동 검사가 실패하면 IMU를 열지 않는다
+TEST_F(VcanBase, ImuNotOpenedWhenStartupCheckFails) {
+  set(5, {.reply = false});
+  EXPECT_EQ(plugin.configure(), CallbackReturn::ERROR);
+  std::this_thread::sleep_for(300ms);
+  EXPECT_TRUE(imu.received().empty());
+  EXPECT_EQ(imu_fds(), 1u);
+  EXPECT_EQ(plugin.sys->imu_stats().connects, 0u);
+  EXPECT_EQ(plugin.sys->imu_stats().connect_failures, 0u);
+}
+
 // ---- 수명주기 ----
 
 // L1. 정상 경로. 모터마다 4 → 18 → 17 → 4 → 1(kp 0) → 3 → 1(kp 0)
@@ -799,6 +869,9 @@ TEST_F(VcanBase, EveryWayOutTurnsMotorsOff) {
       EXPECT_TRUE(same(f[0], damping_frame(id, 0.0))) << int{id};
     }
     // on_deactivate 뒤에는 INACTIVE라 그대로 다시 활성화한다. 버스를 닫은 뒤에는 다시 설정한다.
+    if (name != "on_deactivate") {
+      EXPECT_EQ(imu_fds(), 1u) << "IMU 수신기가 장치를 닫지 않았다";
+    }
     if (name != "on_deactivate" && name != "소멸자") {
       ASSERT_EQ(plugin.configure(), CallbackReturn::SUCCESS);
     }
@@ -840,6 +913,7 @@ TEST(QuadSystemInit, RejectsBadParameters) {
       {"관절 명령 4개", [](Spec& s) { s.joint_commands.pop_back(); }},
       {"관절 명령 이름", [](Spec& s) { s.joint_commands.back() = "damping"; }},
       {"IMU age 없음", [](Spec& s) { s.imu_states.pop_back(); }},
+      {"IMU device 없음", [](Spec& s) { s.imu_device = ""; }},
       {"버스 상태 없음", [](Spec& s) { s.bus_states.clear(); }},
       {"버스 상태 더", [](Spec& s) { s.bus_states.push_back("errno"); }},
       {"interface 없는 gpio", [](Spec& s) { s.buses[0].second = ""; }},

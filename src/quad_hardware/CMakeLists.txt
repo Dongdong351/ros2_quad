@@ -10,8 +10,8 @@ find_package(pluginlib REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_lifecycle REQUIRED)
 
-# CAN 프레임과 IMU 레코드 변환, SocketCAN 입출력. ROS 의존 없음. 하드웨어 플러그인(공유 라이브러리)에 링크한다.
-add_library(quad_hardware_protocol STATIC src/robstride.cpp src/iahrs.cpp src/can_bus.cpp)
+# CAN 프레임과 IMU 레코드 변환, SocketCAN 입출력, IMU 수신 스레드. ROS 의존 없음. 하드웨어 플러그인(공유 라이브러리)에 링크한다.
+add_library(quad_hardware_protocol STATIC src/robstride.cpp src/iahrs.cpp src/can_bus.cpp src/imu_reader.cpp)
 set_target_properties(quad_hardware_protocol PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(quad_hardware_protocol PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
@@ -42,6 +42,8 @@ if(BUILD_TESTING)
   target_link_libraries(test_robstride quad_hardware_protocol)
   ament_add_gtest(test_iahrs test/test_iahrs.cpp)
   target_link_libraries(test_iahrs quad_hardware_protocol)
+  ament_add_gtest(test_imu_reader test/test_imu_reader.cpp)
+  target_link_libraries(test_imu_reader quad_hardware_protocol)
   ament_add_gtest(test_can_bus test/test_can_bus.cpp)
   target_link_libraries(test_can_bus quad_hardware_protocol)
   ament_add_gtest(test_can_tools test/test_can_tools.cpp)

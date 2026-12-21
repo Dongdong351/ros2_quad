@@ -10,6 +10,7 @@
 
 #include "hardware_interface/system_interface.hpp"
 #include "quad_hardware/can_bus.hpp"
+#include "quad_hardware/imu_reader.hpp"
 #include "quad_hardware/robstride.hpp"
 
 // 실기체 하드웨어 플러그인(DESIGN 14). 관절과 IMU를 한 플러그인이 맡는다(HW-01).
@@ -63,6 +64,7 @@ class QuadSystem : public hardware_interface::SystemInterface {
   // 색인은 URDF의 <joint>, <gpio>(버스) 순서다.
   const BusStats& bus_stats(std::size_t bus) const { return bus_stats_[bus]; }
   const JointStats& joint_stats(std::size_t joint) const { return joint_stats_[joint]; }
+  const ImuReader::Stats& imu_stats() const { return imu_reader_.stats(); }
 
  private:
   // 관절 상태 7개와 명령 5개의 순서. DESIGN 10, quad_controller.cpp의 kStates·kCommands와 같다.
@@ -118,6 +120,13 @@ class QuadSystem : public hardware_interface::SystemInterface {
   std::vector<Joint> joints_;
   std::vector<Bus> buses_;
   std::vector<hardware_interface::StateInterface::SharedPtr> imu_;
+  std::array<double, 11> imu_value_{};  // imu_와 같은 순서. 마지막이 age(초)
+  Clock::time_point imu_received_{};    // 0이면 아직 표본 없음
+  std::string imu_device_;              // <sensor>의 device
+  ImuReader imu_reader_{[this](bool ok, const std::string& text) {
+    if (ok) RCLCPP_INFO(get_logger(), "%s", text.c_str());
+    else RCLCPP_ERROR(get_logger(), "%s", text.c_str());
+  }};
   std::vector<BusStats> bus_stats_;
   std::vector<JointStats> joint_stats_;
   double damping_kd_{};
