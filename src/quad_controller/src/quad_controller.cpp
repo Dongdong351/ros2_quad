@@ -3,9 +3,13 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <exception>
 #include <limits>
 #include <stdexcept>
+
+#include <sched.h>
+#include <unistd.h>
 
 #include "pluginlib/class_list_macros.hpp"
 #include "quad_controller/config_loader.hpp"
@@ -65,6 +69,8 @@ CallbackReturn QuadController::on_init() {
     auto_declare<std::string>("policy.spec_file", "");     // empty: no policy
     auto_declare<std::string>("policy.package_dir", "");   // directory of the spec's model_file
     auto_declare<std::string>("policy.mode", "threaded");  // or "inline"
+    auto_declare<int>("policy.thread_priority", 0);        // 0: SCHED_OTHER, 1..98: SCHED_FIFO (robot.launch.py: 80)
+    auto_declare<int>("policy.cpu", -1);                   // -1: the process's CPUs, else one core (robot.launch.py: 2)
     // shortcut: 3 is the simulation value, set it from the measured inference times on the Jetson (M4/M7).
     auto_declare<int>("policy.apply_delay_ticks", 3);
   } catch (const std::exception& e) {
@@ -120,8 +126,16 @@ CallbackReturn QuadController::on_configure(const rclcpp_lifecycle::State&) {
     const std::string package_dir = node->get_parameter("policy.package_dir").as_string();
     const std::string mode = node->get_parameter("policy.mode").as_string();
     const int64_t delay = node->get_parameter("policy.apply_delay_ticks").as_int();
+    const int64_t priority = node->get_parameter("policy.thread_priority").as_int();
+    const int64_t cpu = node->get_parameter("policy.cpu").as_int();
     if (mode != "inline" && mode != "threaded")
       throw std::invalid_argument("'policy.mode' must be 'inline' or 'threaded', got '" + mode + "'");
+    if (priority < 0 || priority > 98)
+      throw std::invalid_argument("'policy.thread_priority' must be in 0..98, got " + std::to_string(priority));
+    const long cpus = std::min<long>(sysconf(_SC_NPROCESSORS_CONF), CPU_SETSIZE);
+    if (cpu < -1 || cpu >= cpus)
+      throw std::invalid_argument("'policy.cpu' must be -1 or in 0.." + std::to_string(cpus - 1) + ", got " +
+                                  std::to_string(cpu));
     config_ = load_config(node->get_node_parameters_interface());
     std::unique_ptr<quad_policy::Policy> policy;
     if (!spec_file.empty()) {
@@ -142,8 +156,10 @@ CallbackReturn QuadController::on_configure(const rclcpp_lifecycle::State&) {
                                   std::to_string(get_update_rate()) + " Hz");
     core_.emplace(config_);   // validates the config and checks the stand pose
     command_deadzone_xy_ = policy ? policy->spec().command_deadzone_xy : 0.0;
-    policy_ = policy ? std::make_unique<PolicyRunner>(std::move(policy), mode == "inline" ? PolicyRunner::Mode::Inline
-                                                                                         : PolicyRunner::Mode::Threaded)
+    policy_ = policy ? std::make_unique<PolicyRunner>(std::move(policy),
+                                                      mode == "inline" ? PolicyRunner::Mode::Inline
+                                                                       : PolicyRunner::Mode::Threaded,
+                                                      static_cast<int>(priority), static_cast<int>(cpu))
                      : nullptr;
   } catch (const std::exception& e) {
     RCLCPP_ERROR(node->get_logger(), "configuration failed: %s", e.what());
@@ -382,6 +398,7 @@ return_type QuadController::update(const rclcpp::Time& time, const rclcpp::Durat
       snapshot.max_motor_temperature = joint.temperature;
   snapshot.motor_warning_temperature = motor_warning_c_;
   snapshot.activation = activation_;
+  snapshot.policy_sched_error = policy_ ? policy_->sched_error() : 0;
   diagnostics_.write(snapshot);
   return return_type::OK;
 }
@@ -392,6 +409,12 @@ void QuadController::publish_diagnostics() {
   if (snapshot.activation != logged_activation_) {
     logged_activation_ = snapshot.activation;
     logged_cancelled_ = 0;
+    logged_sched_error_ = false;
+  }
+  if (snapshot.policy_sched_error && !logged_sched_error_) {
+    logged_sched_error_ = true;
+    RCLCPP_ERROR(get_node()->get_logger(), "policy thread: policy.thread_priority or policy.cpu could not be set (%s); "
+                 "it runs SCHED_OTHER on the process's CPUs", std::strerror(snapshot.policy_sched_error));
   }
   if (snapshot.cancelled_requests > logged_cancelled_)   // FSM-25
     RCLCPP_WARN(get_node()->get_logger(), "조건이 맞지 않아 목표 요청 %u개를 취소했습니다 (활성화 후 모두 %u개)",

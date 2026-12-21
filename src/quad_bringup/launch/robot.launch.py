@@ -63,7 +63,9 @@ def control_node(context):
                 arguments=[
                     "quad_controller", "--param-file", quad_core,
                     # "=": a separate value starting with -p would be read as the spawner's own -p (--param-file).
-                    f"--controller-ros-args=-p policy.spec_file:={spec} -p policy.package_dir:={package}",
+                    # Policy thread SCHED_FIFO 80, below the loop's 90 (robot.yaml), on isolated core 2: real robot only.
+                    f"--controller-ros-args=-p policy.spec_file:={spec} -p policy.package_dir:={package} "
+                    "-p policy.thread_priority:=80 -p policy.cpu:=2",
                 ],
                 output="both",
             ),

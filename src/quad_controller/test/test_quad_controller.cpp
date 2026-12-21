@@ -15,6 +15,8 @@
 #include <cstdio>
 #include <vector>
 
+#include <unistd.h>
+
 #include "diagnostic_msgs/msg/diagnostic_array.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "hardware_interface/loaned_command_interface.hpp"
@@ -853,4 +855,26 @@ TEST_F(QuadControllerTest, ReconfigureKeepsOneDiagnosticsTimer) {
   run_for(4s);
   EXPECT_GE(statuses_.size(), 3u);
   EXPECT_LE(statuses_.size(), 5u);
+}
+
+// policy.thread_priority must be in 0..98 and policy.cpu -1 or a core of this machine; anything else fails configure.
+TEST_F(QuadControllerTest, PolicyThreadParametersAreChecked) {
+  const int64_t cpus = sysconf(_SC_NPROCESSORS_CONF);
+  const auto configures = [](int64_t priority, int64_t cpu) {
+    auto controller = std::make_shared<quad_controller::QuadController>();
+    controller_interface::ControllerInterfaceParams params;
+    params.controller_name = "quad_controller";
+    params.update_rate = 500;
+    params.controller_manager_update_rate = 500;
+    params.node_options = controller->define_custom_node_options().parameter_overrides(
+        {{"policy.thread_priority", priority}, {"policy.cpu", cpu}});
+    EXPECT_EQ(controller->init(params), controller_interface::return_type::OK);
+    return controller->configure().label() == "inactive";
+  };
+  EXPECT_TRUE(configures(0, -1));
+  EXPECT_TRUE(configures(98, cpus - 1));
+  EXPECT_FALSE(configures(-1, -1));
+  EXPECT_FALSE(configures(99, -1));
+  EXPECT_FALSE(configures(0, -2));
+  EXPECT_FALSE(configures(0, cpus));
 }

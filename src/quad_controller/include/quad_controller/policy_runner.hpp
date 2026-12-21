@@ -44,10 +44,13 @@ template <class T> class LatestSlot {
 // real-time loop: they never wait, lock, allocate or throw. Requests and results are each a latest-value slot: a
 // request that the thread has not picked up yet is replaced by a newer one, but its reset is kept.
 // Inline runs the policy inside submit() (tests, deterministic replay; not timed, so update() reads no clock).
+// Threaded: priority > 0 runs the thread SCHED_FIFO at that priority, else SCHED_OTHER; cpu >= 0 pins it to that core,
+// else it may use the process's CPUs. If either cannot be set, the thread runs as with 0 and -1; see sched_error().
 class PolicyRunner {
  public:
   enum class Mode { Inline, Threaded };
-  PolicyRunner(std::unique_ptr<quad_policy::Policy> policy, Mode mode);   // policy must not be null
+  // policy must not be null
+  PolicyRunner(std::unique_ptr<quad_policy::Policy> policy, Mode mode, int priority = 0, int cpu = -1);
   ~PolicyRunner();
   PolicyRunner(const PolicyRunner&) = delete;
   PolicyRunner& operator=(const PolicyRunner&) = delete;
@@ -60,6 +63,7 @@ class PolicyRunner {
   std::optional<quad_core::PolicyOutput> take_result();
   struct Stats { uint64_t count; double last_ms, max_ms; };   // steps since start(); ms only in Threaded
   Stats stats() const;
+  int sched_error() const { return sched_error_.load(); }   // errno of the failed priority or cpu setting, else 0
 
  private:
   struct Pending { quad_core::PolicyRequest request; uint64_t resets{}; };   // resets: reset requests so far
@@ -69,6 +73,8 @@ class PolicyRunner {
 
   std::unique_ptr<quad_policy::Policy> policy_;
   Mode mode_;
+  int priority_, cpu_;
+  std::atomic<int> sched_error_{};
   LatestSlot<Pending> requests_;
   LatestSlot<quad_core::PolicyOutput> results_;
   uint64_t resets_submitted_{};   // the submitting thread's

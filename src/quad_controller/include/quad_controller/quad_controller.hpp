@@ -85,6 +85,7 @@ class QuadController : public controller_interface::ControllerInterface {
   // update() writes one snapshot per tick; the diagnostics timer takes the latest and owns the logged_* counts.
   LatestSlot<DiagnosticSnapshot> diagnostics_;
   uint32_t logged_activation_{}, logged_cancelled_{};
+  bool logged_sched_error_{};
 
   // last_stop_detail strings, built in on_configure: [fault code][joint + 1] (joint -1: no joint).
   std::vector<std::array<std::string, quad_core::kNumJoints + 1>> stop_details_;

@@ -9,8 +9,8 @@
 
 namespace quad_controller {
 
-PolicyRunner::PolicyRunner(std::unique_ptr<quad_policy::Policy> policy, Mode mode)
-    : policy_(std::move(policy)), mode_(mode) {
+PolicyRunner::PolicyRunner(std::unique_ptr<quad_policy::Policy> policy, Mode mode, int priority, int cpu)
+    : policy_(std::move(policy)), mode_(mode), priority_(priority), cpu_(cpu) {
   sem_init(&wake_, 0, 0);
 }
 
@@ -27,6 +27,7 @@ void PolicyRunner::start() {
   count_.store(0);
   last_ms_.store(0);
   max_ms_.store(0);
+  sched_error_.store(0);
   stopping_.store(false);
   if (mode_ == Mode::Threaded) thread_ = std::thread([this] { loop(); });
 }
@@ -60,13 +61,29 @@ PolicyRunner::Stats PolicyRunner::stats() const { return {count_.load(), last_ms
 
 void PolicyRunner::loop() {
   // std::thread inherits its creator's scheduling and CPU set, and controller_manager calls on_activate (start) from
-  // its real-time loop: an inference would then hold the loop's core at its priority. Lowering the policy and widening
-  // the affinity to the process's CPUs need no privilege.
-  // shortcut: SCHED_OTHER on any CPU; SCHED_FIFO below the control loop on its own core is set on the Jetson (M4/M7).
-  const sched_param normal{};
-  pthread_setschedparam(pthread_self(), SCHED_OTHER, &normal);
+  // its real-time loop: an inference would then hold the loop's core at its priority. So the thread always sets both:
+  // the configured priority and core (the robot: SCHED_FIFO below the loop on an isolated core), or SCHED_OTHER on
+  // the process's CPUs, which needs no privilege and is also the fallback when the first fails.
+  int error = 0;
+  if (cpu_ >= 0) {
+    cpu_set_t one;
+    CPU_ZERO(&one);
+    CPU_SET(cpu_, &one);
+    error = pthread_setaffinity_np(pthread_self(), sizeof one, &one);
+  }
+  if (!error && priority_ > 0) {
+    sched_param fifo{};
+    fifo.sched_priority = priority_;
+    error = pthread_setschedparam(pthread_self(), SCHED_FIFO, &fifo);
+  }
+  if (error || priority_ <= 0) {
+    const sched_param normal{};
+    pthread_setschedparam(pthread_self(), SCHED_OTHER, &normal);
+  }
   cpu_set_t cpus;
-  if (sched_getaffinity(getpid(), sizeof cpus, &cpus) == 0) pthread_setaffinity_np(pthread_self(), sizeof cpus, &cpus);
+  if ((error || cpu_ < 0) && sched_getaffinity(getpid(), sizeof cpus, &cpus) == 0)
+    pthread_setaffinity_np(pthread_self(), sizeof cpus, &cpus);
+  sched_error_.store(error);   // logged by the controller's diagnostics timer, not from the real-time loop
   Pending pending;
   while (true) {
     if (sem_wait(&wake_) != 0) continue;   // EINTR

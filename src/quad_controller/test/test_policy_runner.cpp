@@ -249,6 +249,41 @@ TEST(PolicyRunner, ThreadDoesNotInheritSchedulingOrAffinity) {
   EXPECT_TRUE(CPU_EQUAL(&engine->cpus, &process)) << CPU_COUNT(&engine->cpus) << " of " << CPU_COUNT(&process);
 }
 
+// policy.cpu pins the thread to one core; with priority 0 it stays SCHED_OTHER. Needs no privilege.
+TEST(PolicyRunner, CpuPinsTheThread) {
+  cpu_set_t process;
+  ASSERT_EQ(sched_getaffinity(getpid(), sizeof process, &process), 0);
+  int cpu = 0;
+  while (!CPU_ISSET(cpu, &process)) ++cpu;
+  auto engine = std::make_unique<FakeEngine>();
+  FakeEngine* raw = engine.get();
+  PolicyRunner runner(std::make_unique<quad_policy::Policy>(spec(), std::move(engine)), PolicyRunner::Mode::Threaded,
+                      0, cpu);
+  runner.start();
+  runner.submit(request(40));
+  ASSERT_TRUE(wait_result(runner, 50ms));
+  EXPECT_EQ(raw->scheduler, SCHED_OTHER);
+  EXPECT_EQ(CPU_COUNT(&raw->cpus), 1);
+  EXPECT_TRUE(CPU_ISSET(cpu, &raw->cpus));
+  EXPECT_EQ(runner.sched_error(), 0);
+}
+
+// A core the thread cannot use: it falls back to SCHED_OTHER on the process's CPUs and reports the error.
+TEST(PolicyRunner, FailedSettingFallsBack) {
+  cpu_set_t process;
+  ASSERT_EQ(sched_getaffinity(getpid(), sizeof process, &process), 0);
+  auto engine = std::make_unique<FakeEngine>();
+  FakeEngine* raw = engine.get();
+  PolicyRunner runner(std::make_unique<quad_policy::Policy>(spec(), std::move(engine)), PolicyRunner::Mode::Threaded,
+                      80, CPU_SETSIZE - 1);   // no such core here
+  runner.start();
+  runner.submit(request(40));
+  ASSERT_TRUE(wait_result(runner, 50ms));
+  EXPECT_EQ(raw->scheduler, SCHED_OTHER);
+  EXPECT_TRUE(CPU_EQUAL(&raw->cpus, &process));
+  EXPECT_NE(runner.sched_error(), 0);
+}
+
 // Nothing from an earlier activation survives start(): neither a result nor a request.
 TEST(PolicyRunner, StartClearsEarlierRun) {
   auto [engine, runner] = make(PolicyRunner::Mode::Threaded);

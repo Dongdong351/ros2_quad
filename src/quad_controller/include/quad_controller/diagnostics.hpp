@@ -26,6 +26,7 @@ struct DiagnosticSnapshot {
   double max_motor_temperature{};   // °C over the 12 joints; NaN if any joint reads NaN
   double motor_warning_temperature{};   // °C, the parameter of that name
   uint32_t activation{};            // which activation the tick belongs to: Core restarts its counts with each
+  int policy_sched_error{};         // PolicyRunner::sched_error(), logged once per activation
 };
 
 // "quad_controller: state". ERROR in Error; WARN in Init, or at motor_warning_temperature and above (a NaN
