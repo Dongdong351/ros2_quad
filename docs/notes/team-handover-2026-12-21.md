@@ -1,7 +1,8 @@
 # Handover: the robot now runs on the ROS 2 controller
 
 Date: 2026-12-21 (night). From: Dongwan. To: Chungmin, Tuan.
-Dongwan is away for one week from 2026-12-22.
+Dongwan is out of the office on 2026-12-22 and on holiday for about one week from 2026-12-23.
+You take over development while Dongwan is away. This document is all you need to start.
 
 ## 1. Summary
 
@@ -51,16 +52,51 @@ Highest values while walking: hip pitch torque 38 N·m, knee torque 28 N·m (lim
 | Some limits are still simulation values | Knee machine limit in code is 2.10 rad, measured 2.00. Stand-up error limit is 0.198 rad | Not a problem in tonight's tests. Dongwan fixes after the holiday |
 | The IMU port (`/dev/iahrs`) is used by `quad_hardware` while the launch runs | Another program cannot open it | Read the IMU topic instead. See `docs/INTERFACES.md` |
 
-## 5. Fix in progress (do not use yet)
+## 5. First job for you: test the fix branch on the robot
 
 Branch `feat/policy-rt-damping` has two fixes for the first two problems in section 4.
+They were written after the robot tests. Dongwan could not test them on the robot.
 
 | Fix | Status |
 |---|---|
 | Policy thread gets real-time priority 80 and its own core (core 2) | Built and unit-tested. **Not tested on the robot** |
-| Damping gain 5 → 12 (hip roll), 20 (hip pitch, knee) | Built and unit-tested. **Not tested on the robot** |
+| Damping gain 5 → 12 (hip roll), 20 (hip pitch, knee). Same values as the stand gain | Built and unit-tested. **Not tested on the robot** |
 
-Dongwan tests this branch on the robot after the holiday. Use `feat/quad-hardware` until then.
+The simulation was not run with the new damping gain. The check `check_stand.py` (README section 8) may fail on this branch: it expects the joints to stop within 3 s after a soft stop, and with gain 20 the body goes down slower. If so, make the wait in the check longer.
+
+`feat/quad-hardware` is the code that walked on 2026-12-21. The programs installed on the Jetson (`install/`) are built from it.
+
+Test steps. Two people. One person keeps a hand on the e-stop.
+
+1. Robot off (no launch running). Build the fix branch:
+   ```bash
+   cd ~/ros2_quad && git switch feat/policy-rt-damping
+   source /opt/ros/jazzy/setup.bash && colcon build --parallel-workers 2 && source install/setup.bash
+   ```
+2. Start the robot (README 10.3). Check the policy thread:
+   ```bash
+   ps -L -o tid,cls,rtprio,psr,comm -p $(pgrep -f controller_manager/ros2_control_node) | grep FF
+   ```
+   Pass: two lines. Priority 90 on core 1 (control loop) and priority 80 on core 2 (policy).
+   Fail: the launch log says `policy thread: ... could not be set`.
+3. Damping test. Stand (`mode` 1). Keep the rope loose as a safety line. Send soft stop (`mode` 3).
+   Pass: the body goes down clearly slower than a free fall. In simulation, gain 20 took about 2 s to go down. Gain 5 took 0.4 s.
+   Then wait until the legs stop, and clear with `mode` 4.
+   Note: in PASSIVE the legs are now harder to move by hand. This is expected.
+4. Walk test. Read the count, walk for 3 minutes, read it again:
+   ```bash
+   ros2 topic echo --no-daemon --once /quad_state quad_msgs/msg/QuadState --field policy_deadline_miss_count
+   ```
+   Pass: the count stays near 0. Before the fix it was 26 in 7 minutes.
+5. If all pass, merge and push:
+   ```bash
+   git switch feat/quad-hardware && git merge feat/policy-rt-damping
+   colcon build --parallel-workers 2 && git push
+   ```
+6. If something fails, go back and write what you saw in `docs/notes/b-handoff.md`:
+   ```bash
+   git switch feat/quad-hardware && colcon build --parallel-workers 2
+   ```
 
 ## 6. Quick start
 
@@ -99,3 +135,22 @@ ros2 service call /set_locomotion_mode quad_msgs/srv/SetLocomotionMode "{mode: 0
 | Installed `ros-jazzy-onnxruntime-vendor` (no `apt update`, no `apt upgrade`) | The policy needs it |
 | Stopped `map_viewer.py` (Chungmin's) once | To clear background programs before the robot tests. Start it again when you need it |
 | `~/ros2_quad` has a local git name (`Dongdong351`) | Commits from this folder use Dongwan's name |
+
+## 9. What is left to do
+
+Do them in this order if you can. `quad_core`, `quad_controller` and `quad_hardware` belong to Dongwan. You may change them while Dongwan is away. Commit each change separately.
+
+| # | Job | Note |
+|---|---|---|
+| 1 | Test the fix branch on the robot and merge it | Section 5 |
+| 2 | Merge `feat/quad-hardware` into `main` | Steps in `AGENTS.md` ("Merge into main"). `main` has 1 new document commit. No conflict expected |
+| 3 | Try more on the robot: 0.3 to 0.4 m/s, sideways, longer walks | Section 3. Watch motor temperature and `policy_deadline_miss_count` |
+| 4 | `quad_hardware` publishes CAN, joint and IMU statistics on `/diagnostics` | Design: `docs/DESIGN.md` |
+| 5 | Put the measured knee limit ([0.00, 2.00] rad) into `quad_core`, then check again in simulation | Values: `docs/notes/b-hardware-map.md` section 7. Simulation runs on the dev PC. `mujoco_ros2_control` is not on the Jetson |
+| 6 | Check joint limits before the motors turn on | Not written yet |
+| 7 | Do not start when the real-time priority cannot be set | Now the launch only warns |
+| 8 | PASSIVE while hanging: the legs roll inward | Section 4. No fix designed yet |
+| 9 | Measure the loop time for 10 minutes | |
+| 10 | Decide which CAN error frames count as a fault | Now every error frame latches a bus fault |
+| 11 | IMU sample was 28.6 ms old once while walking (fault at 100 ms) | Cause not checked |
+| 12 | `quad_power_bridge` | Not started |
