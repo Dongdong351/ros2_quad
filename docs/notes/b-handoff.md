@@ -21,9 +21,11 @@
 | 된 것(22:40) | `robot.launch.py`의 `controller:=true`. 가상 CAN의 가짜 모터로 Init → Passive → Stand → Walk, 소프트 정지, 오류 해제, Ctrl-C로 끄기를 확인했다. 실시간 우선순위 없이 읽기 33 µs, 쓰기 50 µs, 제어기 15 µs. 정책 추론은 기한을 9번 넘겼다(고장은 아님) |
 | 된 것(22:50, 실기체) | **1단계 통과**: `ros2 launch quad_bringup robot.launch.py`를 Mac ssh 창에서 띄웠다. 기동 검사 통과(버스당 9프레임, 재시도 없음), 모터 12개 Reset·고장 0, IMU 수신, 버스 오류 0, 제어 스레드 SCHED_FIFO 90·코어 1, 메모리 잠금 1.7 GB. 로봇은 바닥에 엎드려 있다(FL [−0.210, −1.143, 1.964]) |
 | 된 것(22:55, 실기체) | **2단계 통과**: 모터 켜기(댐핑만). 모터 12개 Motor 상태·고장 0·응답 빠짐 0, 버스당 초당 1510프레임(500 Hz), CAN 오류 0, 로봇 움직임 없음. 무릎 모터 4개(3·6·9·12번)는 매 주기 경고 0x20000000을 보낸다. Rust 때도 같았고 플러그인이 무시한다. **3단계 통과**: `kill -9`로 제어 프로그램을 죽이면 끄기 명령 없이 명령만 끊긴다. 약 1초 뒤 댐핑 저항이 사라졌다(동완이 손으로 확인). 모터는 꺼질 때 버스로 알리지 않는다 |
-| 지금 | 4단계 직전: `ros2 launch quad_bringup robot.launch.py hardware_state:=active controller:=true`를 띄우고 일어서기(`/set_locomotion_mode` mode 1) |
-| 다음(로봇, 동완과 같이) | ① 매단 상태에서 켜기: `ros2 launch quad_bringup robot.launch.py`(검사만) → `ros2 control set_hardware_component_state quad active`. 강제 종료(`kill -9`)하면 1초 안에 모터가 꺼지는지 본다 ② `hardware_state:=active controller:=true`로 매단 상태 일어서기 ③ 바닥에서 일어서기 ④ 걷기 |
-| 그다음 | README에 실기체 실행 방법, push, 전체 빌드가 되면 `main`에 merge |
+| 된 것(23:25, 실기체) | **4단계 통과: 서고 걸었다.** 매단 기립 12초, 바닥 기립 8초(기울기 1° 미만, 무릎 15~20 N·m), 전진 0.2 m/s 17초, 제자리 회전 0.3 rad/s 23초, 기립 복귀, 앉기, 소프트 정지. WALK 합계 약 7분, 고장 0. 최대 토크 엉덩이 앞뒤 38·무릎 28 N·m, 무릎 속도 11 rad/s, 온도 32 °C. 기록은 Jetson `~/quad_logs/`(rosbag 2 GB, git에 넣지 않는다) |
+| 실기체에서 드러난 문제 | ① 소프트 정지(`damping_kd` 5.0)가 52 kg 몸체에는 약해 거의 낙하한다 ② 정책 기한 초과가 WALK 7분에 26번(3번 연속이면 `POLICY_LATE`). 정책 스레드가 일반 우선순위다 ③ 매단 채 PASSIVE에 두면 다리가 안쪽으로 말려 `JOINT_LIMIT` ④ WALK 중 IMU 나이가 한 번 28.6 ms까지 갔다(기준 100 ms) |
+| 고치는 중 | ①②의 수정은 브랜치 `feat/policy-rt-damping`에 있다: 정책 스레드에 SCHED_FIFO 80과 코어 2, `damping_kd` 12/20/20. 빌드와 단위 시험만 했다. **실기체 확인 전이다.** 확인할 것: 걷기 2~3분에 정책 기한 초과 횟수, 서 있을 때 소프트 정지의 하강 속도 |
+| 넘긴 것 | 팀 인계 문서 `docs/notes/team-handover-2026-12-21.md`, README 10절(실기체 실행) |
+| 그다음(휴가 뒤) | `feat/policy-rt-damping`을 실기체에서 확인하고 합친다. `main`에 merge. 아래 "일부러 뺀 것" |
 
 실기체에서 지킬 것: 로봇을 켜는 launch는 **Mac 터미널의 ssh 창**에서 **전경으로** 띄운다. VS Code 터미널은 실시간 우선순위 한도가 0이다(경고만 내고 돈다). 백그라운드(`&`)로 띄우면 Ctrl-C가 전달되지 않아 모터가 켜진 채 남는다. 그때는 `ros2 control set_hardware_component_state quad inactive`로 끈다.
 

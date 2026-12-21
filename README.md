@@ -2,7 +2,7 @@
 
 > AI(Codex, Claude)로 작업할 때는 먼저 AGENTS.md를 읽힌다. (AGENTS.md는 다른 브랜치로 들어온다. 아직 없으면 넘어간다.)
 
-4족 로봇의 ROS 2(Jazzy) 제어기다. MuJoCo 시뮬레이션에서 `/cmd_vel`대로 걷는다. 실기체(`quad_hardware`)는 아직 없다.
+4족 로봇의 ROS 2(Jazzy) 제어기다. MuJoCo 시뮬레이션과 실기체에서 `/cmd_vel`대로 걷는다. 실기체(Jetson)에서 띄우는 방법은 10절에 있다.
 
 - 설계: `docs/DESIGN.md`. 요구사항: `docs/REQUIREMENTS.md`. 전이 조건과 합격 기준: `docs/ACCEPTANCE.md`.
 - A 단계(시뮬레이션) 보고서: `docs/reports/01_a_sim.md`. 외부 패키지 목록: `docs/DEPENDENCIES.md`.
@@ -224,3 +224,77 @@ python3 -m venv ~/.venvs/quad_policy
 ```
 
 `check_mjcf.py`는 수치를 출력한 뒤 `OK`를 낸다.
+
+## 10. 실기체에서 실행하기 (Jetson)
+
+2026-12-21 밤에 실기체가 이 절차로 서고 걸었다. 상태 보기, 요청, `/cmd_vel`은 6절과 같다. 여기에는 실기체에서 다른 것만 적는다.
+
+### 10.1 먼저 지킬 것
+
+| 지킬 것 | 이유 |
+|---|---|
+| 로봇이 눈에 보이는 곳에서만 띄운다 | 모터가 실제로 힘을 낸다 |
+| 비상정지 버튼을 손 닿는 곳에 둔다 | 비상정지는 Jetson 전원까지 끊는다. 누르기 전에 한 일은 미리 push해 둔다 |
+| Mac이나 PC의 터미널에서 ssh로 들어가 띄운다. VS Code 터미널은 쓰지 않는다 | VS Code 터미널은 실시간 우선순위 한도가 0이다. `ulimit -r`이 95여야 한다 |
+| launch는 전경으로 띄운다. 끝에 `&`를 붙이지 않는다 | 백그라운드로 띄우면 Ctrl+C가 전달되지 않아 모터가 켜진 채 남는다 |
+| 예전 Rust 제어기(`quadruped-robot`)와 같이 돌리지 않는다 | 한 버스에 명령이 둘이면 안 된다. 돌고 있으면 launch가 기동 검사에서 거부한다 |
+| 로봇은 바닥에 엎드려 다리를 접은 자세에서 시작한다 | 일어서기가 이 자세에서 출발한다 |
+| Jetson에서 `sudo apt update`, `sudo apt upgrade`를 하지 않는다 | 커널이 올라가면 3D LiDAR 드라이버가 깨진다 |
+| Jetson에서 빌드는 `colcon build --parallel-workers 2`. 로봇이 켜져 있을 때는 빌드하지 않는다 | 부하가 정책 추론을 늦춘다 |
+
+### 10.2 검사만 하기 (모터를 켜지 않는다)
+
+```bash
+ros2 launch quad_bringup robot.launch.py
+```
+
+CAN 버스 4개와 모터 12개, IMU를 검사하고 멈춘다. 모터는 꺼진 채다. 배선이나 전원을 만진 뒤에는 이것부터 한다. 검사에 실패하면 어느 모터인지 로그에 나온다.
+
+### 10.3 켜고 걷기
+
+터미널 1:
+
+```bash
+ros2 launch quad_bringup robot.launch.py hardware_state:=active controller:=true
+```
+
+- 모터가 켜지고 댐핑만 걸린다. 로봇은 움직이지 않는다. `state`가 8(INIT)을 거쳐 0(PASSIVE)이 된다.
+- 그다음은 터미널 2에서 6절과 같다: 6.1 상태 보기, 6.2 요청(`mode` 1 서기, 2 걷기), 6.3 `/cmd_vel`, 6.4 멈추기, 6.5 소프트 정지와 해제.
+
+| 6절과 다른 점 | 내용 |
+|---|---|
+| 일어서기 시간 | 8~12초. 다리를 몸 아래로 모은 뒤 발을 내린다 |
+| 첫 속도 | `{linear: {x: 0.2}}`부터 본다 |
+| `/sim/odom` | 없다. 눈으로 본다 |
+| 소프트 정지(`mode` 3) | 서 있을 때 넣으면 로봇이 주저앉는다. 비상용이다. 보통은 6.4의 순서로 앉힌다 |
+
+### 10.4 끄기
+
+1. 앉힌다: `mode` 0. `state`가 0(PASSIVE)이 될 때까지 기다린다.
+2. 터미널 1에서 Ctrl+C. 모터에 댐핑을 건 뒤 끈다.
+
+Ctrl+C를 못 쓰게 됐으면 다른 터미널에서 끈다:
+
+```bash
+ros2 control set_hardware_component_state quad inactive
+```
+
+제어 프로그램이 죽어도 모터는 명령이 1초 동안 없으면 스스로 꺼진다(실기체에서 확인).
+
+### 10.5 매달아서 볼 때
+
+- 매단 상태에서는 서기(`mode` 1)까지만 한다.
+- 매단 채로 앉히지(`mode` 0) 않는다. PASSIVE는 힘을 빼는 상태라서 다리가 몸 안쪽으로 말려 들어가고, `JOINT_LIMIT`로 ERROR가 된다.
+- 그렇게 됐으면 Ctrl+C로 끄고, 다리를 펴서 바닥에 내린 뒤 다시 띄운다.
+
+### 10.6 안 될 때
+
+| 증상 | 할 일 |
+|---|---|
+| `state`가 7(ERROR) | `ros2 topic echo --no-daemon --once /quad_state quad_msgs/msg/QuadState --field last_stop_detail`로 사유를 본다. 원인을 없앤 뒤 `mode` 4로 해제한다 |
+| 비상정지를 눌렀거나 모터 전원이 나갔다 | 전원을 넣고 10.2부터 다시 한다 |
+| launch가 "실시간 우선순위" 경고를 낸다 | VS Code 터미널에서 띄운 것이다. 끄고 ssh 터미널에서 다시 띄운다 |
+| 기동 검사가 "다른 프로세스의 명령"으로 거부한다 | Rust 제어기나 다른 CAN 도구가 돌고 있다. 그것을 끈다 |
+| 걷다가 `POLICY_LATE`로 ERROR | Jetson에 부하가 걸렸다. 빌드나 무거운 프로그램을 끈다 |
+
+점검 도구(`can_listen`, `can_timeout_read`, `joint_record`, `imu_monitor`)의 쓰는 법은 `docs/notes/b-jetson-procedure.md`에 있다. 실기체에서 읽은 값은 `docs/notes/b-hardware-map.md`에 있다.
