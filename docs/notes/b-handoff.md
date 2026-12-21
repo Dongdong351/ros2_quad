@@ -57,9 +57,9 @@
 ### 3.3 도구와 launch
 - [x] 수신 전용 버스 듣기 도구 `can_listen`(절차서 2단계). `vcan` 시험 통과. 실기체에서는 아직 안 돌렸다
 - [x] `canTimeout`(0x7028, 유형 17) 읽기 도구 `can_timeout_read`(3단계). 20000 = 1초. `vcan` 시험 통과. 실기체에서는 아직 안 돌렸다
-- [ ] CAL-01: 토크 없이 손으로 움직이고 Enter로 12개 각을 기록(4단계)
+- [x] CAL-01: 토크 없이 손으로 움직이고 Enter로 12개 각을 기록하는 도구 `joint_record`(4단계). `vcan` 시험 통과. 실기체에서는 아직 안 돌렸다
 - [ ] 실기체 launch: 처음에는 `joint_state_broadcaster`만(6단계 루프 시간 측정)
-- [ ] `b-jetson-procedure.md`의 남은 `TBD` 채우기(1, 2, 3단계는 채웠다. 4, 6단계가 남았다)
+- [ ] `b-jetson-procedure.md`의 남은 `TBD` 채우기(1~4단계는 채웠다. 6단계가 남았다)
 
 ### 3.3a `quad_power_bridge` (M8, 보행이 된 뒤)
 - [ ] `can6` 전원보드 조회(읽기만, 요청 사이 50 ms 이상), 전압 평균 → 환산표 → `/battery_state`. 나머지 값은 `/power_status`, 오류 비트는 `/diagnostics`

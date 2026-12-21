@@ -16,14 +16,16 @@ set_target_properties(quad_hardware_protocol PROPERTIES POSITION_INDEPENDENT_COD
 target_include_directories(quad_hardware_protocol PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 
-# 실기체 진단 도구(절차서 2, 3단계). ROS 의존 없음. ros2 run quad_hardware <이름>으로 돈다.
+# 실기체 진단 도구(절차서 2, 3, 4단계). ROS 의존 없음. ros2 run quad_hardware <이름>으로 돈다.
 add_library(quad_hardware_tools STATIC src/can_tools.cpp)
 target_link_libraries(quad_hardware_tools quad_hardware_protocol)
 add_executable(can_listen src/can_listen_main.cpp)
 target_link_libraries(can_listen quad_hardware_tools)
 add_executable(can_timeout_read src/can_timeout_read_main.cpp)
 target_link_libraries(can_timeout_read quad_hardware_tools)
-install(TARGETS can_listen can_timeout_read RUNTIME DESTINATION lib/${PROJECT_NAME})
+add_executable(joint_record src/joint_record_main.cpp)
+target_link_libraries(joint_record quad_hardware_tools)
+install(TARGETS can_listen can_timeout_read joint_record RUNTIME DESTINATION lib/${PROJECT_NAME})
 
 # ros2_control 하드웨어 플러그인(DESIGN 14).
 add_library(quad_hardware SHARED src/quad_system.cpp)
