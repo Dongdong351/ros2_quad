@@ -29,4 +29,13 @@
     <child link="livox_imu"/>
     <origin xyz="0.011 0.02329 -0.04412" rpy="0 0 0"/>
   </joint>
+
+  <!-- RealSense: hangs the driver's own TF tree (camera_link → camera_depth_optical_frame ...) on the robot.
+       shortcut: CAD value, not calibrated (zero offset from the CAD camera link); replace with a calibrated LiDAR-camera extrinsic. -->
+  <link name="camera_link"/>
+  <joint name="camera_link_joint" type="fixed">
+    <parent link="camera"/>
+    <child link="camera_link"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
 </robot>
