@@ -61,3 +61,28 @@ Chungmin and Tuan fill this in. For now it only has what is in `docs/ARCHITECTUR
 | Point cloud | topic · `sensor_msgs/PointCloud2` | TBD | Livox driver | SLAM | Name TBD |
 
 `twist_mux` priority: TP app > navigation (Nav2, person following). Gesture stop locks the output.
+
+## TP app link (rosbridge)
+
+Started by `quad_bringup/launch/tp_bridge.launch.py` (README 10.7). Config: `quad_bringup/config/twist_mux.yaml`.
+
+| Item | Value |
+|---|---|
+| URL | `ws://<Jetson IP>:9090` (rosbridge v2 JSON protocol) |
+| Publish | `/cmd_vel_teleop` only. `twist_mux` forwards it to `/cmd_vel` (timeout 0.5 s, priority 100) |
+| Subscribe | `/quad_state`, `/battery_state`, `/odom` only |
+| Call service | `/set_locomotion_mode` only |
+| Everything else | Refused by rosbridge (`topics_pub_glob`, `topics_sub_glob`, `services_glob`, `actions_glob`). Warning in the rosbridge log. No error is sent to the app |
+| `rosapi` | Not started. No topic list, no parameters |
+
+Messages the app sends (JSON):
+
+| Purpose | Message |
+|---|---|
+| Advertise (once) | `{"op":"advertise","topic":"/cmd_vel_teleop","type":"geometry_msgs/msg/Twist"}` |
+| Jog (repeat at 10-20 Hz while the stick is held) | `{"op":"publish","topic":"/cmd_vel_teleop","msg":{"linear":{"x":0.3,"y":0.0,"z":0.0},"angular":{"x":0.0,"y":0.0,"z":0.5}}}` |
+| Mode request | `{"op":"call_service","id":"m1","service":"/set_locomotion_mode","type":"quad_msgs/srv/SetLocomotionMode","args":{"mode":1}}` → `{"op":"service_response","service":"/set_locomotion_mode","id":"m1","result":true,"values":{"accepted":true,"message":"..."}}` |
+| State | `{"op":"subscribe","id":"s1","topic":"/quad_state","type":"quad_msgs/msg/QuadState","throttle_rate":100}` (100 ms → about 10 Hz) |
+
+- Stop sending → no `/cmd_vel`. After 0.5 s the controller treats the command as 0.
+- Known gap: a client can still advertise a service server named `/set_locomotion_mode` (rosbridge 2.7.1 uses one glob for call and advertise). Do not let unknown devices join the robot's Wi-Fi.

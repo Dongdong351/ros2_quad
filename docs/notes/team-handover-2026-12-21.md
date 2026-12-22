@@ -147,6 +147,7 @@ ros2 service call /set_locomotion_mode quad_msgs/srv/SetLocomotionMode "{mode: 0
 | Installed `ros-jazzy-onnxruntime-vendor` (no `apt update`, no `apt upgrade`) | The policy needs it |
 | Stopped `map_viewer.py` (Chungmin's) once | To clear background programs before the robot tests. Start it again when you need it |
 | `~/ros2_quad` has a local git name (`Dongdong351`) | Commits from this folder use Dongwan's name |
+| 2026-12-22: installed `ros-jazzy-rosbridge-suite` 2.7.1 and `ros-jazzy-twist-mux` 4.5.0 (no `apt update`, no `apt upgrade`) | TP app link (`tp_bridge.launch.py`, README 10.7) |
 
 ## 9. What is left to do
 

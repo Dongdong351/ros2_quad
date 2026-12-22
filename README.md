@@ -28,6 +28,7 @@ sudo apt install -y ros-jazzy-ros-base ros-dev-tools
 sudo apt install -y ros-jazzy-ros2-control ros-jazzy-ros2-controllers ros-jazzy-xacro \
   ros-jazzy-robot-state-publisher ros-jazzy-realtime-tools ros-jazzy-control-toolbox \
   ros-jazzy-mujoco-ros2-control ros-jazzy-onnxruntime-vendor \
+  ros-jazzy-rosbridge-suite ros-jazzy-twist-mux \
   libeigen3-dev libyaml-cpp-dev nlohmann-json3-dev libssl-dev
 ```
 
@@ -298,3 +299,24 @@ ros2 control set_hardware_component_state quad inactive
 | 걷다가 `POLICY_LATE`로 ERROR | Jetson에 부하가 걸렸다. 빌드나 무거운 프로그램을 끈다 |
 
 점검 도구(`can_listen`, `can_timeout_read`, `joint_record`, `imu_monitor`)의 쓰는 법은 `docs/notes/b-jetson-procedure.md`에 있다. 실기체에서 읽은 값은 `docs/notes/b-hardware-map.md`에 있다.
+
+### 10.7 TP 앱으로 조종하기
+
+터미널 3(10.3의 로봇 launch를 띄운 뒤):
+
+```bash
+ros2 launch quad_bringup tp_bridge.launch.py
+```
+
+- `rosbridge`(WebSocket, 포트 9090)와 `twist_mux`를 띄운다. 다른 포트는 `port:=9091`처럼 준다.
+- 앱(로봇 Wi-Fi에 붙은 노트북, 태블릿)은 `ws://<Jetson IP>:9090`에 붙는다.
+- 이것을 띄우면 `/cmd_vel`은 `twist_mux`가 낸다. 6.3의 `ros2 topic pub /cmd_vel ...`과 TP 앱을 같이 쓰지 않는다. 두 명령이 섞인다.
+- 앱이 멈추면 `/cmd_vel`도 바로 끊긴다. 0.5초 뒤 제어기가 명령을 0으로 본다(6.3과 같다).
+
+| 앱이 할 수 있는 것 | 이름 |
+|---|---|
+| 보내기(publish) | `/cmd_vel_teleop` (`geometry_msgs/msg/Twist`) |
+| 받기(subscribe) | `/quad_state`, `/battery_state`, `/odom` |
+| 서비스 호출 | `/set_locomotion_mode` |
+
+그 밖의 것(`/cmd_vel`에 직접 보내기, `/controller_manager/*`, 파라미터, 다른 토픽과 서비스)은 rosbridge가 거부하고 경고 로그를 낸다. 앱에는 오류가 오지 않는다. 메시지 형식은 `docs/INTERFACES.md`의 "TP app link"에 있다.

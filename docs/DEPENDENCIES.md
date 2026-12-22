@@ -39,6 +39,8 @@ apt는 버전을 잠그지 않는다. ROS 저장소에 새 버전이 나오면 `
 | `onnxruntime-vendor` (ONNX Runtime 1.24.3, CPU) | 0.1.1-1noble.20261010.180341 | 패키지 Apache-2.0, ONNX Runtime MIT | `quad_policy`의 추론 엔진 |
 | `ament-cmake-gtest` | 2.5.7-1noble.20261025.230436 | Apache-2.0 | 모든 C++ 단위 시험 |
 | `rmw-fastrtps-cpp` / `fastrtps` | 8.4.5-1noble.20261105.065411 / 2.14.7-1noble.20260911.035053 | Apache-2.0 | ROS 통신. WSL 설정은 `fastdds_wsl.xml` |
+| `rosbridge-suite` (`rosbridge_server`, `rosbridge_library`, `rosapi`) | 2.7.1-1noble.20261106.030927 (셋 모두 2.7.1). 2026-12-22 Jetson에서 읽은 값 | BSD | `quad_bringup/launch/tp_bridge.launch.py`. TP 앱 WebSocket. `rosapi`는 띄우지 않는다 |
+| `twist-mux` | 4.5.0-1noble.20261106.030648. 2026-12-22 Jetson에서 읽은 값 | Apache-2.0 | `tp_bridge.launch.py`. `/cmd_vel_teleop` → `/cmd_vel` |
 
 `ros-dev-tools` 1.0.3(colcon 등)도 설치되어 있다.
 

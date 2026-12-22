@@ -1,0 +1,11 @@
+# twist_mux for tp_bridge.launch.py. Output cmd_vel_out is remapped to /cmd_vel (quad_controller).
+twist_mux:
+  ros__parameters:
+    use_stamped: false          # /cmd_vel is geometry_msgs/Twist (docs/INTERFACES.md)
+    topics:
+      teleop:
+        topic: /cmd_vel_teleop  # TP app via rosbridge
+        timeout: 0.5            # same as the controller's /cmd_vel timeout
+        priority: 100           # highest: TP app > navigation
+      # Nav2 and person following inputs go here (lower priority). Names TBD (docs/INTERFACES.md).
+    # locks: gesture stop goes here. Name and type TBD (docs/ARCHITECTURE.md section 8, item 8).
