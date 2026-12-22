@@ -34,12 +34,18 @@
         <div class="viewport" id="viewport">
           <canvas id="cloud" aria-label="3D 점군 지도. 드래그로 회전, 오른쪽 드래그로 이동, 휠로 확대"></canvas>
           <p id="empty" class="empty">지도를 고르세요</p>
+          <div id="goal-bar" class="goal-bar" hidden>
+            <span id="goal-text" aria-live="polite"></span>
+            <button id="goal-send" class="primary">보내기</button>
+            <button id="goal-drop">취소</button>
+          </div>
         </div>
         <footer class="legend">
           <span>드래그 회전 · 오른쪽 또는 Shift 드래그 이동 · 휠 확대</span>
           <span><i class="track"></i>이동 경로</span>
           <span data-mode="live" hidden><i class="scan"></i>현재 스캔</span>
           <span data-mode="live" hidden><i class="robot"></i>로봇</span>
+          <span data-goal hidden><i class="aim"></i>보낼 목표</span>
           <span class="height-legend"><span id="z-low">—</span><i></i><span id="z-high">—</span></span>
         </footer>
       </article>

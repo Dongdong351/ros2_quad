@@ -2,10 +2,12 @@
 """Browser 3D viewer: saved maps (maps/3d/<map>/map.ply + glim_dump/traj_lidar.txt) and the running GLIM map.
 
 Usage: map_viewer.py [--bind IP] [--port 8768] [--maps DIR] [--goals]
-  --goals  a click on the live map sends a Nav2 goal: the robot walks when Nav2 runs with drive:=true.
+  --goals  a click on the live map, then "보내기", sends a Nav2 goal. The robot walks when Nav2 runs,
+           quad_bringup tp_bridge.launch.py (twist_mux) runs and the controller is in WALK.
+           The TP app or dashboard joystick always overrides Nav2.
            Anyone who can open this page can then move the robot, so it is off unless asked for.
        map_viewer.py --self-test
-Start it with scripts/map_viewer.sh: it sources the ROS environment (domain 103) and runs on the SLAM CPUs.
+Start it with scripts/map_viewer.sh: it sources the ROS environment (scripts/env.sh, domain 7) and runs on the SLAM CPUs.
 Saved maps work without ROS; the live view needs rclpy and is reported as unavailable otherwise.
 """
 import argparse
@@ -467,7 +469,7 @@ def main():
         print(f"3D map viewer ({args.maps})")
         print(f"  live: ROS_DOMAIN_ID={os.environ.get('ROS_DOMAIN_ID', '0')} {LIVE_TOPICS['map']}" if live else f"  live: {reason}")
         if live and args.goals:
-            print("  goals: ON - a click on the live map makes the robot walk there (Nav2 with drive:=true)")
+            print("  goals: ON - a click on the live map makes the robot walk there (Nav2 + tp_bridge, WALK)")
         for host in hosts:
             print(f"  http://{host}:{port}/", flush=True)
         try:

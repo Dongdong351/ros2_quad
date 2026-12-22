@@ -12,6 +12,7 @@ let live = { mapVersion: 0, scanVersion: 0, framed: false, fitMap: false, timer:
 let camera = { yaw: -2.2, pitch: 0.75, distance: 20, target: [0, 0, 0] };
 let drag = null;
 let pending = null;
+let aim = null; // live: a clicked goal waiting for "보내기", [x, y, z]
 let queued = false;
 
 const program = (() => {
@@ -48,8 +49,8 @@ const program = (() => {
 const uniform = (name) => gl.getUniformLocation(program, name);
 const position = gl.getAttribLocation(program, "position");
 gl.enableVertexAttribArray(position);
-const buffers = { cloud: gl.createBuffer(), scan: gl.createBuffer(), path: gl.createBuffer(), robot: gl.createBuffer(), plan: gl.createBuffer() };
-const COLORS = { path: [1, 0.42, 0.42], scan: [0.93, 0.95, 0.97], robot: [0.96, 0.69, 0.49], plan: [0.35, 0.9, 0.5] };
+const buffers = { cloud: gl.createBuffer(), scan: gl.createBuffer(), path: gl.createBuffer(), robot: gl.createBuffer(), plan: gl.createBuffer(), aim: gl.createBuffer() };
+const COLORS = { path: [1, 0.42, 0.42], scan: [0.93, 0.95, 0.97], robot: [0.96, 0.69, 0.49], plan: [0.35, 0.9, 0.5], aim: [1, 0.85, 0.3] };
 
 function multiply(a, b) {
   const out = new Float32Array(16);
@@ -143,6 +144,7 @@ function draw() {
     gl.uniform1f(uniform("size"), 12 * ratio);
     gl.drawArrays(gl.POINTS, plan - 1, 1); // the goal: same buffer and colour, robot-sized dot
   }
+  if (mode === "live" && aim) drawBuffer("aim", gl.POINTS, 1, { color: COLORS.aim, size: 12 * ratio, clipped: false });
   if (mode === "live" && robot) drawBuffer("robot", gl.POINTS, 1, { color: COLORS.robot, size: 12 * ratio, clipped: false });
 }
 
@@ -389,6 +391,7 @@ function select(next) {
   document.querySelectorAll("[data-mode]").forEach((node) => { node.hidden = node.dataset.mode !== next; });
   document.querySelectorAll("[data-goal]").forEach((node) => { node.hidden = true; }); // shown again by showLive
   el("goal-mode").checked = false;
+  setAim(null);
   clearInterval(live.timer);
   if (next === "live") {
     history.replaceState(null, "", "?live"); // saved mode sets ?map= once its list has loaded
@@ -457,10 +460,23 @@ function floorPoint(event) {
   const sy = (1 - 2 * (event.clientY - box.top) / box.height) * FOV_TAN;
   const ray = [0, 1, 2].map((i) => -back[i] + right[i] * sx + up[i] * sy);
   const t = (robot[2] - 0.45 - eye[2]) / ray[2];
-  return ray[2] < 0 && t > 0 ? [eye[0] + ray[0] * t, eye[1] + ray[1] * t] : null;
+  return ray[2] < 0 && t > 0 ? [eye[0] + ray[0] * t, eye[1] + ray[1] * t, robot[2] - 0.45] : null;
 }
 
-canvas.addEventListener("pointerup", async (event) => {
+// A clicked goal waits in the bar over the map until "보내기". No browser dialog: a cross-origin iframe (the dashboard) blocks them.
+function setAim(point, text = "") {
+  aim = point;
+  el("goal-bar").hidden = !point;
+  el("goal-text").textContent = text;
+  el("goal-send").disabled = false;
+  if (point) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffers.aim);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(point), gl.DYNAMIC_DRAW);
+  }
+  redraw();
+}
+
+canvas.addEventListener("pointerup", (event) => {
   // A goal is a left click that did not drag, so rotating the view never sends one.
   const still = drag && !drag.pan && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 5;
   if (!still || event.button !== 0 || mode !== "live" || !el("goal-mode").checked || !robot) return;
@@ -468,11 +484,20 @@ canvas.addEventListener("pointerup", async (event) => {
   if (!goal) return;
   const away = Math.hypot(goal[0] - robot[0], goal[1] - robot[1]).toFixed(1);
   const where = `지도 좌표 (${goal[0].toFixed(2)}, ${goal[1].toFixed(2)}), 현재 위치에서 ${away} m`;
-  if (!confirm(`로봇이 이 지점으로 걸어갑니다.\n${where}\n\n보낼까요?`)) return;
-  const reply = await post("/api/goal", { x: goal[0], y: goal[1] });
-  if (!reply.ok) alert(`목표를 보내지 못했습니다 (${reply.status}). 위치 추정과 Nav2가 켜져 있는지 확인하세요.`);
+  setAim(goal, `로봇이 이 지점으로 걸어갑니다. ${where}`);
 });
-el("goal-cancel").addEventListener("click", () => post("/api/cancel"));
+el("goal-send").addEventListener("click", async () => {
+  const sent = aim;
+  if (!sent) return;
+  el("goal-send").disabled = true;
+  const reply = await post("/api/goal", { x: sent[0], y: sent[1] }).catch(() => null);
+  if (aim !== sent) return; // replaced or dropped while sending
+  if (reply?.ok) setAim(null);
+  else setAim(sent, `목표를 보내지 못했습니다 (${reply ? reply.status : "연결 끊김"}). 위치 추정과 Nav2가 켜져 있는지 확인하세요.`);
+});
+el("goal-drop").addEventListener("click", () => setAim(null));
+el("goal-mode").addEventListener("change", () => { if (!el("goal-mode").checked) setAim(null); });
+el("goal-cancel").addEventListener("click", () => { setAim(null); post("/api/cancel"); });
 canvas.addEventListener("pointermove", (event) => {
   if (!drag) return;
   const dx = event.clientX - drag.x;

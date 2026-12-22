@@ -6,7 +6,7 @@
 |---|---|
 | 연결 (`#/`) | IP, rosbridge 포트(기본 9090). IP 기본값은 페이지를 연 주소 |
 | 1. 제어 (`#/control`) | TP 앱 기능 그대로(조이스틱, 일어서기·앉기, 모션 플래너, STOP 바, 상태). 카메라는 ROS 토픽 `/camera/color/image_raw/compressed`를 같은 rosbridge 연결로 받는다 |
-| 2. SLAM (`#/slam`) | 3D SLAM·자율주행. 준비 중(아직 기능 없음) |
+| 2. SLAM (`#/slam`) | 3D 지도 뷰어(`scripts/map_viewer.py`, 포트 8768, `?live`)를 iframe으로 띄운다. 지도 클릭으로 Nav2 목표 |
 
 ## 빌드
 
@@ -32,6 +32,22 @@ python3 -m http.server 8080 --directory ~/ros2_quad/dashboard/dist
 ```
 
 브라우저에서 `http://<Jetson IP>:8080`을 연다.
+
+## 클릭 자율주행 (2페이지)
+
+지도를 클릭하고 "보내기"를 누르면 로봇이 그 지점으로 걷는다. 다음이 모두 떠 있어야 한다.
+
+| 무엇 | 명령 |
+|---|---|
+| 위치 추정 또는 지도 작성(SLAM) | docs/slam/README.md |
+| Nav2 | `./scripts/run_nav2.sh` |
+| TP 브리지(twist_mux) | `ros2 launch quad_bringup tp_bridge.launch.py` |
+| 지도 뷰어(목표 허용) | `./scripts/map_viewer.sh --bind 0.0.0.0 --goals` |
+| 제어기 | WALK 상태 |
+
+- 뷰어에서 "지도 클릭으로 목표 주기"를 체크 → 지도 클릭 → "보내기". "목표 취소 (정지)"로 멈춘다.
+- 제어 화면 조이스틱이 항상 Nav2보다 우선한다.
+- `--goals`면 뷰어 페이지를 여는 누구나 로봇을 움직일 수 있다. 시험할 때만 켠다.
 
 ## 조이스틱 최대 속도
 
