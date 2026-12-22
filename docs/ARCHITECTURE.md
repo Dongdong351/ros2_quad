@@ -350,7 +350,9 @@ New decisions are added as rows at the bottom of this table (date in the Topic o
 | SLAM in this repo (2026-12-22) | `~/chung/ros2_ws` moved here as `quad_slam` (with the mapping launch) and `quad_navigation`; scripts in `scripts/`, docs in `docs/slam/`. `yuil_description` dropped: the calibrated `livox_frame`/`livox_imu` joints are in `quad_description`. SLAM uses ROS domain 7 (was 103) | The SLAM code was in no git repo. Nav2 must reach the ROS 2 controller, so one domain; two robot_state_publishers on one domain would give two `/robot_description` |
 | TP app first (2026-12-22) | Nav2 publishes `/cmd_vel_nav`; `twist_mux` passes TP (`/cmd_vel_teleop`, priority 100) over Nav2 (10) to `/cmd_vel`. The Rust TCP bridge (`cmd_vel_bridge.py`, `drive:=true`) is removed | The TP app is the safety operator: when it commands, other inputs are ignored. Nav2 used to publish `/cmd_vel`, which the ROS 2 controller reads directly |
 | rosbridge access (2026-12-22) | rosbridge exposes only: publish `/cmd_vel_teleop`; subscribe `/quad_state`, `/battery_state`, `/odom`; call `/set_locomotion_mode`. No `rosapi`. List in `docs/INTERFACES.md` | The operator Wi-Fi link is a trust boundary. A client must not publish `/cmd_vel` directly or reach `/controller_manager/*` and parameters |
+| rosbridge camera (2026-12-22) | rosbridge also allows subscribe `/camera/color/image_raw/compressed` (read only, ~10 Hz with `throttle_rate`) | For the test dashboard (`dashboard/`): camera from the ROS RealSense node, not the old WebRTC server on port 9000 |
 | Command limits raised (2026-12-22) | `/cmd_vel` limits vx 0.4 → 0.6 m/s, vy 0.4 (same), wz 30 → 40 deg/s, in `quad_core.yaml` and the S119d `command_limits`. Acceleration and Nav2 speeds unchanged | To check speed changes from the TP app and direct control. Still inside the S119d training range (1.0, 0.5, 1.0) |
+| Depth camera use (2026-12-22) | Map: LiDAR only (GLIM). Nav2 obstacles: LiDAR + RealSense depth. Depth image → `depth_image_proc` points → height filter → second source of the costmap obstacle layers. `camera_link` sits at the URDF `camera` link (CAD value, not calibrated) | GLIM is LiDAR-IMU only; mixing depth points breaks scan de-skewing. The head LiDAR misses low and near obstacles in front; depth covers them |
 
 ---
 
@@ -368,3 +370,4 @@ Control-layer open items (inference engine, model, fault handling, thresholds an
 | 6 | LiDAR | Device is Mid-360S; ROS driver support for Mid-360S not verified |
 | 7 | TP device | Tablet or PC not stated |
 | 8 | Gesture lock topic for `twist_mux` | Name and type not fixed |
+| 9 | Depth camera in the 3D map (SLAM) | Today the map is LiDAR only and depth goes only to the Nav2 costmaps (section 7, 2026-12-22). Adding depth to the map is wanted later. GLIM takes LiDAR + IMU only, so it needs another method. TBD |
