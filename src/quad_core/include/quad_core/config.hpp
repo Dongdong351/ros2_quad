@@ -32,8 +32,11 @@ struct Config {
   JointArray machine_lower{}, machine_upper{};
   JointArray joint_lower{}, joint_upper{}, joint_velocity_limit{};
   JointArray stand_kp{}, stand_kd{}, damping_kd{};
+  // Rise/Sit path start. May be the folded rest pose (Rust go2_rise), so it is checked against the machine limits.
   JointArray ready_pose{};
-  double stand_drop{0.25};
+  // Rise: each foot moves from the ready pose by (-stand_shift_x, -sign(y)·stand_shift_y, -stand_drop) in the body
+  // frame, i.e. back and inward as the legs take load (Rust cartesian_stand_poses: 0.025, 0.009, 0.26).
+  double stand_drop{0.25}, stand_shift_x{0.0}, stand_shift_y{0.0};
   // Stand-up fails when a joint ends farther than this from its last target (FSM-26). W-16: s92d simulation droop
   // 0.0976 + 0.1, rounded up (docs/notes/a-sim-results.md).
   double stand_error_max{0.198};

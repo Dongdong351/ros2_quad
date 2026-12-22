@@ -30,9 +30,15 @@ TEST(Config, RejectsNanGain) {
   auto c = default_config(); c.stand_kp[4] = std::numeric_limits<double>::quiet_NaN();
   EXPECT_NE(validate(c), std::nullopt);
 }
+// 운용 한계의 가운데. 준비 자세(접힌 휴식 자세)는 운용 한계 밖일 수 있다.
+JointArray operating_mid(const Config& c) {
+  JointArray q;
+  for (int i = 0; i < kNumJoints; ++i) q[i] = (c.joint_lower[i] + c.joint_upper[i]) / 2;
+  return q;
+}
 TEST(Config, RejectsEnabledPolicyWithBadDelay) {
   auto c = default_config();
-  c.policy.enabled = true; c.policy.default_pose = c.ready_pose;
+  c.policy.enabled = true; c.policy.default_pose = operating_mid(c);
   c.policy.kp.fill(20.0); c.policy.kd.fill(0.5);
   EXPECT_EQ(validate(c), std::nullopt);
   c.policy.apply_delay_ticks = c.policy.period_ticks;
@@ -50,7 +56,7 @@ TEST(Config, RejectsGainsAboveMotorRange) {   // RobStride: kp 0–5000, kd 0–
   c = default_config(); c.damping_kd[3] = std::nextafter(100.0, 1e9);
   EXPECT_NE(validate(c), std::nullopt);
   c = default_config();
-  c.policy.enabled = true; c.policy.default_pose = c.ready_pose; c.policy.kp.fill(5000); c.policy.kd.fill(100);
+  c.policy.enabled = true; c.policy.default_pose = operating_mid(c); c.policy.kp.fill(5000); c.policy.kd.fill(100);
   EXPECT_EQ(validate(c), std::nullopt);
   c.policy.kp[7] = std::nextafter(5000.0, 1e9);
   EXPECT_NE(validate(c), std::nullopt);

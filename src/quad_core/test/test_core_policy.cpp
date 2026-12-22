@@ -222,7 +222,7 @@ TEST(CorePolicy, RequestsEveryTenTicksOnlyWhenNeeded) {
   EXPECT_EQ(state_sequence(h), (std::vector<State>{State::Init, State::Passive, State::StandUp, State::Stand,
                                                     State::AlignJoin, State::Walk, State::Return, State::Stand}));
   const Phases p = phases_of(rig);
-  EXPECT_EQ(p.align_last - p.align_first + 1, 455u);   // 무릎 0.0716 rad, 가속도 한계 0.5 → 0.9091 s
+  EXPECT_EQ(p.align_last - p.align_first + 1, 926u);    // go2 기립 자세에서 무릎 0.494 rad, 속도 한계 0.5 → 1.875·0.494/0.5 = 1.852 s
   size_t walk_requests = 0, return_ticks = 0;
   for (size_t k = 0; k < h.size(); ++k) {
     const State state = h.at(k).status.state;
@@ -234,7 +234,7 @@ TEST(CorePolicy, RequestsEveryTenTicksOnlyWhenNeeded) {
     return_ticks += state == State::Return;
   }
   EXPECT_GE(walk_requests, 50u);
-  EXPECT_EQ(return_ticks, 1000u);
+  EXPECT_EQ(return_ticks, 750u);   // return_s 1.5 s
 }
 
 TEST(CorePolicy, FirstJoinRequestHasResetFlag) {

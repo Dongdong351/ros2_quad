@@ -107,12 +107,12 @@ ros2 topic echo --no-daemon --once /quad_state quad_msgs/msg/QuadState
 |---|---|---|
 | 8 | INIT | 안전검사. 요청을 거절한다 |
 | 0 | PASSIVE | 엎드려 힘을 뺀 상태 |
-| 1 | STAND_UP | 일어나는 중(약 9.9초) |
+| 1 | STAND_UP | 일어나는 중(약 4.0초) |
 | 2 | STAND | 서 있음 |
-| 3 | ALIGN_JOIN | 보행 자세로 옮기고 정책으로 넘어가는 중(약 1.9초) |
+| 3 | ALIGN_JOIN | 보행 자세로 옮기고 정책으로 넘어가는 중(약 3.4초) |
 | 4 | WALK | 걷는 중. `/cmd_vel`을 따른다 |
-| 5 | RETURN | 서는 자세로 돌아오는 중(2초) |
-| 6 | SIT_DOWN | 앉는 중(3.5초) |
+| 5 | RETURN | 서는 자세로 돌아오는 중(1.5초) |
+| 6 | SIT_DOWN | 앉는 중(약 4.0초) |
 | 7 | ERROR | 고장 또는 소프트 정지. 댐핑만 건다 |
 
 `goal_mode`는 마지막으로 받아들인 요청이고, `last_stop_detail`은 마지막 정지 사유다.

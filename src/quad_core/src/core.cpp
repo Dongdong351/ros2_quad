@@ -37,7 +37,9 @@ Core::Core(const Config& config) : config_(validated(config)), monitor_(config),
     const auto ready = leg_ik(config.legs[leg], ready_feet_[leg]);
     if (!ready || !(((*ready) - leg_q(config.ready_pose, leg)).cwiseAbs().maxCoeff() <= 1e-6))
       throw std::invalid_argument("quad_core config: IK does not reproduce the ready pose of leg " + std::to_string(leg));
-    const auto q = leg_ik(config.legs[leg], ready_feet_[leg] + Vec3(0, 0, -config.stand_drop));
+    rise_offset_[leg] = Vec3(-config.stand_shift_x, -std::copysign(config.stand_shift_y, ready_feet_[leg].y()),
+                             -config.stand_drop);
+    const auto q = leg_ik(config.legs[leg], ready_feet_[leg] + rise_offset_[leg]);
     if (!q) throw std::invalid_argument("quad_core config: no stand pose for leg " + std::to_string(leg));
     set_leg(stand_pose_, leg, *q);
   }
@@ -355,10 +357,10 @@ Fault Core::phase_motion(Phase phase, double s, Command& command) const {
       break;
     case Phase::Rise:
     case Phase::Sit: {
-      // The foot moves vertically in the body frame between the ready height and stand_drop below it.
+      // The foot moves along rise_offset_ in the body frame between the ready pose and the stand pose.
       const double down = phase == Phase::Rise ? min_jerk(s) : 1 - min_jerk(s);
       for (int leg = 0; leg < kNumLegs; ++leg) {
-        const auto q = leg_ik(c.legs[leg], ready_feet_[leg] + Vec3(0, 0, -c.stand_drop * down));
+        const auto q = leg_ik(c.legs[leg], ready_feet_[leg] + rise_offset_[leg] * down);
         if (!q) return Fault::IkFailed;
         set_leg(command.q, leg, *q);
       }

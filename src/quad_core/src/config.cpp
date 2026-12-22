@@ -17,7 +17,17 @@ Config default_config() {
                    -0.5236,  -2.0944, 0,       -0.43633, -1.3963, -1.7453};
   c.joint_upper = {0.5236,  1.3963, 1.7453,  0.43633, 2.0944, 0,
                    0.43633, 1.3963, 1.7453,  0.5236,  2.0944, 0};
-  c.ready_pose = {-0.1, -1.24, 1.70,  0.1, 1.24, -1.70,  0.1, -1.24, 1.70,  -0.1, 1.24, -1.70};
+  // Rust go2_rise (~/robot-rest-go2.json rest_pose_rad, 2026-12-17): rise from the folded rest pose.
+  c.ready_pose = {-0.197, -1.145, 1.966,  0.192, 1.151, -1.949,  0.169, -1.094, 1.943,  -0.189, 1.144, -1.941};
+  c.stand_drop = 0.26;
+  c.stand_shift_x = 0.025;
+  c.stand_shift_y = 0.009;
+  // Tuned on the robot 2026-12-22: stand and sit about 4 s each (Rust go2_rise 9 s felt too slow).
+  c.rise_s = 3.2;
+  c.sit_s = 3.5;
+  c.join_s = 1.5;
+  c.return_s = 1.5;
+  c.align_max_acceleration = 2.0;
   for (int leg = 0; leg < kNumLegs; ++leg) {
     for (int j = 0; j < kJointsPerLeg; ++j) {
       const int i = leg * kJointsPerLeg + j;
@@ -41,6 +51,9 @@ std::optional<std::string> validate(const Config& c) {
   const auto inside_limits = [&c](const JointArray& q, int i) {
     return c.joint_lower[i] <= q[i] && q[i] <= c.joint_upper[i];
   };
+  const auto inside_machine = [&c](const JointArray& q, int i) {
+    return c.machine_lower[i] <= q[i] && q[i] <= c.machine_upper[i];
+  };
   const auto joint_error = [](int i, const char* what) {
     return "joint " + std::to_string(i) + ": " + what;
   };
@@ -52,7 +65,7 @@ std::optional<std::string> validate(const Config& c) {
     if (!(std::isfinite(c.machine_lower[i]) && std::isfinite(c.machine_upper[i]) &&
           c.machine_lower[i] <= c.joint_lower[i] && c.joint_upper[i] <= c.machine_upper[i]))
       return joint_error(i, "joint limits must lie within the machine limits");
-    if (!inside_limits(c.ready_pose, i)) return joint_error(i, "ready_pose outside joint limits");
+    if (!inside_machine(c.ready_pose, i)) return joint_error(i, "ready_pose outside machine limits");
     if (!positive(c.joint_velocity_limit[i])) return joint_error(i, "velocity limit must be positive");
     if (!(kp_ok(c.stand_kp[i]) && kd_ok(c.stand_kd[i]) && kd_ok(c.damping_kd[i])))
       return joint_error(i, "gains must be positive and within the motor range");
@@ -84,6 +97,7 @@ std::optional<std::string> validate(const Config& c) {
   for (const auto& [name, value] : must_be_positive)
     if (!positive(value)) return std::string(name) + " must be positive";
 
+  if (!(c.stand_shift_x >= 0 && c.stand_shift_y >= 0)) return "stand_shift_x and stand_shift_y must be >= 0";
   if (!(c.safety.settle_window_s / c.dt <= kSettleWindowMaxTicks))
     return "safety.settle_window_s must be at most " + std::to_string(kSettleWindowMaxTicks) + " ticks";
   if (!(-1 <= c.safety.tilt_gravity_z_max && c.safety.tilt_gravity_z_max <= 1))

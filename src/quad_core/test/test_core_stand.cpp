@@ -36,6 +36,11 @@ JointArray targets(const TickOutput& out) {
 Vec3 leg_q(const JointArray& q, int leg) {
   return {q[leg * kJointsPerLeg], q[leg * kJointsPerLeg + 1], q[leg * kJointsPerLeg + 2]};
 }
+Vec3 ready_foot(const Config& c, int leg) { return foot_position(c.legs[leg], leg_q(c.ready_pose, leg)); }
+// 기립 경로: 준비 자세의 발에서 뒤로 stand_shift_x, 안쪽으로 stand_shift_y, 아래로 stand_drop (Rust go2_rise)
+Vec3 rise_offset(const Config& c, int leg) {
+  return {-c.stand_shift_x, -std::copysign(c.stand_shift_y, ready_foot(c, leg).y()), -c.stand_drop};
+}
 // 연속해서 같은 상태를 하나로 줄인 상태 순서
 std::vector<State> state_sequence(const std::vector<TickOutput>& trace) {
   std::vector<State> states;
@@ -214,11 +219,10 @@ TEST(CoreStand, PassiveToStandReachesStandPose) {
     for (int i = 0; i < kNumJoints; ++i) EXPECT_NEAR(out.joints[i].q, rig.core.stand_pose()[i], 1e-6) << i;
   }
   for (int i = 0; i < kNumJoints; ++i) EXPECT_NEAR(rig.plant.q[i], rig.core.stand_pose()[i], 1e-6) << i;
-  // 기립 자세는 준비 자세의 발을 stand_drop만큼 내린 것
+  // 기립 자세는 준비 자세의 발을 기립 경로 끝까지 옮긴 것
   for (int leg = 0; leg < kNumLegs; ++leg) {
-    const Vec3 ready = foot_position(rig.config.legs[leg], leg_q(rig.config.ready_pose, leg));
     const Vec3 standing = foot_position(rig.config.legs[leg], leg_q(rig.core.stand_pose(), leg));
-    EXPECT_NEAR((standing - ready - Vec3(0, 0, -rig.config.stand_drop)).norm(), 0, 1e-9) << "leg " << leg;
+    EXPECT_NEAR((standing - ready_foot(rig.config, leg) - rise_offset(rig.config, leg)).norm(), 0, 1e-9) << leg;
   }
 }
 
@@ -290,7 +294,7 @@ TEST(CoreStand, TargetsAndGainsAreContinuous) {
   EXPECT_EQ(first_jump(up, c), "") << "from knees 1.97";
 }
 
-TEST(CoreStand, FeetStayInPlaceWhileRising) {
+TEST(CoreStand, FeetFollowTheRisePath) {
   const Config c = default_config();
   const auto trace = stand_and_sit().trace;
   const auto [first, last] = span_of(trace, State::StandUp);
@@ -302,17 +306,31 @@ TEST(CoreStand, FeetStayInPlaceWhileRising) {
 
   for (size_t k = rise_start; k <= last; ++k) {
     const JointArray q = targets(trace[k]);
-    const double down = c.stand_drop * min_jerk(double(k - rise_start + 1) / rise_ticks);   // 발 높이는 min_jerk
+    const double s = min_jerk(double(k - rise_start + 1) / rise_ticks);   // 경로 위 위치는 min_jerk
     for (int leg = 0; leg < kNumLegs; ++leg) {
-      const Vec3 ready = foot_position(c.legs[leg], leg_q(c.ready_pose, leg));
       const Vec3 foot = foot_position(c.legs[leg], leg_q(q, leg));
-      EXPECT_NEAR(foot.x(), ready.x(), 1e-6) << "tick " << k << ", leg " << leg;
-      EXPECT_NEAR(foot.y(), ready.y(), 1e-6) << "tick " << k << ", leg " << leg;
-      EXPECT_NEAR(foot.z(), ready.z() - down, 1e-9) << "tick " << k << ", leg " << leg;
+      EXPECT_NEAR((foot - ready_foot(c, leg) - rise_offset(c, leg) * s).norm(), 0, 1e-6) << "tick " << k << ", leg " << leg;
     }
     expect_stand_gains(trace[k], c, "rise tick " + std::to_string(k));
   }
   for (int i = 0; i < kNumJoints; ++i) EXPECT_NEAR(trace[last].joints[i].q, trace[last + 1].joints[i].q, 1e-9) << i;   // 끝 = Stand의 목표
+}
+
+// Rust go2_rise는 모터를 켜기 전에 경로 전체를 검사한다. 경로는 설정으로 정해지므로 실기체 설정(= default_config,
+// test_config_loader)으로 여기서 검사한다: 모든 점에서 IK가 풀리고 기계 한계 안이다.
+TEST(CoreStand, RisePathOfDefaultConfigStaysInsideMachineLimits) {
+  const Config c = default_config();
+  for (int leg = 0; leg < kNumLegs; ++leg) {
+    for (int k = 0; k <= 130; ++k) {
+      const auto q = leg_ik(c.legs[leg], ready_foot(c, leg) + rise_offset(c, leg) * (k / 130.0));
+      ASSERT_TRUE(q.has_value()) << "leg " << leg << ", sample " << k;
+      for (int j = 0; j < kJointsPerLeg; ++j) {
+        const int i = leg * kJointsPerLeg + j;
+        EXPECT_LE(c.machine_lower[i], (*q)[j]) << "joint " << i << ", sample " << k;
+        EXPECT_LE((*q)[j], c.machine_upper[i]) << "joint " << i << ", sample " << k;
+      }
+    }
+  }
 }
 
 TEST(CoreStand, StandToPassiveViaSitDown) {
@@ -328,15 +346,14 @@ TEST(CoreStand, StandToPassiveViaSitDown) {
     progress = trace[k].status.progress;
   }
   EXPECT_DOUBLE_EQ(progress, 1.0);
-  size_t sit_ticks = 0;   // 착석 단계(기립 게인)에서 발은 수직으로만 움직인다
+  size_t sit_ticks = 0;   // 착석 단계(기립 게인)에서 발은 기립 경로를 거꾸로 지난다
   for (const auto& out : trace) {
     if (out.status.state != State::SitDown || out.joints[0].kp != rig.config.stand_kp[0]) continue;
     ++sit_ticks;
     for (int leg = 0; leg < kNumLegs; ++leg) {
-      const Vec3 ready = foot_position(rig.config.legs[leg], leg_q(rig.config.ready_pose, leg));
-      const Vec3 foot = foot_position(rig.config.legs[leg], leg_q(targets(out), leg));
-      EXPECT_NEAR(foot.x(), ready.x(), 1e-6) << "leg " << leg;
-      EXPECT_NEAR(foot.y(), ready.y(), 1e-6) << "leg " << leg;
+      const Vec3 off = rise_offset(rig.config, leg);
+      const Vec3 d = foot_position(rig.config.legs[leg], leg_q(targets(out), leg)) - ready_foot(rig.config, leg);
+      EXPECT_NEAR((d - off * (d.dot(off) / off.squaredNorm())).norm(), 0, 1e-6) << "leg " << leg;
     }
   }
   EXPECT_EQ(sit_ticks, size_t(std::lround(rig.config.sit_s / rig.config.dt)));

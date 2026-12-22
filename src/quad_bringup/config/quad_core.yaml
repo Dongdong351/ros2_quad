@@ -17,20 +17,24 @@ quad_controller:
     stand_kd: [12.0, 20.0, 20.0, 12.0, 20.0, 20.0, 12.0, 20.0, 20.0, 12.0, 20.0, 20.0]
     # = stand_kd, set on the real robot 2026-12-21: 5.0 (MuJoCo) let the 52 kg body fall nearly freely
     damping_kd: [12.0, 20.0, 20.0, 12.0, 20.0, 20.0, 12.0, 20.0, 20.0, 12.0, 20.0, 20.0]
-    ready_pose: [-0.1, -1.24, 1.70, 0.1, 1.24, -1.70, 0.1, -1.24, 1.70, -0.1, 1.24, -1.70]
-    stand_drop: 0.25                 # m the feet move down from the ready pose to stand
+    # Rise starts from the folded rest pose of the Rust go2_rise (~/robot-rest-go2.json, 2026-12-17). Checked against
+    # the machine limits, not the operating limits (folded knees ±1.95 are outside them).
+    ready_pose: [-0.197, -1.145, 1.966, 0.192, 1.151, -1.949, 0.169, -1.094, 1.943, -0.189, 1.144, -1.941]
+    stand_drop: 0.26                 # m the feet move down from the ready pose to stand
+    stand_shift_x: 0.025             # m the feet move back while rising (Rust cartesian_stand_poses)
+    stand_shift_y: 0.009             # m the feet move inward while rising
     # rad a joint may end from its last target at the end of STAND_UP (W-16: s92d simulation droop 0.0976, 5 of 5
     # stand-ups, + 0.1, rounded up; docs/notes/a-sim-results.md)
     stand_error_max: 0.198
     ready_max_velocity: 0.1          # rad/s
     ready_max_acceleration: 1.0      # rad/s^2
     align_max_velocity: 0.5          # rad/s
-    align_max_acceleration: 0.5      # rad/s^2
+    align_max_acceleration: 2.0      # rad/s^2
     gain_ramp_s: 0.5
-    rise_s: 3.0
-    sit_s: 3.0
-    join_s: 1.0
-    return_s: 2.0
+    rise_s: 3.2                      # tuned on the robot 2026-12-22 (Rust go2_rise 9.0)
+    sit_s: 3.5
+    join_s: 1.5                      # tuned on the robot 2026-12-22 (Rust go2_rise 2.5)
+    return_s: 1.5
     walk_settle_s: 0.5               # s of zero velocity command in WALK before RETURN
     init_hold_s: 0.2                 # s every INIT check must pass in a row before PASSIVE
     init_timeout_s: 5.0              # s in INIT before ERROR (INIT_TIMEOUT)

@@ -117,6 +117,8 @@ Config ik_hole_config() {
   c.machine_lower.fill(-3.2);
   c.machine_upper.fill(3.2);
   c.stand_drop = 0.4;
+  c.stand_shift_x = c.stand_shift_y = 0;   // a vertical drop through the hole
+  c.rise_s = c.sit_s = 9.0;                // slow, so the joint speed near the hole stays under its limit and IK fails first
   for (int leg = 0; leg < kNumLegs; ++leg) {
     const LegGeometry& g = c.legs[leg];
     const double d = g.pitch_origin.y() + g.knee_origin.y() + g.foot_offset.y();

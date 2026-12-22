@@ -38,7 +38,7 @@ class ConfigLoader : public ::testing::Test {
 };
 
 // A new Config field must be added to load_config, quad_core.yaml and the comparison below.
-static_assert(sizeof(Config) == 2112, "Config changed: update load_config, quad_core.yaml and expect_same_config");
+static_assert(sizeof(Config) == 2128, "Config changed: update load_config, quad_core.yaml and expect_same_config");
 
 void expect_same_vec(const quad_core::Vec3& a, const quad_core::Vec3& b) { EXPECT_EQ(a, b); }
 
@@ -61,6 +61,8 @@ void expect_same_config(const Config& a, const Config& b) {
   EXPECT_EQ(a.damping_kd, b.damping_kd);
   EXPECT_EQ(a.ready_pose, b.ready_pose);
   EXPECT_EQ(a.stand_drop, b.stand_drop);
+  EXPECT_EQ(a.stand_shift_x, b.stand_shift_x);
+  EXPECT_EQ(a.stand_shift_y, b.stand_shift_y);
   EXPECT_EQ(a.stand_error_max, b.stand_error_max);
   EXPECT_EQ(a.ready_max_velocity, b.ready_max_velocity);
   EXPECT_EQ(a.ready_max_acceleration, b.ready_max_acceleration);
@@ -161,7 +163,7 @@ TEST_F(ConfigLoader, QuadCoreYamlEqualsDefaultConfig) {
   // and the file has one entry per loaded Config field.
   std::vector<std::string> names = n->list_parameters({}, 0).names;
   for (const auto& builtin : node({})->list_parameters({}, 0).names) std::erase(names, builtin);
-  EXPECT_EQ(names.size(), 40u);
+  EXPECT_EQ(names.size(), 42u);
   for (const auto& name : names) expect_rejected(node({{name, "wrong type"}}), name);
 }
 

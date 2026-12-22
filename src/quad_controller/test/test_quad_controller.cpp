@@ -485,7 +485,7 @@ TEST_F(QuadControllerTest, ImuReachesThePolicyInPlace) {
     return true;
   };
   bool reached = false;
-  for (int n = 0; n < 6000 && !reached; ++n) {
+  for (int n = 0; n < 12000 && !reached; ++n) {   // go2 rise 9 s + align move
     update();
     follow();
     reached = at_pose();

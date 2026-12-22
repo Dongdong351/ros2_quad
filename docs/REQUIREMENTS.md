@@ -116,8 +116,8 @@ Control layer를 ROS 2 Jazzy와 ros2_control로 새로 만든다. 이 문서는 
 | FSM-04 | 내려오는 전이는 Walk → Return → Stand → Sit-down → Passive 순서다. | R:FSM-04, MOT-36 | 시험 | WSL | - | |
 | FSM-05 | Align·Join은 정책 기준 자세로 이동한 뒤 1초 동안 목표각과 게인을 정책 쪽으로 옮긴다. | R:FSM-05, MOT-08, MOT-09 | 시험 | WSL | 검증 | `CorePolicy.JoinBlendsTargetsAndGains` |
 | FSM-06 | Return은 2초 동안 목표각과 게인을 기립 쪽으로 옮긴다. | R:FSM-06, MOT-11 | 시험 | WSL | 검증 | `CorePolicy.WalkToStandViaReturn` |
-| FSM-07 | Stand-up과 Sit-down의 단계 구성은 충민의 기립 시퀀스 재정비(MIG-01)를 이식해 정한다. 임시 기준: 게인 올리기, 준비 자세 이동, 기립 순서이고 Sit-down은 그 반대다. | R:FSM-07, MOT-34, MOT-35, 결정 6.3 | 시험 | WSL | 확인 대기 | 임시값 구현(게인 올리기 0.5초 → 준비 자세 이동 → 기립 3.0초, 착석은 그 반대): `CoreStand.GainRampLengthsAreExact`, `CoreStand.FeetStayInPlaceWhileRising`, `CoreStand.StandToPassiveViaSitDown`, `CoreStand.ToReadyRespectsReadyMaxVelocity` |
-| FSM-08 | 기립과 착석 동안 발의 수평 위치가 변하지 않는다. | R:FSM-08 | 시험 | WSL | 검증 | `CoreStand.FeetStayInPlaceWhileRising`, `CoreStand.StandToPassiveViaSitDown` |
+| FSM-07 | Stand-up과 Sit-down의 단계 구성은 충민의 기립 시퀀스 재정비(MIG-01)를 이식해 정한다. 임시 기준: 게인 올리기, 준비 자세 이동, 기립 순서이고 Sit-down은 그 반대다. | R:FSM-07, MOT-34, MOT-35, 결정 6.3 | 시험 | WSL | 확인 대기 | 임시값 구현(게인 올리기 0.5초 → 준비 자세 이동 → 기립 3.0초, 착석은 그 반대): `CoreStand.GainRampLengthsAreExact`, `CoreStand.FeetFollowTheRisePath`, `CoreStand.StandToPassiveViaSitDown`, `CoreStand.ToReadyRespectsReadyMaxVelocity`. 2026-12-22: Rust go2 기립 이식(준비 자세 = 접힌 휴식 자세, 기립·착석 9.0초, 합류 2.5초). 같은 날 실기체에서 속도 조정: 기립 3.2초, 착석 3.5초, 합류 1.5초, 복귀 1.5초, 정렬 가속도 한계 2.0 rad/s² (실측 STAND_UP 4.04초, SIT_DOWN 4.00초) |
+| FSM-08 | 기립과 착석 동안 발은 준비 자세에서 기립 자세까지 몸체 좌표의 직선 위를 움직인다. 2026-12-22 변경(W-12, Rust go2 기립): 수평 위치 고정 → 뒤로 `stand_shift_x`, 안쪽으로 `stand_shift_y` 이동 | R:FSM-08 | 시험 | WSL | 검증 | `CoreStand.FeetFollowTheRisePath`, `CoreStand.StandToPassiveViaSitDown`, `CoreStand.RisePathOfDefaultConfigStaysInsideMachineLimits` |
 | FSM-09 | 요청은 도달하려는 상태다. 중간 전이는 상태 머신이 거친다. | R:FSM-09, MOT-05 | 시험 | WSL | - | |
 | FSM-10 | 전이 상태는 고장과 소프트 정지 외에는 중간에 끊기지 않는다. 끝난 뒤 그때의 목표를 따른다. | R:FSM-10 | 시험 | WSL | - | |
 | FSM-11 | Passive와 Error를 떠날 때 첫 목표각은 그 순간의 실제 관절각이다. | R:FSM-11, MOT-02, CAN-13 | 시험 | WSL | - | |

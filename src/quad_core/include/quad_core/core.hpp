@@ -51,6 +51,7 @@ class Core {
   uint32_t still_ticks_{};             // consecutive Walk ticks with every |velocity_| <= 1e-6 (saturates)
   JointArray stand_pose_{};
   std::array<Vec3, kNumLegs> ready_feet_{};
+  std::array<Vec3, kNumLegs> rise_offset_{};   // ready feet → stand feet (stand_drop, stand_shift_x/y)
 
   State state_{State::Init};
   Mode goal_{Mode::Passive};
