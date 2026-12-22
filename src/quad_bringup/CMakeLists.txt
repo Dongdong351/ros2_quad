@@ -7,6 +7,6 @@ find_package(ament_cmake REQUIRED)
 install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME} OPTIONAL)
 install(DIRECTORY scripts/ DESTINATION lib/${PROJECT_NAME} USE_SOURCE_PERMISSIONS OPTIONAL)
 # The policy package sim.launch.py runs by default.
-install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../../models/s92d_65206 DESTINATION share/${PROJECT_NAME}/models)
+install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../../models/s119d_74300 DESTINATION share/${PROJECT_NAME}/models)
 
 ament_package()

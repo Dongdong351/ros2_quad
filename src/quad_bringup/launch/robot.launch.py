@@ -4,7 +4,7 @@
    ros2 launch quad_bringup robot.launch.py
    Turn them on:  ros2 control set_hardware_component_state quad active
    Turn them off: ros2 control set_hardware_component_state quad inactive
-2. Motors on and the controller (imu_sensor_broadcaster, quad_controller with the s92d policy):
+2. Motors on and the controller (imu_sensor_broadcaster, quad_controller with the s119d policy):
    ros2 launch quad_bringup robot.launch.py hardware_state:=active controller:=true
 
 Other arguments: bus_fl:=can2 bus_fr:=can3 bus_rl:=can4 bus_rr:=can5 imu_device:=/dev/iahrs
@@ -41,8 +41,8 @@ def control_node(context):
     if controller == "true":
         share = FindPackageShare("quad_bringup").perform(context)
         quad_core = f"{share}/config/quad_core.yaml"
-        spec = f"{share}/config/policy/moe_s92d_65206.yaml"
-        package = f"{share}/models/s92d_65206"
+        spec = f"{share}/config/policy/moe_s119d_74300.yaml"
+        package = f"{share}/models/s119d_74300"
         # The spawner splits these arguments at whitespace.
         if any(c.isspace() for c in share):
             raise ValueError(f"quad_bringup share path must not contain whitespace: {share!r}")
