@@ -27,7 +27,7 @@ TEST(CommandFilter, RampsAtAccelLimit) {
 TEST(CommandFilter, ClampsToLimit) {
   CommandFilter f(CommandLimits{}); auto c = fresh(); c.vx = 5.0;
   auto out = run(f, c, 1000);
-  EXPECT_DOUBLE_EQ(out[0], 0.4);
+  EXPECT_DOUBLE_EQ(out[0], CommandLimits{}.vx_max);
 }
 TEST(CommandFilter, TimeoutDeceleratesTwiceAsFast) {
   CommandFilter f(CommandLimits{}); auto c = fresh(); c.vx = 0.4;

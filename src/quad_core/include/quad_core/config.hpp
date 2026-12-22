@@ -13,7 +13,7 @@ inline constexpr double kKpMax = 5000, kKdMax = 100;
 struct LegGeometry { Vec3 roll_origin{Vec3::Zero()}, roll_axis{Vec3::Zero()}, pitch_origin{Vec3::Zero()},
                      pitch_axis{Vec3::Zero()}, knee_origin{Vec3::Zero()}, knee_axis{Vec3::Zero()},
                      foot_offset{Vec3::Zero()}; int knee_sign{}; };
-struct CommandLimits { double vx_max{0.4}, vy_max{0.4}, wz_max{0.5235987756};
+struct CommandLimits { double vx_max{0.6}, vy_max{0.4}, wz_max{0.6981317008};
                        double vx_accel{0.66}, vy_accel{0.33}, wz_accel{1.5}; double decel_ratio{2.0}; double timeout_s{0.5}; };
 // Joints count as still when the mean velocity over the last settle_window_s, all measured since entering Error,
 // is within clear_velocity_threshold.
