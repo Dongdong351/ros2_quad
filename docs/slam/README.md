@@ -56,6 +56,8 @@ GLIM은 **종료할 때** 지도를 저장합니다.
 
 결과는 `maps/3d/<map_name>/`에 저장됩니다: `glim_dump/`(GLIM 원본, pose graph, 스캔별 pose), `map.ply`, `glim_config/`, `metadata.json`. 형식은 `docs/ARCHITECTURE.md`를 참고합니다.
 
+`map.ply`로 내보낼 때 로봇이 걸어간 공간(경로에서 반경 0.3 m, 바닥 위 0.1 m부터 LiDAR 높이 + 0.1 m까지)의 점은 지웁니다. LiDAR가 로봇 자기 다리를 찍기 때문입니다.
+
 RViz 없이 이미지로 확인할 수 있습니다 (상면도는 바닥 위 0.2–1.8 m 높이의 벽, 빨간 선은 이동 경로).
 
 ```bash
