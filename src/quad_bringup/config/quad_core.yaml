@@ -15,8 +15,8 @@ quad_controller:
     joint_velocity_limit: [19.0, 14.5, 14.5, 19.0, 14.5, 14.5, 19.0, 14.5, 14.5, 19.0, 14.5, 14.5]
     stand_kp: [150.0, 200.0, 200.0, 150.0, 200.0, 200.0, 150.0, 200.0, 200.0, 150.0, 200.0, 200.0]
     stand_kd: [12.0, 20.0, 20.0, 12.0, 20.0, 20.0, 12.0, 20.0, 20.0, 12.0, 20.0, 20.0]
-    # = stand_kd, set on the real robot 2026-12-21: 5.0 (MuJoCo) let the 52 kg body fall nearly freely
-    damping_kd: [12.0, 20.0, 20.0, 12.0, 20.0, 20.0, 12.0, 20.0, 20.0, 12.0, 20.0, 20.0]
+    # Real robot 2026-12-22: lowers the body in about 2.5 s on a soft stop (5.0 from MuJoCo fell nearly freely)
+    damping_kd: [25.0, 50.0, 50.0, 25.0, 50.0, 50.0, 25.0, 50.0, 50.0, 25.0, 50.0, 50.0]
     # Rise starts from the folded rest pose of the Rust go2_rise (~/robot-rest-go2.json, 2026-12-17). Checked against
     # the machine limits, not the operating limits (folded knees ±1.95 are outside them).
     ready_pose: [-0.197, -1.145, 1.966, 0.192, 1.151, -1.949, 0.169, -1.094, 1.943, -0.189, 1.144, -1.941]

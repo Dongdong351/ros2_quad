@@ -36,8 +36,9 @@ Config default_config() {
       c.joint_velocity_limit[i] = j == 0 ? 19.0 : 14.5;
       c.stand_kp[i] = j == 0 ? 150.0 : 200.0;
       c.stand_kd[i] = j == 0 ? 12.0 : 20.0;
-      // = stand_kd, set on the real robot 2026-12-21: 5.0 (MuJoCo, task 16) let the 52 kg body fall nearly freely.
-      c.damping_kd[i] = c.stand_kd[i];
+      // Real robot 2026-12-22 on the hanger: 25/50/50 lowers the 52 kg body in about 2.5 s, knee at most 0.8 rad/s
+      // (5.0 from MuJoCo fell nearly freely; 12/20/20 = stand_kd was not tried).
+      c.damping_kd[i] = j == 0 ? 25.0 : 50.0;
     }
   }
   return c;
