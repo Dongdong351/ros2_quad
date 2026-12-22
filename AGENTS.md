@@ -35,6 +35,7 @@ You may change another person's package. Before you do, the AI tells the user: "
 | `quad_slam`, `quad_navigation` (moved from `~/chung/ros2_ws` on 2026-12-22). LiDAR and IMU drivers (coming later) | Chungmin (SLAM, SW) |
 | Camera, person tracking, gesture, VLN (coming later) | Tuan (VLN, vision) |
 | `quad_msgs`, `quad_description`, `quad_bringup` | Shared. If you change them, tell the other owners |
+| `dashboard/` (test web dashboard, not a ROS package) | Chungmin |
 
 When you add a new package, add a row here.
 

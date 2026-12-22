@@ -1,0 +1,44 @@
+# 테스트 대시보드
+
+브라우저로 여는 테스트용 대시보드. TP 앱(`~/chung/tp-ros2/tauri`)을 복사해 만들었다.
+
+| 페이지 | 내용 |
+|---|---|
+| 연결 (`#/`) | IP, rosbridge 포트(기본 9090). IP 기본값은 페이지를 연 주소 |
+| 1. 제어 (`#/control`) | TP 앱 기능 그대로(조이스틱, 일어서기·앉기, 모션 플래너, STOP 바, 상태). 카메라는 ROS 토픽 `/camera/color/image_raw/compressed`를 같은 rosbridge 연결로 받는다 |
+| 2. SLAM (`#/slam`) | 3D SLAM·자율주행. 준비 중(아직 기능 없음) |
+
+## 빌드
+
+로봇이 돌고 있을 때는 빌드하지 않는다(Jetson 부하).
+
+`rc-joystick`(git 의존성)은 설치할 때 `yarn`을 부른다. `yarn`이 PATH에 없으면 한 번만 이렇게 한다(Node 22에 있는 corepack, yarn 1.22.22):
+
+```bash
+corepack enable --install-directory ~/.local/bin yarn   # ~/.local/bin이 PATH에 있어야 한다
+```
+
+```bash
+cd ~/ros2_quad/dashboard && npm install && npm run build   # 처음
+cd ~/ros2_quad/dashboard && npm ci && npm run build        # 그다음
+```
+
+## 실행
+
+먼저 `ros2 launch quad_bringup tp_bridge.launch.py`가 떠 있어야 한다(README 10.7).
+
+```bash
+python3 -m http.server 8080 --directory ~/ros2_quad/dashboard/dist
+```
+
+브라우저에서 `http://<Jetson IP>:8080`을 연다.
+
+## 조이스틱 최대 속도
+
+| 축 | 조이스틱 끝까지 | 모션 플래너 |
+|---|---|---|
+| 전진 x | 0.6 m/s | 0.3 m/s |
+| 좌우 y | 0.4 m/s | 0.3 m/s |
+| 회전 yaw | 40 °/s | 30 °/s |
+
+조이스틱 상한은 제어기 상한(`src/quad_bringup/config/quad_core.yaml`)과 같다. 값은 `src/services/ros.ts`에 있다.

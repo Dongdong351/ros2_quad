@@ -57,7 +57,7 @@ Chungmin and Tuan fill this in. For now it only has what is in `docs/ARCHITECTUR
 | Person following velocity output | topic · TBD | TBD | Following Server | `twist_mux` | Name TBD |
 | Gesture stop lock | topic · TBD | TBD | gesture recognition | `twist_mux` | Name and type TBD (ARCHITECTURE section 8, item 8) |
 | VLN goal | action or topic · TBD | per request | VLN | Nav2 | |
-| Camera image | topic · `sensor_msgs/Image` | TBD | RealSense driver | person tracking, gesture, VLN | Name TBD |
+| Camera image | topic · `sensor_msgs/Image` | TBD | RealSense driver | person tracking, gesture, VLN | Name TBD. The test dashboard (`dashboard/`) reads `/camera/color/image_raw/compressed` (`sensor_msgs/CompressedImage`, from `realsense2_camera` node `/camera`) through rosbridge |
 | Point cloud | topic · `sensor_msgs/PointCloud2` | TBD | Livox driver | SLAM | Name TBD |
 
 `twist_mux` priority: TP app (100) > navigation (Nav2 10, person following TBD). While the TP app sends, every lower input is ignored; 0.5 s after it stops, the next one is used. `twist_mux` runs in `quad_bringup` `tp_bridge.launch.py`: without it nothing reaches `/cmd_vel` except a direct publish. Gesture stop locks the output.
@@ -70,7 +70,7 @@ Started by `quad_bringup/launch/tp_bridge.launch.py` (README 10.7). Config: `qua
 |---|---|
 | URL | `ws://<Jetson IP>:9090` (rosbridge v2 JSON protocol) |
 | Publish | `/cmd_vel_teleop` only. `twist_mux` forwards it to `/cmd_vel` (timeout 0.5 s, priority 100) |
-| Subscribe | `/quad_state`, `/battery_state`, `/odom` only |
+| Subscribe | `/quad_state`, `/battery_state`, `/odom`, `/camera/color/image_raw/compressed` only. The camera topic is for the test dashboard (`dashboard/`, about 10 Hz with `throttle_rate` 100) |
 | Call service | `/set_locomotion_mode` only |
 | Everything else | Refused by rosbridge (`topics_pub_glob`, `topics_sub_glob`, `services_glob`, `actions_glob`). Warning in the rosbridge log. No error is sent to the app |
 | `rosapi` | Not started. No topic list, no parameters |

@@ -21,7 +21,7 @@ def generate_launch_description():
             parameters=[{
                 "port": LaunchConfiguration("port"),
                 "topics_pub_glob": "['/cmd_vel_teleop']",
-                "topics_sub_glob": "['/quad_state', '/battery_state', '/odom']",
+                "topics_sub_glob": "['/quad_state', '/battery_state', '/odom', '/camera/color/image_raw/compressed']",
                 "services_glob": "['/set_locomotion_mode']",
                 # "[]" would still let a client advertise any action (advertise_action skips an empty list),
                 # so use a name that matches nothing.
