@@ -12,4 +12,21 @@
   <xacro:arg name="imu_device" default="/dev/iahrs"/>
   <xacro:include filename="$(find quad_description)/urdf/quad_body.urdf"/>
   <xacro:include filename="$(find quad_description)/urdf/quad.ros2_control.xacro"/>
+
+  <!-- Livox Mid-360S frames for SLAM (quad_slam), calibrated. Moved from yuil_description/urdf/yuil_dog.urdf.xacro
+       (2026-12-22); see docs/slam/SENSOR_CONFIGURATION.md before changing any number.
+       Point-cloud frame (driver frame_id) = the lidar link above (pitch 70 deg) * 180 deg yaw * ~3.9 deg floor correction. -->
+  <link name="livox_frame"/>
+  <joint name="livox_frame_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="livox_frame"/>
+    <origin xyz="0.499396442 0.000100187 0.044356196" rpy="-0.053128091 -1.288024002 -3.090596143"/>
+  </joint>
+  <!-- Built-in IMU: (11.0, 23.29, -44.12) mm in the point-cloud frame, axes aligned. Must equal GLIM T_lidar_imu. -->
+  <link name="livox_imu"/>
+  <joint name="livox_imu_joint" type="fixed">
+    <parent link="livox_frame"/>
+    <child link="livox_imu"/>
+    <origin xyz="0.011 0.02329 -0.04412" rpy="0 0 0"/>
+  </joint>
 </robot>
