@@ -11,6 +11,9 @@ __pycache__/
 *.ply
 *.pbstream
 rosbag2_*/
+# SLAM maps and bags written by scripts/ (run_mapping.sh, record_bag.sh)
+/maps
+/bags
 
 # 학습 산출물과 장비 전용 엔진 (정책 모델은 models/에만 둔다)
 *.pt

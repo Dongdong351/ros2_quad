@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>yuil_dog 3D 지도</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/viewer.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="mark" aria-hidden="true">⌖</span><h1>yuil_dog 3D 지도</h1></div>
+    <nav aria-label="화면">
+      <button id="show-saved" aria-current="page">저장된 지도</button>
+      <button id="show-live">실시간 SLAM</button>
+    </nav>
+    <div class="top-actions">
+      <label class="field" data-mode="saved">지도
+        <select id="map-select" aria-label="저장된 지도 선택"></select>
+      </label>
+      <span id="connection" class="signal" data-state="wait">불러오는 중</span>
+    </div>
+  </header>
+  <main>
+    <section class="layout" aria-label="3D 지도">
+      <article class="panel map-panel">
+        <header class="panel-head">
+          <h2 id="map-title">점군 지도</h2>
+          <div class="controls" aria-label="3D 보기 제어">
+            <button id="top-view">위에서 보기</button>
+            <button id="fit">전체 보기</button>
+          </div>
+        </header>
+        <div class="viewport" id="viewport">
+          <canvas id="cloud" aria-label="3D 점군 지도. 드래그로 회전, 오른쪽 드래그로 이동, 휠로 확대"></canvas>
+          <p id="empty" class="empty">지도를 고르세요</p>
+        </div>
+        <footer class="legend">
+          <span>드래그 회전 · 오른쪽 또는 Shift 드래그 이동 · 휠 확대</span>
+          <span><i class="track"></i>이동 경로</span>
+          <span data-mode="live" hidden><i class="scan"></i>현재 스캔</span>
+          <span data-mode="live" hidden><i class="robot"></i>로봇</span>
+          <span class="height-legend"><span id="z-low">—</span><i></i><span id="z-high">—</span></span>
+        </footer>
+      </article>
+      <aside class="sidebar">
+        <article class="panel">
+          <header class="panel-head"><h2>보기 설정</h2></header>
+          <div class="settings">
+            <label>최대 점 수
+              <select id="max-points"><option value="300000">30만</option><option value="1000000" selected>100만</option><option value="5000000">전체 (최대 500만)</option></select>
+            </label>
+            <label>천장 자르기 <output id="clip-label">—</output>
+              <input id="clip" type="range" min="0" max="1000" value="1000">
+            </label>
+            <label>점 크기 <output id="size-label">2</output>
+              <input id="point-size" type="range" min="1" max="6" step="0.5" value="2">
+            </label>
+            <label class="check"><input id="show-path" type="checkbox" checked>이동 경로 표시</label>
+            <label class="check"><input id="hide-outliers" type="checkbox" checked>원거리 이상점 숨기기</label>
+            <label class="check" data-mode="live" hidden><input id="show-scan" type="checkbox" checked>현재 스캔 표시</label>
+            <label class="check" data-mode="live" hidden><input id="follow" type="checkbox">로봇 따라가기</label>
+            <label class="check" data-goal hidden><input id="goal-mode" type="checkbox">지도 클릭으로 목표 주기</label>
+            <button id="goal-cancel" data-goal hidden>목표 취소 (정지)</button>
+          </div>
+        </article>
+        <article class="panel" data-mode="saved">
+          <header class="panel-head"><h2>지도 정보</h2></header>
+          <dl class="readouts">
+            <div><dt>생성 시각</dt><dd id="created">—</dd></div>
+            <div><dt>표시 / 전체 점</dt><dd id="count">—</dd></div>
+            <div><dt>서브맵</dt><dd id="submaps">—</dd></div>
+            <div><dt>기록 시간</dt><dd id="duration">—</dd></div>
+            <div><dt>이동 거리</dt><dd id="path-length">—</dd></div>
+            <div><dt>끝점 − 시작점</dt><dd id="end-offset">—</dd></div>
+          </dl>
+        </article>
+        <article class="panel" data-mode="live" hidden>
+          <header class="panel-head"><h2>SLAM 상태</h2><span id="live-status" class="signal" data-state="wait">대기</span></header>
+          <dl class="readouts">
+            <div><dt>ROS 도메인</dt><dd id="live-domain">—</dd></div>
+            <div><dt>위치 (x, y, z)</dt><dd id="live-pose">—</dd></div>
+            <div><dt>자세 출력</dt><dd id="live-rate">—</dd></div>
+            <div><dt>전역 지도 점</dt><dd id="live-points">—</dd></div>
+            <div><dt>지도 갱신</dt><dd id="live-map-age">—</dd></div>
+            <div><dt>이동 거리</dt><dd id="live-path">—</dd></div>
+            <div><dt>저장 지도 위치 추정</dt><dd id="live-localization">—</dd></div>
+            <div><dt>Nav2 경로 (초록)</dt><dd id="live-plan">—</dd></div>
+          </dl>
+          <p id="live-note" class="note" hidden></p>
+        </article>
+      </aside>
+    </section>
+  </main>
+</body>
+</html>

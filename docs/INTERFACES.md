@@ -50,17 +50,17 @@ Chungmin and Tuan fill this in. For now it only has what is in `docs/ARCHITECTUR
 
 | Name | Kind · type | Rate | From | To | Note |
 |---|---|---|---|---|---|
-| `/odom` | topic · `nav_msgs/Odometry` | TBD | LiDAR-inertial odometry | Nav2, TP app (speed) | Also publishes TF `odom → base_link` |
+| `/odom` | topic · `nav_msgs/Odometry` | TBD | `quad_slam` (`odom_bridge`, from GLIM) | Nav2, TP app (speed) | GLIM publishes TF `odom → base_link` |
 | `map → odom` | TF | TBD | SLAM, localization | Nav2 | |
 | `/cmd_vel_teleop` | topic · `geometry_msgs/Twist` | per command | TP app (rosbridge) | `twist_mux` | |
-| Nav2 velocity output | topic · `geometry_msgs/Twist` | TBD | Nav2 | `twist_mux` | Name TBD |
+| `/cmd_vel_nav` | topic · `geometry_msgs/Twist` | per command | Nav2 (`quad_navigation`) | `twist_mux` | Priority 10. Nav2 never publishes `/cmd_vel` itself |
 | Person following velocity output | topic · TBD | TBD | Following Server | `twist_mux` | Name TBD |
 | Gesture stop lock | topic · TBD | TBD | gesture recognition | `twist_mux` | Name and type TBD (ARCHITECTURE section 8, item 8) |
 | VLN goal | action or topic · TBD | per request | VLN | Nav2 | |
 | Camera image | topic · `sensor_msgs/Image` | TBD | RealSense driver | person tracking, gesture, VLN | Name TBD |
 | Point cloud | topic · `sensor_msgs/PointCloud2` | TBD | Livox driver | SLAM | Name TBD |
 
-`twist_mux` priority: TP app > navigation (Nav2, person following). Gesture stop locks the output.
+`twist_mux` priority: TP app (100) > navigation (Nav2 10, person following TBD). While the TP app sends, every lower input is ignored; 0.5 s after it stops, the next one is used. `twist_mux` runs in `quad_bringup` `tp_bridge.launch.py`: without it nothing reaches `/cmd_vel` except a direct publish. Gesture stop locks the output.
 
 ## TP app link (rosbridge)
 

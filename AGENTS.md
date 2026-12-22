@@ -32,7 +32,7 @@ You may change another person's package. Before you do, the AI tells the user: "
 | Package | Owner |
 |---|---|
 | `quad_core`, `quad_policy`, `quad_controller`, `quad_hardware`, `quad_sim`, `quad_power_bridge` | Dongwan (control) |
-| SLAM, navigation, LiDAR and IMU drivers (coming later) | Chungmin (SLAM, SW) |
+| `quad_slam`, `quad_navigation` (moved from `~/chung/ros2_ws` on 2026-12-22). LiDAR and IMU drivers (coming later) | Chungmin (SLAM, SW) |
 | Camera, person tracking, gesture, VLN (coming later) | Tuan (VLN, vision) |
 | `quad_msgs`, `quad_description`, `quad_bringup` | Shared. If you change them, tell the other owners |
 

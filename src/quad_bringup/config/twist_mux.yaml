@@ -6,6 +6,10 @@ twist_mux:
       teleop:
         topic: /cmd_vel_teleop  # TP app via rosbridge
         timeout: 0.5            # same as the controller's /cmd_vel timeout
-        priority: 100           # highest: TP app > navigation
-      # Nav2 and person following inputs go here (lower priority). Names TBD (docs/INTERFACES.md).
+        priority: 100           # highest: while the TP app sends, every lower input is ignored (safety first)
+      navigation:
+        topic: /cmd_vel_nav     # Nav2 (quad_navigation)
+        timeout: 0.5
+        priority: 10
+      # Person following goes here (priority below 100). Name TBD (docs/INTERFACES.md).
     # locks: gesture stop goes here. Name and type TBD (docs/ARCHITECTURE.md section 8, item 8).

@@ -1,0 +1,484 @@
+#!/usr/bin/env python3
+"""Browser 3D viewer: saved maps (maps/3d/<map>/map.ply + glim_dump/traj_lidar.txt) and the running GLIM map.
+
+Usage: map_viewer.py [--bind IP] [--port 8768] [--maps DIR] [--goals]
+  --goals  a click on the live map sends a Nav2 goal: the robot walks when Nav2 runs with drive:=true.
+           Anyone who can open this page can then move the robot, so it is off unless asked for.
+       map_viewer.py --self-test
+Start it with scripts/map_viewer.sh: it sources the ROS environment (domain 103) and runs on the SLAM CPUs.
+Saved maps work without ROS; the live view needs rclpy and is reported as unavailable otherwise.
+"""
+import argparse
+from collections import deque
+from functools import lru_cache, partial
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import math
+import os
+import pathlib
+import socket
+import subprocess
+import tempfile
+from threading import Lock, Thread
+import time
+from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
+
+import numpy as np
+
+WS = pathlib.Path(__file__).resolve().parent.parent
+WEB = pathlib.Path(__file__).resolve().parent / "web"
+ASSETS = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/viewer.js": ("viewer.js", "text/javascript; charset=utf-8"),
+    "/style.css": ("style.css", "text/css; charset=utf-8"),
+}
+LIVE_TOPICS = {"map": "/map_3d", "scan": "/glim_ros/aligned_points_corrected", "pose": "/glim_ros/lidar_pose_corrected"}
+# Localizing on a saved map (lidarloc_ws/run_localization.sh): the localizer publishes the map it loaded and
+# where GLIM's own frame sits in it, so GLIM's pose and scan are moved into the map frame before drawing.
+LOCALIZATION_MAP_TOPIC, LOCAL_FRAME = "/initial_map", "glim_map"
+# Shown when present: the localizer's own status line and the path Nav2 is following (map frame).
+STATUS_TOPIC, PLAN_TOPIC = "/localization_status/status", "/plan"
+MAX_GOAL_M = 50.0  # a click farther than this from the robot is a mistake, not a goal
+XYZ_HEADER = ["property float x", "property float y", "property float z", "end_header"]
+
+
+def ply_layout(path):
+    """(vertex count, data offset) of an xyz float32 PLY as written by export_map.py / map_preview.py."""
+    with open(path, "rb") as f:
+        head = f.read(4096)
+    end = head.find(b"end_header\n")
+    lines = head[:end + 10].decode("ascii", "replace").splitlines()
+    vertex = [line for line in lines if line.startswith("element vertex ")]
+    if end < 0 or "format binary_little_endian 1.0" not in lines or lines[-4:] != XYZ_HEADER or len(vertex) != 1:
+        raise ValueError(f"{path}: not an xyz float32 PLY")
+    count, offset = int(vertex[0].split()[2]), end + len(b"end_header\n")
+    if path.stat().st_size != offset + count * 12:
+        raise ValueError(f"{path}: truncated")
+    return count, offset
+
+
+def find_maps(root):
+    return {p.parent.name: p.parent for p in sorted(pathlib.Path(root).glob("*/map.ply"))}
+
+
+@lru_cache(maxsize=64)
+def map_info(directory, _mtime):
+    info = {"name": directory.name, "points": ply_layout(directory / "map.ply")[0], "created": None,
+            "submaps": sum(p.is_dir() and p.name.isdigit() for p in (directory / "glim_dump").glob("*"))}
+    if (directory / "metadata.json").exists():
+        info["created"] = json.loads((directory / "metadata.json").read_text()).get("created")
+    traj = load_trajectory(directory)
+    if len(traj) > 1:
+        info["duration_s"] = float(traj[-1, 0] - traj[0, 0])
+        info["path_m"] = float(np.linalg.norm(np.diff(traj[:, 1:4], axis=0), axis=1).sum())
+        info["end_offset_m"] = (traj[-1, 1:4] - traj[0, 1:4]).tolist()
+    return info
+
+
+def load_trajectory(directory):
+    """Optimized per-scan LiDAR positions (TUM: stamp x y z qx qy qz qw)."""
+    path = directory / "glim_dump" / "traj_lidar.txt"
+    return np.loadtxt(path, ndmin=2)[:, :4] if path.exists() and path.stat().st_size else np.empty((0, 4))
+
+
+def rotation(q):
+    x, y, z, w = q.x, q.y, q.z, q.w
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                     [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                     [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+
+
+def parse_goal(body, robot):
+    """(x, y, yaw) for a clicked goal: the robot arrives facing the way it travelled. ValueError if unusable."""
+    data = json.loads(body)
+    x, y = float(data["x"]), float(data["y"])
+    if not (math.isfinite(x) and math.isfinite(y)) or math.dist((x, y), robot[:2]) > MAX_GOAL_M:
+        raise ValueError("goal out of range")
+    return x, y, math.atan2(y - robot[1], x - robot[0])
+
+
+def subsample(xyz, max_points):
+    keep = np.linspace(0, len(xyz) - 1, max_points, dtype=int) if len(xyz) > max_points else slice(None)
+    return np.ascontiguousarray(xyz[keep], "<f4").tobytes()
+
+
+def cloud_bytes(directory, max_points):
+    path = directory / "map.ply"
+    count, offset = ply_layout(path)
+    return subsample(np.memmap(path, "<f4", "r", offset, (count, 3)), max_points)
+
+
+class LiveMap:
+    """Latest GLIM output. Callbacks only keep the message; points are converted when a browser asks."""
+
+    def __init__(self, read_points):
+        self.read_points = read_points
+        self.lock = Lock()
+        self.clouds = {}  # name -> (received, version, PointCloud2, placement in the map frame)
+        self.local = None  # (received, R, t): LOCAL_FRAME in the map frame, from the localizer
+        self.status = None  # latest label; published only when it changes
+        self.status_alive = lambda: True  # False once the localizer is gone, so its last label is not shown
+        self.plan = None  # (received, [[x, y], ...])
+        self.send_goal = self.cancel_goal = None  # set only when started with --goals
+        self.converted = {}  # name -> (version, xyz)
+        self.pose = None  # (received, [x, y, z])
+        self.pose_times = deque(maxlen=50)
+        self.path = deque(maxlen=20000)
+        self.path_m = 0.0
+
+    def on_tf(self, msg):
+        for tf in msg.transforms:
+            if tf.header.frame_id == "map" and tf.child_frame_id == LOCAL_FRAME:
+                t = tf.transform.translation
+                with self.lock:
+                    self.local = (time.monotonic(), rotation(tf.transform.rotation), np.array([t.x, t.y, t.z]))
+
+    def on_status(self, msg):
+        try:
+            label = str(json.loads(msg.data)["label"])
+        except (ValueError, KeyError, TypeError):
+            label = msg.data[:80]
+        with self.lock:
+            self.status = label
+
+    def on_plan(self, msg):
+        points = [[round(p.pose.position.x, 2), round(p.pose.position.y, 2)] for p in msg.poses]
+        with self.lock:
+            self.plan = (time.monotonic(), points)
+
+    def placement(self, msg, now):
+        """(R, t) that moves a message into the map frame: (None, None) when it is already there, and None
+        while the localizer has not found the robot (or has stopped), so nothing is drawn in the wrong place.
+        Call with the lock held."""
+        if msg.header.frame_id != LOCAL_FRAME:
+            return None, None
+        return self.local[1:] if self.local and now - self.local[0] < 2.0 else None
+
+    def on_cloud(self, name, msg):
+        now = time.monotonic()
+        with self.lock:
+            placed = self.placement(msg, now)
+            if placed is None:
+                return
+            version = self.clouds[name][1] + 1 if name in self.clouds else 1
+            self.clouds[name] = (now, version, msg, placed)
+
+    def on_pose(self, msg):
+        now, p = time.monotonic(), msg.pose.position
+        xyz = np.array([p.x, p.y, p.z])
+        with self.lock:
+            placed = self.placement(msg, now)
+            if placed is None:
+                return
+            if placed[0] is not None:
+                xyz = placed[0] @ xyz + placed[1]
+            xyz = [round(float(v), 3) for v in xyz]
+            if self.pose and now - self.pose[0] > 5.0:
+                # GLIM publishes a pose every scan, so a long gap means a new SLAM session.
+                self.path.clear()
+                self.path_m = 0.0
+                if "map" in self.clouds and self.clouds["map"][0] <= self.pose[0]:
+                    del self.clouds["map"]
+            self.pose = (now, xyz)
+            self.pose_times.append(now)
+            step = math.dist(self.path[-1], xyz) if self.path else math.inf
+            if step >= 0.05:
+                self.path_m += 0 if step == math.inf else step
+                self.path.append(xyz)
+
+    def points(self, name):
+        with self.lock:
+            if name not in self.clouds:
+                return None
+            _, version, msg, (turn, shift) = self.clouds[name]
+            cached = self.converted.get(name)
+        if cached and cached[0] == version:
+            return cached[1]
+        xyz = np.asarray(self.read_points(msg, field_names=("x", "y", "z"), skip_nans=True), "<f4").reshape(-1, 3)
+        if turn is not None:
+            xyz = (xyz @ turn.T + shift).astype("<f4")
+        with self.lock:
+            self.converted[name] = (version, xyz)
+        return xyz
+
+    def state(self):
+        now = time.monotonic()
+        with self.lock:
+            clouds = {
+                name: {"version": version, "age": round(now - received, 1), "points": msg.width * msg.height}
+                for name, (received, version, msg, _) in self.clouds.items()
+            }
+            recent = [t for t in self.pose_times if now - t < 2.0]
+            path = list(self.path)
+            pose = None if self.pose is None else {"xyz": self.pose[1], "age": round(now - self.pose[0], 1)}
+            path_m = self.path_m
+            localizing = self.local is not None and now - self.local[0] < 2.0
+            status = self.status if self.status_alive() else None
+            # Nav2 replans about once a second while it drives; an older plan belongs to a finished goal.
+            plan = self.plan[1] if self.plan and pose and now - self.plan[0] < 3.0 else []
+            plan = [[x, y, pose["xyz"][2]] for x, y in plan]  # drawn at the robot's height, not at map z = 0
+        sampled = path[:: max(1, len(path) // 2000)]
+        if path and sampled[-1] is not path[-1]:
+            sampled.append(path[-1])  # always end the drawn path at the robot
+        return {
+            "available": True, "goals": self.send_goal is not None, "domain": os.environ.get("ROS_DOMAIN_ID", "0"),
+            "topics": dict(LIVE_TOPICS, map=LOCALIZATION_MAP_TOPIC) if localizing else LIVE_TOPICS,
+            "map": clouds.get("map"), "scan": clouds.get("scan"), "pose": pose, "path_m": round(path_m, 2),
+            "rate_hz": round((len(recent) - 1) / (recent[-1] - recent[0]), 1) if len(recent) > 1 else 0.0,
+            "path": sampled, "localization": status, "plan": plan[:: max(1, len(plan) // 500)],
+            "plan_m": round(sum(math.dist(a, b) for a, b in zip(plan, plan[1:])), 2),
+        }
+
+
+def start_live(goals):
+    """(LiveMap, None) when ROS 2 is available, else (None, reason). goals: also allow sending Nav2 goals."""
+    try:
+        import rclpy
+        from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
+        from rclpy.signals import SignalHandlerOptions
+        from geometry_msgs.msg import PoseStamped
+        from nav_msgs.msg import Path
+        from sensor_msgs.msg import PointCloud2
+        from std_msgs.msg import String
+        from sensor_msgs_py.point_cloud2 import read_points_numpy
+        from tf2_msgs.msg import TFMessage
+    except ImportError as error:
+        return None, f"ROS 2 환경 없음 ({error}). scripts/map_viewer.sh로 실행하세요."
+    # Ctrl+C stays with the HTTP server loop; rclpy is shut down after it.
+    rclpy.init(args=[], signal_handler_options=SignalHandlerOptions.NO)
+    node = rclpy.create_node("map_viewer")
+    live = LiveMap(read_points_numpy)
+    latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
+    node.create_subscription(PointCloud2, LIVE_TOPICS["map"], partial(live.on_cloud, "map"), latched)
+    node.create_subscription(PointCloud2, LOCALIZATION_MAP_TOPIC, partial(live.on_cloud, "map"), latched)
+    node.create_subscription(TFMessage, "/tf", live.on_tf, qos_profile_sensor_data)
+    node.create_subscription(String, STATUS_TOPIC, live.on_status, latched)
+    live.status_alive = lambda: node.count_publishers(STATUS_TOPIC) > 0
+    node.create_subscription(Path, PLAN_TOPIC, live.on_plan, qos_profile_sensor_data)
+    if goals:
+        from action_msgs.srv import CancelGoal
+        goal_pub = node.create_publisher(PoseStamped, "/goal_pose", 1)  # bt_navigator turns it into a goal
+        cancel = node.create_client(CancelGoal, "/navigate_to_pose/_action/cancel_goal")
+
+        def send_goal(x, y, yaw):
+            msg = PoseStamped()
+            msg.header.frame_id, msg.header.stamp = "map", node.get_clock().now().to_msg()
+            msg.pose.position.x, msg.pose.position.y = x, y
+            msg.pose.orientation.z, msg.pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
+            goal_pub.publish(msg)
+
+        live.send_goal = send_goal
+        live.cancel_goal = lambda: cancel.call_async(CancelGoal.Request())  # an empty request cancels every goal
+    # Best effort matches either publisher reliability and never queues stale scans.
+    node.create_subscription(PointCloud2, LIVE_TOPICS["scan"], partial(live.on_cloud, "scan"), qos_profile_sensor_data)
+    node.create_subscription(PoseStamped, LIVE_TOPICS["pose"], live.on_pose, qos_profile_sensor_data)
+    Thread(target=rclpy.spin, args=(node,), name="ros-spin", daemon=True).start()
+    return live, None
+
+
+class Handler(BaseHTTPRequestHandler):
+    def __init__(self, *args, root, live, **kwargs):
+        self.root = root
+        self.live = live  # LiveMap, or the reason the live view is unavailable
+        super().__init__(*args, **kwargs)
+
+    def log_message(self, *_args):
+        pass
+
+    def send_content(self, status, kind, content):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(content)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        try:
+            self.wfile.write(content)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def json_response(self, data):
+        self.send_content(200, "application/json", json.dumps(data, ensure_ascii=False).encode())
+
+    def do_GET(self):
+        url = urlsplit(self.path)
+        maps = find_maps(self.root)  # only names listed here are served, so no path from the URL reaches the disk
+        kind, _, name = url.path[5:].partition("/")
+        try:
+            if url.path in ASSETS:
+                filename, mime = ASSETS[url.path]
+                self.send_content(200, mime, (WEB / filename).read_bytes())
+            elif url.path == "/api/maps":
+                listing = []
+                for directory in maps.values():
+                    try:
+                        listing.append(map_info(directory, (directory / "map.ply").stat().st_mtime))
+                    except (OSError, ValueError) as error:
+                        listing.append({"name": directory.name, "error": str(error)})
+                self.json_response(listing)
+            elif kind == "cloud" and name in maps:
+                max_points = int(parse_qs(url.query).get("max", ["1000000"])[0])
+                self.send_content(200, "application/octet-stream",
+                                  cloud_bytes(maps[name], min(5_000_000, max(1000, max_points))))
+            elif url.path == "/api/live":
+                live = self.live
+                self.json_response(live.state() if isinstance(live, LiveMap) else {"available": False, "reason": live})
+            elif kind == "live" and name in ("map", "scan") and isinstance(self.live, LiveMap):
+                xyz = self.live.points(name)
+                if xyz is None:
+                    self.send_error(404)
+                else:
+                    max_points = int(parse_qs(url.query).get("max", ["1000000"])[0])
+                    self.send_content(200, "application/octet-stream", subsample(xyz, min(5_000_000, max(1000, max_points))))
+            elif kind == "trajectory" and name in maps:
+                traj = load_trajectory(maps[name])[:, 1:4]
+                step = max(1, len(traj) // 5000)
+                self.json_response(np.round(traj[::step], 3).tolist())
+            else:
+                self.send_error(404)
+        except ValueError:
+            self.send_error(400)
+
+    def do_POST(self):
+        live = self.live
+        # The custom header makes a browser refuse this request from any other website (no CORS answer here).
+        if not isinstance(live, LiveMap) or live.send_goal is None or self.headers.get("X-Map-Viewer") != "1":
+            return self.send_error(403)
+        try:
+            if self.path == "/api/cancel":
+                live.cancel_goal()
+                return self.json_response({})
+            length = int(self.headers.get("Content-Length", 0))
+            if self.path != "/api/goal" or not 0 < length <= 200:
+                return self.send_error(404)
+            with live.lock:
+                pose = live.pose
+            if pose is None or time.monotonic() - pose[0] > 2.0:
+                return self.send_error(409)  # no current robot position: the goal's heading would be a guess
+            x, y, yaw = parse_goal(self.rfile.read(length), pose[1])
+            live.send_goal(x, y, yaw)
+            self.json_response({"x": x, "y": y})
+        except (ValueError, KeyError, TypeError):
+            self.send_error(400)
+
+
+def self_test():
+    with tempfile.TemporaryDirectory() as d:
+        run = pathlib.Path(d, "run1")
+        (run / "glim_dump" / "000000").mkdir(parents=True)
+        xyz = np.arange(30, dtype="<f4").reshape(10, 3)
+        # Same header as export_map.py, including its comment line.
+        (run / "map.ply").write_bytes(
+            b"ply\nformat binary_little_endian 1.0\ncomment GLIM map frame\nelement vertex 10\n"
+            b"property float x\nproperty float y\nproperty float z\nend_header\n" + xyz.tobytes())
+        (run / "glim_dump" / "traj_lidar.txt").write_text("0 0 0 0 0 0 0 1\n2 3 4 0 0 0 0 1\n")
+        pathlib.Path(d, "no_ply").mkdir()
+        maps = find_maps(d)
+        assert list(maps) == ["run1"], maps
+        info = map_info(maps["run1"], 0)
+        assert info["points"] == 10 and info["submaps"] == 1 and info["path_m"] == 5 and info["duration_s"] == 2, info
+        assert cloud_bytes(maps["run1"], 100) == xyz.tobytes()
+        assert np.array_equal(np.frombuffer(cloud_bytes(maps["run1"], 2), "<f4"), np.r_[xyz[0], xyz[9]])
+        (run / "map.ply").write_bytes((run / "map.ply").read_bytes()[:-4])
+        try:
+            ply_layout(run / "map.ply")
+            raise AssertionError("truncated PLY accepted")
+        except ValueError:
+            pass
+
+    live = LiveMap(lambda msg, **_: msg.xyz)
+    header = lambda frame: SimpleNamespace(frame_id=frame)  # noqa: E731
+    cloud = lambda xyz, frame="map": SimpleNamespace(  # noqa: E731
+        xyz=np.array(xyz, float), width=len(xyz), height=1, header=header(frame))
+    pose = lambda x, frame="map": SimpleNamespace(  # noqa: E731
+        pose=SimpleNamespace(position=SimpleNamespace(x=x, y=0.0, z=0.0)), header=header(frame))
+    assert live.points("map") is None and live.state()["map"] is None
+    live.on_cloud("map", cloud([[1, 2, 3]]))
+    first = live.points("map")
+    assert first.dtype == np.dtype("<f4") and first.tolist() == [[1, 2, 3]] and live.points("map") is first
+    live.on_cloud("map", cloud([[4, 5, 6], [7, 8, 9]]))
+    assert live.points("map").shape == (2, 3) and live.state()["map"] == {"version": 2, "age": 0.0, "points": 2}
+    for x in (0.0, 0.01, 1.0, 2.0):
+        live.on_pose(pose(x))
+    state = live.state()
+    assert state["path"] == [[0, 0, 0], [1, 0, 0], [2, 0, 0]] and state["path_m"] == 2.0, state
+    live.pose = (live.pose[0] - 6.0, live.pose[1])  # pretend GLIM restarted after a 6 s gap
+    live.clouds["map"] = (live.pose[0] - 1.0, *live.clouds["map"][1:])
+    live.on_pose(pose(9.0))
+    state = live.state()
+    assert state["path"] == [[9, 0, 0]] and state["path_m"] == 0 and state["map"] is None, state
+
+    # Localizing: GLIM's frame is turned 90 degrees left and shifted 1 m along x in the saved map.
+    live.on_pose(pose(5.0, LOCAL_FRAME))
+    live.on_cloud("scan", cloud([[1, 0, 0]], LOCAL_FRAME))
+    assert live.state()["pose"]["xyz"] == [9, 0, 0] and live.points("scan") is None  # not found yet: not drawn
+    half = math.sqrt(0.5)
+    live.on_tf(SimpleNamespace(transforms=[SimpleNamespace(
+        header=header("map"), child_frame_id=LOCAL_FRAME, transform=SimpleNamespace(
+            translation=SimpleNamespace(x=1.0, y=0.0, z=0.0), rotation=SimpleNamespace(x=0.0, y=0.0, z=half, w=half)))]))
+    live.on_pose(pose(5.0, LOCAL_FRAME))
+    live.on_cloud("scan", cloud([[1, 0, 0]], LOCAL_FRAME))
+    state = live.state()
+    assert state["pose"]["xyz"] == [1, 5, 0] and state["topics"]["map"] == LOCALIZATION_MAP_TOPIC, state
+    assert np.allclose(live.points("scan"), [[1, 1, 0]], atol=1e-6), live.points("scan")
+    live.local = (live.local[0] - 3.0, *live.local[1:])  # the localizer stopped
+    live.on_pose(pose(6.0, LOCAL_FRAME))
+    assert live.state()["pose"]["xyz"] == [1, 5, 0] and live.state()["topics"] is LIVE_TOPICS
+
+    assert live.state()["plan"] == [] and live.state()["localization"] is None
+    at = lambda x, y: SimpleNamespace(pose=SimpleNamespace(position=SimpleNamespace(x=x, y=y)))  # noqa: E731
+    live.on_plan(SimpleNamespace(poses=[at(1.0, 5.0), at(4.0, 9.0)]))
+    live.on_status(SimpleNamespace(data='{"label": "Tracking", "phase": "tracking"}'))
+    state = live.state()
+    assert state["plan"] == [[1, 5, 0], [4, 9, 0]] and state["plan_m"] == 5 and state["localization"] == "Tracking", state
+    live.plan = (live.plan[0] - 4.0, live.plan[1])  # the goal finished: Nav2 stopped publishing plans
+    assert live.state()["plan"] == [] and live.state()["plan_m"] == 0
+
+    assert parse_goal(b'{"x": 1, "y": 7}', [1, 5, 0]) == (1.0, 7.0, math.pi / 2) and not live.state()["goals"]
+    for bad in (b'{"x": 1}', b'{"x": "a", "y": 0}', b'{"x": 1e999, "y": 0}', b'{"x": 99, "y": 5}', b"[1, 2]", b"x"):
+        try:
+            parse_goal(bad, [1, 5, 0])
+            raise AssertionError(f"goal accepted: {bad}")
+        except (ValueError, KeyError, TypeError):
+            pass
+    print("self-test ok")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--bind", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8768)
+    parser.add_argument("--maps", type=pathlib.Path, default=WS / "maps" / "3d")
+    parser.add_argument("--goals", action="store_true", help="a click on the live map sends a Nav2 goal")
+    parser.add_argument("--self-test", action="store_true")
+    args = parser.parse_args()
+    if args.self_test:
+        self_test()
+        return
+    live, reason = start_live(args.goals)
+    with ThreadingHTTPServer((args.bind, args.port), partial(Handler, root=args.maps, live=live or reason)) as server:
+        port = server.server_address[1]
+        # With 0.0.0.0 the address changes with the Wi-Fi network, so list every current one plus the mDNS name.
+        hosts = [args.bind]
+        if args.bind == "0.0.0.0":
+            hosts = subprocess.run(["hostname", "-I"], capture_output=True, text=True).stdout.split()
+            hosts.append(f"{socket.gethostname()}.local")
+        print(f"3D map viewer ({args.maps})")
+        print(f"  live: ROS_DOMAIN_ID={os.environ.get('ROS_DOMAIN_ID', '0')} {LIVE_TOPICS['map']}" if live else f"  live: {reason}")
+        if live and args.goals:
+            print("  goals: ON - a click on the live map makes the robot walk there (Nav2 with drive:=true)")
+        for host in hosts:
+            print(f"  http://{host}:{port}/", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            if live:
+                import rclpy
+                rclpy.try_shutdown()
+
+
+if __name__ == "__main__":
+    main()

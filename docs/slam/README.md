@@ -1,0 +1,168 @@
+# 3D SLAM과 Nav2 (GLIM, CPU 전용)
+
+> **2026-12-22 `~/chung/ros2_ws`에서 이 저장소로 옮겼습니다.** 바뀐 점:
+>
+> | 전 | 지금 |
+> |---|---|
+> | 패키지 `yuil_slam`, `yuil_bringup` | `quad_slam` (`mapping.launch.py`, `mapping.rviz` 포함) |
+> | `yuil_navigation` | `quad_navigation` |
+> | `yuil_description` (Gen2 URDF + Livox 프레임) | 없앰. 보정된 `livox_frame`, `livox_imu`는 `quad_description/urdf/quad.urdf.xacro`로 옮김. robot_state_publisher는 로봇 전체에 하나 |
+> | ROS 도메인 103 | **7** (제어기, 카메라, TP 앱과 같음) |
+> | `cmd_vel_bridge.py`(Rust 제어기 TCP 30002), `drive:=true` | 없앰. Nav2는 `/cmd_vel_nav`로 내고 `twist_mux`가 `/cmd_vel`로 넘김. **TP 앱이 항상 우선** |
+> | `~/chung/ros2_ws/scripts`, `docs` | `scripts/`, `docs/slam/` |
+>
+> 로봇 제어기(`robot.launch.py`)와 같이 켤 때는 SLAM을 `start_description:=false`로 켭니다. 아래 본문에는 옮기기 전 설명(Rust 제어기, 도메인 103)이 남아 있는 곳이 있습니다. 이 표가 우선합니다.
+
+
+Livox Mid-360S(내장 IMU)와 GLIM으로 Jetson Orin NX에서 6DoF 오도메트리, 3D 지도, loop closure를 실행합니다. 기존 Rust RT 보행 제어기는 바꾸지 않으며, SLAM은 별도 프로세스로 CPU 5–7에서만 실행됩니다. Nav2는 실행 중인 SLAM 위에 올립니다 (8절).
+
+## 1. 최초 설치 (한 번)
+
+```bash
+cd ~/ros2_quad
+./scripts/install_dependencies.sh   # sudo: GLIM 1.2.2 CPU 빌드 (koide3 PPA). 내용은 docs/DEPENDENCIES.md
+./scripts/build.sh                  # colcon, CPU 5-7에서만 빌드
+```
+
+Livox 드라이버는 기존 `~/robot_ws` 빌드를 재사용합니다 (다시 빌드하지 않음).
+
+## 2. 지도 작성
+
+```bash
+./scripts/run_mapping.sh                    # 드라이버 + URDF + GLIM + /odom
+./scripts/run_mapping.sh map_name:=lab1     # 이름 지정
+./scripts/run_mapping.sh start_driver:=false   # Livox 드라이버가 이미 실행 중일 때
+```
+
+또는 직접 실행합니다.
+
+```bash
+source scripts/env.sh        # ROS + livox underlay + 이 WS, 도메인 7
+ros2 launch quad_slam mapping.launch.py
+ros2 launch quad_slam sensors.launch.py      # 센서 + TF만
+ros2 launch quad_slam slam.launch.py         # GLIM만 (센서 토픽이 이미 있을 때)
+```
+
+시작 직후 약 3초 동안 센서를 움직이지 않습니다 (GLIM IMU 초기화). 기존 보행 제어기를 실행하지 않아도 동작합니다.
+
+## 3. 지도 저장
+
+GLIM은 **종료할 때** 지도를 저장합니다.
+
+```bash
+./scripts/save_map.sh        # 실행 중인 GLIM에 SIGINT → 저장 대기 → map.ply export
+# 또는 run_mapping 터미널에서 Ctrl+C 후: ./scripts/save_map.sh maps/3d/<map_name>
+```
+
+결과는 `maps/3d/<map_name>/`에 저장됩니다: `glim_dump/`(GLIM 원본, pose graph, 스캔별 pose), `map.ply`, `glim_config/`, `metadata.json`. 형식은 `docs/ARCHITECTURE.md`를 참고합니다.
+
+RViz 없이 이미지로 확인할 수 있습니다 (상면도는 바닥 위 0.2–1.8 m 높이의 벽, 빨간 선은 이동 경로).
+
+```bash
+python3 scripts/map_preview.py maps/3d/<map_name>          # 저장된 지도 → map_top.png, map_side.png
+source scripts/env.sh && python3 scripts/map_preview.py --live /tmp/preview   # 실행 중인 SLAM (/map_3d)
+```
+
+`--live`는 첫 서브맵이 완성된 뒤에만 동작합니다. 서브맵은 센서가 움직여 키프레임이 쌓여야 만들어지므로, 정지 상태에서는 전역 지도가 발행되지 않습니다.
+
+브라우저 대시보드에서 **저장된 지도**와 **실시간 SLAM**을 3D로 봅니다. CPU 5–7에서 실행되며, SLAM과 같은 ROS 환경(`scripts/env.sh`, 도메인 7)을 씁니다. SLAM보다 먼저 켜 두어도 됩니다.
+
+```bash
+./scripts/map_viewer.sh --bind 0.0.0.0          # 모든 네트워크에서 접속. 시작 시 접속 주소를 모두 출력
+./scripts/map_viewer.sh --bind 192.168.100.216  # 이 Wi-Fi 주소에서만 접속 (2026-12-16 기준, 네트워크가 바뀌면 달라짐)
+./scripts/map_viewer.sh                         # Jetson에서만 접속: http://127.0.0.1:8768/
+python3 -I scripts/map_viewer.py --self-test
+```
+
+Wi-Fi가 바뀌면 IP도 바뀝니다. `--bind 0.0.0.0`으로 실행하면 IP와 상관없이 접속할 수 있고, 시작할 때 현재 주소가 출력됩니다. IP는 `hostname -I`로도 확인합니다. 같은 네트워크에서는 IP 대신 `http://yuilsw.local:8768/`로도 접속됩니다 (Jetson의 avahi mDNS). 일부 회사·공용 Wi-Fi는 mDNS나 기기 간 통신을 막으니, 그때는 IP로 접속하거나 네트워크 관리자에게 확인합니다.
+
+- **저장된 지도**: `maps/3d/*/map.ply`와 `glim_dump/traj_lidar.txt` 이동 경로(빨간 선). `?map=<map_name>` 주소로 특정 지도를 바로 엽니다.
+- **실시간 SLAM**: `/map_3d` 전역 지도, `/glim_ros/aligned_points_corrected` 현재 스캔(흰색), `/glim_ros/lidar_pose_corrected` 로봇 위치(주황)와 이동 경로. 0.5초마다 갱신하고 `?live` 주소로 바로 엽니다. 전역 지도는 로봇이 움직여 첫 서브맵이 완성된 뒤 나타나며, 그 전에는 현재 스캔만 보입니다. SLAM을 다시 시작하면(자세 출력이 5초 이상 끊기면) 경로와 이전 지도를 지웁니다.
+- **클릭으로 목표 주기**: `./scripts/map_viewer.sh --bind 0.0.0.0 --goals`로 켜면 실시간 화면에 "지도 클릭으로 목표 주기"와 "목표 취소 (정지)"가 나타납니다. 체크한 뒤 지도를 클릭하고 확인 창에서 승인하면 Nav2 목표로 보냅니다(`tp_bridge.launch.py`가 켜져 있고 제어기가 WALK면 로봇이 걷습니다). 이 옵션을 켜면 페이지에 접속할 수 있는 누구나 로봇을 움직일 수 있으므로 필요할 때만 씁니다.
+- **저장 지도 위치 추정**: `~/chung/lidarloc_ws/run_localization.sh <지도>`를 켜면 같은 실시간 화면에 저장 지도(`/initial_map`)가 뜨고, 로봇 위치·경로·현재 스캔이 그 지도 좌표로 그려집니다. 위치를 찾기 전에는 로봇과 스캔이 나타나지 않습니다.
+- 드래그로 회전, 오른쪽 또는 Shift 드래그로 이동, 휠로 확대합니다. 높이별로 색을 칠합니다. 천장 자르기와 원거리 이상점 숨기기(0.5–99.5 백분위 밖 1 m 이상)는 화면에서만 적용되며 지도 파일은 바뀌지 않습니다.
+- 실시간 보기가 비어 있으면 대시보드의 ROS 도메인이 SLAM과 같은지 확인합니다 (`SLAM_ROS_DOMAIN_ID`).
+
+## 4. 외부 PC에서 보기 (RViz2)
+
+같은 서브넷에서 다음을 실행합니다.
+
+```bash
+export ROS_DOMAIN_ID=7 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+rviz2 -d <ros2_quad>/src/yuil_dog/quad_slam/config/mapping.rviz
+```
+
+Fixed frame은 `map`이고 `/map_3d`, `/glim_ros/aligned_points_corrected`, `/odom`, TF를 표시합니다. 외부 PC가 없어도 SLAM은 Jetson에서 그대로 실행됩니다. Jetson에서 직접 보려면 `rviz:=true`를 사용하지만 CPU를 추가로 씁니다.
+
+## 5. Bag 기록 / 재생
+
+```bash
+./scripts/record_bag.sh [name]                 # /livox/lidar /livox/imu /tf_static → bags/<name> (MCAP)
+./scripts/replay_bag.sh bags/<name> [rate]     # 드라이버 없이 전체 파이프라인 재생 → maps/3d/replay_*
+```
+
+## 6. 성능 측정
+
+```bash
+./scripts/benchmark.sh 300 glim_only                       # CPU 0에서 tegrastats + 프로세스 샘플링
+./scripts/benchmark.sh 300 rl_and_glim --proc <제어기 실행파일명> glim_rosnode
+```
+
+결과는 `docs/benchmarks/`에 저장됩니다. 측정 결과와 절차는 `docs/BENCHMARK.md`에 있습니다.
+
+## 7. 환경 변수 (scripts/env.sh)
+
+| 변수 | 기본값 | 의미 |
+|---|---|---|
+| `SLAM_ROS_DOMAIN_ID` | 7 | 제어기와 같은 도메인. robot_state_publisher는 `robot.launch.py`가 내므로 SLAM은 `start_description:=false` |
+| `SLAM_DISCOVERY_RANGE` | SUBNET | 외부 RViz 허용. 테스트 시 LOCALHOST |
+| `SLAM_CPUS` | 5-7 | SLAM 프로세스 CPU |
+| `LIVOX_PREFIX` | `~/robot_ws/install/livox_ros_driver2` | 재사용 드라이버 |
+| `GLIM_PREFIX` | (없음) | sudo 없이 `dpkg -x`로 푼 GLIM 경로 (평가용) |
+
+## 8. Nav2 (실행 중인 SLAM 위에서)
+
+GLIM이 내는 `map→odom→base_link`를 그대로 쓰므로 **SLAM을 끄지 않은 채** Nav2를 올립니다. 저장한 지도를 다시 불러와 위치를 맞추는 기능은 아직 없습니다 (GLIM에 재위치 추정이 없음). 지도 작성과 주행을 한 세션에서 합니다.
+
+```bash
+./scripts/run_mapping.sh map_name:=<이름>   # 터미널 1: SLAM. TP로 걸어 다니며 지도를 만든다
+./scripts/run_nav2.sh                       # 터미널 2: Nav2. 속도는 /cmd_vel_nav → twist_mux → /cmd_vel
+./scripts/nav_goal.sh 1.5                   # 터미널 3: 지금 위치에서 앞으로 1.5 m (왼쪽 m, 회전 °는 선택)
+./scripts/nav_goal.sh cancel                # 목표 취소 → 정지
+
+```
+
+**저장한 지도로 주행하기** (새로 지도를 그리지 않음): `run_mapping.sh` 대신 위치 추정을 켜고 나머지는 같습니다.
+
+```bash
+~/chung/lidarloc_ws/run_localization.sh ~/ros2_quad/maps/3d/<map_name>   # 터미널 1: 서 있는 상태로, 지도 구역 안에서
+./scripts/run_nav2.sh                                                        # 터미널 2: "Localized ..." 가 나온 뒤
+```
+
+위치 추정기가 `map→glim_map`을, GLIM(오도메트리만)이 `glim_map→odom→base_link`를 냅니다. `/map`은 저장 지도에서 만들어집니다. 엎드린 상태에서는 지도 전체 검색이 잘 안 되지만, 직전에 추적하던 자리에서 다시 켜면 저장된 위치로 바로 잡습니다.
+
+외부 PC의 RViz2에서는 `2D Goal Pose`로 목표를 주고 `/map`, `/plan`, `/global_costmap/costmap`, `/local_costmap/costmap`을 봅니다.
+
+| 구성 | 역할 |
+|---|---|
+| `grid_map_node.py` | `/map_3d` → `/map`(2D 격자, 0.1 m). 바닥 위 0.15–0.80 m의 점이 장애물. 현재 스캔에서 같은 높이 구간만 뽑아 `/nav/obstacle_points`로 낸다. 전역 지도가 나오기 전(로봇이 움직이기 전)에는 현재 스캔만으로 지도를 만든다 |
+| Nav2 | NavFn 계획 + Regulated Pure Pursuit 추종(0.25 m/s, 제자리 회전 0.4 rad/s, 후진 없음). 설정은 `quad_navigation/config/nav2.yaml` |
+| `twist_mux` (`quad_bringup` `tp_bridge.launch.py`) | `/cmd_vel_teleop`(TP 앱, 우선순위 100)과 `/cmd_vel_nav`(Nav2, 10) 중 높은 쪽을 `/cmd_vel`로. TP 앱이 보내는 동안 Nav2 명령은 무시된다. `tp_bridge`가 꺼져 있으면 Nav2는 로봇을 움직이지 못한다 |
+
+주의:
+
+- **TP 앱을 켜 둔 채 주행합니다**: TP 조이스틱을 움직이면 즉시 TP가 우선하고 Nav2 명령은 무시됩니다. 조이스틱을 놓으면 0.5초 뒤 Nav2 명령이 다시 적용됩니다. 계속 세워 두려면 목표를 취소하거나 [엎드리기]·STOP 바를 씁니다.
+- **정지 방법**: TP 조이스틱(일시 정지), `nav_goal.sh cancel`, `run_nav2.sh` 터미널에서 Ctrl+C, TP의 [엎드리기]나 STOP 바. Nav2가 죽으면 제어기가 0.5초 뒤 속도를 0으로 봅니다.
+- **평평한 바닥 전용**: 계단·경사·바닥보다 낮은 곳(내리막 턱)은 구분하지 못합니다. 0.15 m보다 낮은 물체와 0.80 m보다 높은 물체(책상 상판 등)는 장애물로 보지 않습니다.
+- **뒤쪽은 보이지 않습니다**: LiDAR가 앞을 향해 있어 후진과 무시야 복구 동작(spin, backup)은 뺐습니다. 막히면 costmap을 지우고 기다립니다.
+- Nav2는 SLAM의 `/odom`이 나올 때까지 기다렸다가 시작합니다. Nav2 프로세스도 CPU 5–7에서만 실행됩니다.
+
+점검: `python3 -I src/quad_navigation/scripts/grid_map_node.py --self-test`, 저장된 지도를 격자 그림으로 보려면 `... grid_map_node.py --ply maps/3d/<이름>/map.ply out.png`.
+
+## 문서
+
+- `docs/ENVIRONMENT_ANALYSIS.md`: 기존 환경과 재사용 판단
+- `docs/SENSOR_CONFIGURATION.md`: jetson_slam 센서 설정, 좌표 변환, 검증
+- `docs/ARCHITECTURE.md`: 노드, TF, 토픽, 지도 형식
+- `docs/DEPENDENCIES.md`: 버전, 커밋, 라이선스, GTSAM 충돌 대응
+- `docs/BENCHMARK.md`: 측정 결과와 남은 측정

@@ -320,3 +320,7 @@ ros2 launch quad_bringup tp_bridge.launch.py
 | 서비스 호출 | `/set_locomotion_mode` |
 
 그 밖의 것(`/cmd_vel`에 직접 보내기, `/controller_manager/*`, 파라미터, 다른 토픽과 서비스)은 rosbridge가 거부하고 경고 로그를 낸다. 앱에는 오류가 오지 않는다. 메시지 형식은 `docs/INTERFACES.md`의 "TP app link"에 있다.
+
+### 10.8 SLAM과 Nav2
+
+`docs/slam/README.md`를 따른다. 로봇 launch와 같이 켤 때는 SLAM을 `start_description:=false`로 켠다(robot_state_publisher는 로봇 launch가 낸다). Nav2의 속도는 `/cmd_vel_nav` → `twist_mux`(10.7의 `tp_bridge`) → `/cmd_vel`로 가고, TP 앱이 항상 우선한다.

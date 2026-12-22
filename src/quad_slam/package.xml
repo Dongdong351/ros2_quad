@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>quad_slam</name>
+  <version>0.1.0</version>
+  <description>GLIM (CPU) 3D LiDAR-inertial SLAM bringup for the quad robot with Livox Mid-360S.</description>
+  <maintainer email="yuilsw@todo.todo">yuilsw</maintainer>
+  <license>Proprietary</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rclcpp</depend>
+  <depend>nav_msgs</depend>
+  <depend>diagnostic_msgs</depend>
+  <depend>tf2_ros</depend>
+  <depend>tf2_eigen</depend>
+  <depend>eigen</depend>
+  <exec_depend>quad_description</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>xacro</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+  <!-- External, not built here: glim_ros (koide3 PPA, ros-jazzy-glim-ros), livox_ros_driver2 (~/robot_ws). -->
+  <export><build_type>ament_cmake</build_type></export>
+</package>
