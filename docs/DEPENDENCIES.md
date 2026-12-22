@@ -41,6 +41,7 @@ apt는 버전을 잠그지 않는다. ROS 저장소에 새 버전이 나오면 `
 | `rmw-fastrtps-cpp` / `fastrtps` | 8.4.5-1noble.20261105.065411 / 2.14.7-1noble.20260911.035053 | Apache-2.0 | ROS 통신. WSL 설정은 `fastdds_wsl.xml` |
 | `rosbridge-suite` (`rosbridge_server`, `rosbridge_library`, `rosapi`) | 2.7.1-1noble.20261106.030927 (셋 모두 2.7.1). 2026-12-22 Jetson에서 읽은 값 | BSD | `quad_bringup/launch/tp_bridge.launch.py`. TP 앱 WebSocket. `rosapi`는 띄우지 않는다 |
 | `twist-mux` | 4.5.0-1noble.20261106.030648. 2026-12-22 Jetson에서 읽은 값 | Apache-2.0 | `tp_bridge.launch.py`. `/cmd_vel_teleop` → `/cmd_vel` |
+| `image-proc`, `depth-image-proc` | 5.0.13 (apt 후보 값, 2026-12-22. 설치 뒤 `dpkg-query`로 확인) | BSD | `quad_navigation/launch/depth_obstacles.launch.py`. 뎁스 축소와 점군. 설치: `sudo apt install ros-jazzy-image-proc ros-jazzy-depth-image-proc` |
 
 `ros-dev-tools` 1.0.3(colcon 등)도 설치되어 있다.
 

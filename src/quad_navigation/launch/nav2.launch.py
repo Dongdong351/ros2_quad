@@ -4,7 +4,8 @@ Velocity goes out on /cmd_vel_nav. twist_mux (quad_bringup tp_bridge.launch.py) 
 priority than the TP app, so the TP app always wins. Without tp_bridge running, Nav2 cannot move the robot.
 """
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
@@ -19,6 +20,10 @@ def generate_launch_description():
         parameters=[config("nav2.yaml"), sim, extra or {}], remappings=[("cmd_vel", "/cmd_vel_nav")])
     return LaunchDescription([
         DeclareLaunchArgument("use_sim_time", default_value="false"),
+        DeclareLaunchArgument("depth", default_value="true", description="RealSense depth as a second obstacle source"),
+        IncludeLaunchDescription(
+            PathJoinSubstitution([FindPackageShare("quad_navigation"), "launch", "depth_obstacles.launch.py"]),
+            condition=IfCondition(LaunchConfiguration("depth"))),
         Node(package="quad_navigation", executable="grid_map_node.py", output="screen", parameters=[sim]),
         nav2("nav2_controller", "controller_server"),
         nav2("nav2_planner", "planner_server"),

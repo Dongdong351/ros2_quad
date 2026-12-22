@@ -93,7 +93,7 @@ local_costmap:
       obstacle_layer:
         plugin: nav2_costmap_2d::ObstacleLayer
         max_obstacle_height: 10.0
-        observation_sources: scan
+        observation_sources: scan depth
         scan:
           topic: /nav/obstacle_points   # grid_map_node: current scan, already cut to 0.15-0.80 m above the floor
           data_type: PointCloud2
@@ -104,6 +104,18 @@ local_costmap:
           max_obstacle_height: 10.0
           obstacle_max_range: 6.0
           raytrace_max_range: 8.0
+        # RealSense depth (depth_obstacles.launch.py): fills the near front and low objects the head LiDAR misses.
+        # grid_map_node cuts it to the same floor band. D435 depth is poor beyond ~3 m, so shorter ranges
+        depth:
+          topic: /nav/depth_obstacle_points
+          data_type: PointCloud2
+          sensor_frame: camera_depth_optical_frame
+          marking: true
+          clearing: true
+          min_obstacle_height: -10.0
+          max_obstacle_height: 10.0
+          obstacle_max_range: 3.0
+          raytrace_max_range: 3.5
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
         cost_scaling_factor: 4.0
@@ -129,7 +141,7 @@ global_costmap:
       obstacle_layer:
         plugin: nav2_costmap_2d::ObstacleLayer
         max_obstacle_height: 10.0
-        observation_sources: scan
+        observation_sources: scan depth
         scan:   # same source as the local costmap (the ROS YAML parser has no anchors)
           topic: /nav/obstacle_points
           data_type: PointCloud2
@@ -140,6 +152,16 @@ global_costmap:
           max_obstacle_height: 10.0
           obstacle_max_range: 6.0
           raytrace_max_range: 8.0
+        depth:  # same source as the local costmap
+          topic: /nav/depth_obstacle_points
+          data_type: PointCloud2
+          sensor_frame: camera_depth_optical_frame
+          marking: true
+          clearing: true
+          min_obstacle_height: -10.0
+          max_obstacle_height: 10.0
+          obstacle_max_range: 3.0
+          raytrace_max_range: 3.5
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
         cost_scaling_factor: 4.0

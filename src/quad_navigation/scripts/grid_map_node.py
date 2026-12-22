@@ -3,6 +3,7 @@
 
   /map_3d (GLIM 전역 지도)                → /map (OccupancyGrid, 정적 지도)
   /glim_ros/aligned_points_corrected (현재 스캔) → /nav/obstacle_points (장애물 높이 구간의 점만)
+  /nav/depth/points (RealSense 뎁스, depth_obstacles.launch.py) → /nav/depth_obstacle_points (같은 높이 구간)
 
 바닥 위 BAND 높이 구간에 점이 있는 칸은 장애물, 바닥 점만 있는 칸은 빈 공간, 나머지는 미확인이다.
 바닥 높이는 1 m 타일마다 따로 잡는다(지도가 멀리서 5~15 cm 기울어 전역 상수 하나로는 먼 바닥이 장애물로 찍힌다).
@@ -134,15 +135,18 @@ def run_node():
         def __init__(self):
             super().__init__("grid_map")
             self.floor = None  # 전역 지도에서 잡은 바닥. 없으면 스캔마다 새로 잡는다
+            self.scan_floor = None  # 마지막 스캔에 쓴 바닥. 뎁스 점은 좁은 앞쪽만 보여 바닥을 스스로 잡지 않는다
             self.scans = 0
             self.map_pub = self.create_publisher(OccupancyGrid, "/map", latched)
             self.obstacle_pub = self.create_publisher(PointCloud2, "/nav/obstacle_points", 5)
+            self.depth_pub = self.create_publisher(PointCloud2, "/nav/depth_obstacle_points", 5)
             self.tf = Buffer()
             self.tf_listener = TransformListener(self.tf, self)
             self.create_subscription(PointCloud2, "/map_3d", self.on_map, latched)
             self.create_subscription(PointCloud2, "/initial_map", self.on_map, latched)
             self.create_subscription(PointCloud2, "/glim_ros/aligned_points_corrected", self.on_scan,
                                      qos_profile_sensor_data)
+            self.create_subscription(PointCloud2, "/nav/depth/points", self.on_depth, qos_profile_sensor_data)
 
         def on_map(self, msg):
             p = xyz(msg)
@@ -151,17 +155,20 @@ def run_node():
                 self.floor = fit_floor(p)
                 self.publish_map(p, self.floor, msg.header, "global map")
 
-        def on_scan(self, msg):
+        def in_map(self, msg):
+            """(map 좌표 헤더, 유한한 점). 바닥 높이는 map 좌표로 잡혀 있다. 위치를 아직 못 찾았으면 (None, None)."""
             if msg.header.frame_id != "map":
-                # 바닥 높이는 map 좌표로 잡혀 있다. 위치를 아직 못 찾았으면 장애물 점을 내지 않는다
                 try:
                     msg = do_transform_cloud(
                         msg, self.tf.lookup_transform("map", msg.header.frame_id, rclpy.time.Time()))
                 except TransformException:
-                    return
+                    return None, None
             p = xyz(msg)
-            p = p[np.isfinite(p).all(axis=1)]
-            if len(p) < 100:
+            return msg.header, p[np.isfinite(p).all(axis=1)]
+
+        def on_scan(self, msg):
+            header, p = self.in_map(msg)
+            if p is None or len(p) < 100:
                 return
             floor = self.floor
             if floor is None:
@@ -169,10 +176,18 @@ def run_node():
                 # 바닥과 지도를 잡아, 서 있는 상태에서도 Nav2가 계획을 세울 수 있게 한다 (2초마다 갱신).
                 floor = fit_floor(p)
                 if self.scans % 20 == 0:
-                    self.publish_map(p, floor, msg.header, "current scan only")
+                    self.publish_map(p, floor, header, "current scan only")
                 self.scans += 1
+            self.scan_floor = floor
             obstacle, _ = classify(p, floor)
-            self.obstacle_pub.publish(point_cloud2.create_cloud_xyz32(msg.header, p[obstacle].astype(np.float32)))
+            self.obstacle_pub.publish(point_cloud2.create_cloud_xyz32(header, p[obstacle].astype(np.float32)))
+
+        def on_depth(self, msg):
+            header, p = self.in_map(msg)
+            if p is None or self.scan_floor is None:
+                return
+            obstacle, _ = classify(p, self.scan_floor)
+            self.depth_pub.publish(point_cloud2.create_cloud_xyz32(header, p[obstacle].astype(np.float32)))
 
         def publish_map(self, p, floor, header, source):
             grid, lo = to_grid(p, floor)
