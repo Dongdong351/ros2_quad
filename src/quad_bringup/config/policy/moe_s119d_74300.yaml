@@ -13,4 +13,4 @@ joint_lower:  [-0.38, -1.8, 0.05, -0.46, -1.2, -1.57, -0.46, -1.8, 0.05, -0.38, 
 joint_upper:  [0.46, 1.2, 1.57, 0.38, 1.8, -0.05, 0.38, 1.2, 1.57, 0.46, 1.8, -0.05]
 kp: [60, 85, 70, 60, 85, 70, 60, 85, 70, 60, 85, 70]
 kd: [3.5, 3.0, 3.0, 3.5, 3.0, 3.0, 3.5, 3.0, 3.0, 3.5, 3.0, 3.0]
-command_limits: [0.4, 0.4, 0.5235987756]   # vx, vy m/s, wz rad/s; deployment limits, not part of the package
+command_limits: [0.6, 0.4, 0.6981317008]   # vx, vy m/s, wz rad/s; deployment limits, not part of the package

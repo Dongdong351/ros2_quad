@@ -384,7 +384,7 @@ Control layer를 ROS 2 Jazzy와 ros2_control로 새로 만든다. 이 문서는 
 | 액션 | 배율 0.25 rad, clip ±100 | POL-12 | 확정 | POL-09 |
 | 관측 | clip ±100 뒤 배율. ang_vel 0.25, joint_vel 0.05, 나머지 1 | POL-06 | 확정 | POL-08 |
 | 속도 명령 불감대 | hypot(vx, vy) ≤ 0.15 m/s면 vx, vy = 0, wz 유지 | POL-10 | 확정 | POL-08 |
-| 속도 명령 범위와 변화율 | vx ±0.4 m/s, vy ±0.4 m/s, wz ±π/6 rad/s. 가속 0.66 m/s², 0.33 m/s², 1.5 rad/s². 감속은 2배 | POL-08, POL-09 (ROS 2 설정과 같다) | 확정 | CMD-05 |
+| 속도 명령 범위와 변화율 | vx ±0.6 m/s, vy ±0.4 m/s, wz ±40°/s (0.6981 rad/s). S119d 학습 범위는 1.0, 0.5, 1.0. 가속 0.66 m/s², 0.33 m/s², 1.5 rad/s². 감속은 2배 | POL-08, POL-09 (ROS 2 설정과 같다) | 확정 | CMD-05 |
 | IMU 나이 한계 | 100 ms | POL-14 (ROS 2 설정과 같다) | 확정 | SAF-10 |
 
 ## 추후 이식 (충민과 상의)

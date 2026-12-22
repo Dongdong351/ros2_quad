@@ -23,7 +23,7 @@ CMD_PERIOD_S = 0.1     # /cmd_vel at 10 Hz
 # s (sim) from MODE_STAND at VX to STAND: slowing down 0.3 / (0.66 * 2) = 0.23 + walk_settle_s 0.5 + return_s 2.0
 # = 2.73 s, plus margin.
 STOP_LIMIT_S = 4.0
-MAX_CMD = (0.4, 0.4, 0.5235987756)   # vx, vy m/s, wz rad/s: the command limits (quad_core.yaml, policy spec)
+MAX_CMD = (0.6, 0.4, 0.6981317008)   # vx, vy m/s, wz rad/s: the command limits (quad_core.yaml, policy spec)
 ENTRY_CMD = (0.3, 0.2, 0.4)           # sent from MODE_WALK on, so the walk starts with it (tripped the one-tick knee rule)
 KINDS = ("hip_roll", "hip_pitch", "knee_pitch")
 # States from MODE_WALK to WALK, in this order. With the goal WALK, STAND lasts one tick (2 ms) and /quad_state at

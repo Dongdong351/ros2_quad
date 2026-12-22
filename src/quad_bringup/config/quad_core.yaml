@@ -39,9 +39,9 @@ quad_controller:
     init_hold_s: 0.2                 # s every INIT check must pass in a row before PASSIVE
     init_timeout_s: 5.0              # s in INIT before ERROR (INIT_TIMEOUT)
     command:
-      vx_max: 0.4                    # m/s
-      vy_max: 0.4                    # m/s
-      wz_max: 0.5235987756           # rad/s
+      vx_max: 0.6                    # m/s (policy trained to 1.0)
+      vy_max: 0.4                    # m/s (policy trained to 0.5)
+      wz_max: 0.6981317008           # rad/s = 40 deg/s (policy trained to 1.0)
       vx_accel: 0.66                 # m/s^2
       vy_accel: 0.33                 # m/s^2
       wz_accel: 1.5                  # rad/s^2

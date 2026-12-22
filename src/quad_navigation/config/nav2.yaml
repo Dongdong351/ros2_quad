@@ -50,7 +50,7 @@ controller_server:
       max_allowed_time_to_collision_up_to_carrot: 1.5
       use_rotate_to_heading: true
       rotate_to_heading_min_angle: 0.6
-      rotate_to_heading_angular_vel: 0.4      # controller limit is 0.52 rad/s
+      rotate_to_heading_angular_vel: 0.4      # controller limit is 0.70 rad/s
       max_angular_accel: 1.5
       allow_reversing: false                  # the LiDAR does not see behind the robot
 
