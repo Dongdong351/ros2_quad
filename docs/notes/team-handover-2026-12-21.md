@@ -148,6 +148,7 @@ ros2 service call /set_locomotion_mode quad_msgs/srv/SetLocomotionMode "{mode: 0
 | Stopped `map_viewer.py` (Chungmin's) once | To clear background programs before the robot tests. Start it again when you need it |
 | `~/ros2_quad` has a local git name (`Dongdong351`) | Commits from this folder use Dongwan's name |
 | 2026-12-22: installed `ros-jazzy-rosbridge-suite` 2.7.1 and `ros-jazzy-twist-mux` 4.5.0 (no `apt update`, no `apt upgrade`) | TP app link (`tp_bridge.launch.py`, README 10.7) |
+| 2026-12-23: stopped and disabled the user service `yuil-dog-camera.service` (`systemctl --user`). It started the camera from `~/yuil_dog_camera_ws` at login and restarted it when killed. The unit file is still there | The camera now starts only from `bringup.launch.py` (`quad_camera`). Two camera nodes on one RealSense dropped the images to about 2.5 Hz. Turn it on again: `systemctl --user enable --now yuil-dog-camera.service` |
 
 ## 9. What is left to do
 
