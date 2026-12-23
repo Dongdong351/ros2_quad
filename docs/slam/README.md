@@ -11,7 +11,7 @@
 > | `cmd_vel_bridge.py`(Rust 제어기 TCP 30002), `drive:=true` | 없앰. Nav2는 `/cmd_vel_nav`로 내고 `twist_mux`가 `/cmd_vel`로 넘김. **TP 앱이 항상 우선** |
 > | `~/chung/ros2_ws/scripts`, `docs` | `scripts/`, `docs/slam/` |
 >
-> 로봇 제어기(`robot.launch.py`)와 같이 켤 때는 SLAM을 `start_description:=false`로 켭니다. 아래 본문에는 옮기기 전 설명(Rust 제어기, 도메인 103)이 남아 있는 곳이 있습니다. 이 표가 우선합니다.
+> 로봇을 `bringup.launch.py`(루트 README 10.9)로 켜 두면 LiDAR 드라이버와 robot_state_publisher가 이미 떠 있습니다. `run_mapping.sh`와 `run_localization.sh`는 이를 확인해 다시 띄우지 않습니다. 아래 본문에는 옮기기 전 설명(Rust 제어기, 도메인 103)이 남아 있는 곳이 있습니다. 이 표가 우선합니다.
 
 
 Livox Mid-360S(내장 IMU)와 GLIM으로 Jetson Orin NX에서 6DoF 오도메트리, 3D 지도, loop closure를 실행합니다. 기존 Rust RT 보행 제어기는 바꾸지 않으며, SLAM은 별도 프로세스로 CPU 5–7에서만 실행됩니다. Nav2는 실행 중인 SLAM 위에 올립니다 (8절).
@@ -24,7 +24,7 @@ cd ~/ros2_quad
 ./scripts/build.sh                  # colcon, CPU 5-7에서만 빌드
 ```
 
-Livox 드라이버는 기존 `~/robot_ws` 빌드를 재사용합니다 (다시 빌드하지 않음).
+Livox 드라이버와 위치 추정 패키지는 외부 소스입니다. `quad.repos`에 고정한 버전을 `./scripts/fetch_external.sh`로 `src/external/`에 받고(git에는 올리지 않음), `./scripts/build.sh`가 함께 빌드합니다. 처음 한 번과 `quad.repos`가 바뀔 때 실행합니다.
 
 ## 2. 지도 작성
 
@@ -81,7 +81,7 @@ Wi-Fi가 바뀌면 IP도 바뀝니다. `--bind 0.0.0.0`으로 실행하면 IP와
 - **저장된 지도**: `maps/3d/*/map.ply`와 `glim_dump/traj_lidar.txt` 이동 경로(빨간 선). `?map=<map_name>` 주소로 특정 지도를 바로 엽니다.
 - **실시간 SLAM**: `/map_3d` 전역 지도, `/glim_ros/aligned_points_corrected` 현재 스캔(흰색), `/glim_ros/lidar_pose_corrected` 로봇 위치(주황)와 이동 경로. 0.5초마다 갱신하고 `?live` 주소로 바로 엽니다. 전역 지도는 로봇이 움직여 첫 서브맵이 완성된 뒤 나타나며, 그 전에는 현재 스캔만 보입니다. SLAM을 다시 시작하면(자세 출력이 5초 이상 끊기면) 경로와 이전 지도를 지웁니다.
 - **클릭으로 목표 주기**: `./scripts/map_viewer.sh --bind 0.0.0.0 --goals`로 켜면 실시간 화면에 "지도 클릭으로 목표 주기"와 "목표 취소 (정지)"가 나타납니다. 체크한 뒤 지도를 클릭하고 지도 위에 뜨는 "보내기"를 누르면 Nav2 목표로 보냅니다. 테스트 대시보드(`dashboard/`) 2페이지에서도 같은 화면을 씁니다(`tp_bridge.launch.py`가 켜져 있고 제어기가 WALK면 로봇이 걷습니다). 이 옵션을 켜면 페이지에 접속할 수 있는 누구나 로봇을 움직일 수 있으므로 필요할 때만 씁니다.
-- **저장 지도 위치 추정**: `~/chung/lidarloc_ws/run_localization.sh <지도>`를 켜면 같은 실시간 화면에 저장 지도(`/initial_map`)가 뜨고, 로봇 위치·경로·현재 스캔이 그 지도 좌표로 그려집니다. 위치를 찾기 전에는 로봇과 스캔이 나타나지 않습니다.
+- **저장 지도 위치 추정**: `./scripts/run_localization.sh <지도>`를 켜면 같은 실시간 화면에 저장 지도(`/initial_map`)가 뜨고, 로봇 위치·경로·현재 스캔이 그 지도 좌표로 그려집니다. 위치를 찾기 전에는 로봇과 스캔이 나타나지 않습니다.
 - 드래그로 회전, 오른쪽 또는 Shift 드래그로 이동, 휠로 확대합니다. 높이별로 색을 칠합니다. 천장 자르기와 원거리 이상점 숨기기(0.5–99.5 백분위 밖 1 m 이상)는 화면에서만 적용되며 지도 파일은 바뀌지 않습니다.
 - 실시간 보기가 비어 있으면 대시보드의 ROS 도메인이 SLAM과 같은지 확인합니다 (`SLAM_ROS_DOMAIN_ID`).
 
@@ -116,10 +116,10 @@ Fixed frame은 `map`이고 `/map_3d`, `/glim_ros/aligned_points_corrected`, `/od
 
 | 변수 | 기본값 | 의미 |
 |---|---|---|
-| `SLAM_ROS_DOMAIN_ID` | 7 | 제어기와 같은 도메인. robot_state_publisher는 `robot.launch.py`가 내므로 SLAM은 `start_description:=false` |
+| `SLAM_ROS_DOMAIN_ID` | 7 | 제어기와 같은 도메인. robot_state_publisher는 `robot.launch.py`가 낸다. SLAM 스크립트는 이미 떠 있으면 다시 띄우지 않는다 |
 | `SLAM_DISCOVERY_RANGE` | SUBNET | 외부 RViz 허용. 테스트 시 LOCALHOST |
 | `SLAM_CPUS` | 5-7 | SLAM 프로세스 CPU |
-| `LIVOX_PREFIX` | `~/robot_ws/install/livox_ros_driver2` | 재사용 드라이버 |
+| `LIVOX_PREFIX` | `~/robot_ws/install/livox_ros_driver2` | 이 작업 공간에 드라이버 빌드가 없을 때만 쓰는 예전 빌드 |
 | `GLIM_PREFIX` | (없음) | sudo 없이 `dpkg -x`로 푼 GLIM 경로 (평가용) |
 
 ## 8. Nav2 (실행 중인 SLAM 위에서)
@@ -137,7 +137,7 @@ GLIM이 내는 `map→odom→base_link`를 그대로 쓰므로 **SLAM을 끄지 
 **저장한 지도로 주행하기** (새로 지도를 그리지 않음): `run_mapping.sh` 대신 위치 추정을 켜고 나머지는 같습니다.
 
 ```bash
-~/chung/lidarloc_ws/run_localization.sh ~/ros2_quad/maps/3d/<map_name>   # 터미널 1: 서 있는 상태로, 지도 구역 안에서
+./scripts/run_localization.sh ~/ros2_quad/maps/3d/<map_name>   # 터미널 1: 서 있는 상태로, 지도 구역 안에서
 ./scripts/run_nav2.sh                                                        # 터미널 2: "Localized ..." 가 나온 뒤
 ```
 
@@ -148,6 +148,7 @@ GLIM이 내는 `map→odom→base_link`를 그대로 쓰므로 **SLAM을 끄지 
 | 구성 | 역할 |
 |---|---|
 | `grid_map_node.py` | `/map_3d` → `/map`(2D 격자, 0.1 m). 바닥 위 0.15–0.80 m의 점이 장애물. 현재 스캔에서 같은 높이 구간만 뽑아 `/nav/obstacle_points`로 낸다. 전역 지도가 나오기 전(로봇이 움직이기 전)에는 현재 스캔만으로 지도를 만든다 |
+| `quad_camera` `camera.launch.py` | RealSense D435if와 압축 릴레이. 뎁스 장애물과 대시보드 카메라에 필요하다. `ros2 launch quad_camera camera.launch.py` |
 | `depth_obstacles.launch.py` (`depth:=true` 기본) | RealSense 뎁스 `/camera/depth/image_rect_raw` → `image_proc` 축소(0.25배, 160x120, 최근접) → `depth_image_proc` 점군 `/nav/depth/points` → `grid_map_node.py`가 같은 바닥 높이 구간(0.15–0.80 m)만 `/nav/depth_obstacle_points`로. Nav2 장애물 층의 두 번째 입력(3 m까지). 3D 지도에는 넣지 않는다. 카메라가 없으면 아무것도 하지 않는다. 끄기: `./scripts/run_nav2.sh depth:=false` |
 | Nav2 | NavFn 계획 + Regulated Pure Pursuit 추종(0.25 m/s, 제자리 회전 0.4 rad/s, 후진 없음). 설정은 `quad_navigation/config/nav2.yaml` |
 | `twist_mux` (`quad_bringup` `tp_bridge.launch.py`) | `/cmd_vel_teleop`(TP 앱, 우선순위 100)과 `/cmd_vel_nav`(Nav2, 10) 중 높은 쪽을 `/cmd_vel`로. TP 앱이 보내는 동안 Nav2 명령은 무시된다. `tp_bridge`가 꺼져 있으면 Nav2는 로봇을 움직이지 못한다 |

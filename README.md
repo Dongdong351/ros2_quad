@@ -323,4 +323,24 @@ ros2 launch quad_bringup tp_bridge.launch.py
 
 ### 10.8 SLAM과 Nav2
 
-`docs/slam/README.md`를 따른다. 로봇 launch와 같이 켤 때는 SLAM을 `start_description:=false`로 켠다(robot_state_publisher는 로봇 launch가 낸다). Nav2의 속도는 `/cmd_vel_nav` → `twist_mux`(10.7의 `tp_bridge`) → `/cmd_vel`로 가고, TP 앱이 항상 우선한다.
+`docs/slam/README.md`를 따른다. `scripts/run_mapping.sh`와 `scripts/run_localization.sh`는 LiDAR 드라이버와 robot_state_publisher가 이미 떠 있으면 다시 띄우지 않는다(로봇 launch가 낸 것을 쓴다). Nav2의 속도는 `/cmd_vel_nav` → `twist_mux`(10.7의 `tp_bridge`) → `/cmd_vel`로 가고, TP 앱이 항상 우선한다.
+
+### 10.9 한 번에 켜기 (기본 bringup)
+
+10.3, 10.7, 카메라, LiDAR 드라이버를 launch 하나로 켠다. 10.1의 규칙은 같다(ssh 터미널, 전경).
+
+```bash
+ros2 launch quad_bringup bringup.launch.py                # 모터 켬, 제어기, TP 브리지, 카메라, LiDAR
+ros2 launch quad_bringup bringup.launch.py motors:=false  # 검사만 한다. 모터는 꺼진 채다
+```
+
+| 인자 | 기본 | 내용 |
+|---|---|---|
+| `motors` | `true` | `false`면 10.2와 같다(검사만) |
+| `tp` | `true` | rosbridge와 `twist_mux`(10.7) |
+| `camera` | `true` | RealSense와 압축 릴레이(`quad_camera`) |
+| `lidar` | `true` | Livox 드라이버(`/livox/lidar`, `/livox/imu`). SLAM은 켜지 않는다 |
+
+- `robot.launch.py`의 인자(`bus_fl:=can2`, `imu_device:=...`)는 그대로 줄 수 있다.
+- Ctrl+C 한 번으로 전부 꺼진다. 모터도 꺼진다. 로봇을 앉힌 뒤에 누른다(10.4).
+- 그 뒤에 필요한 것만 따로 켠다: `scripts/run_mapping.sh` 또는 `scripts/run_localization.sh <지도>`, 이어서 `scripts/run_nav2.sh`.
