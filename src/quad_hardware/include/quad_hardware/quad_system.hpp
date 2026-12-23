@@ -33,10 +33,11 @@ class QuadSystem : public hardware_interface::SystemInterface {
     std::atomic<uint64_t> rx_frames{};       // 꺼낸 29비트 데이터 프레임
     std::atomic<uint64_t> rx_invalid{};      // 표준 ID·RTR(CanBus가 버림), 해석 실패, 쓰지 않는 유형
     std::atomic<uint64_t> rx_unknown_motor{};  // 이 버스에 없는 모터 id의 유형 2·21
-    std::atomic<uint64_t> rx_error_frames{};
+    std::atomic<uint64_t> rx_error_frames{};  // 오류 프레임. bus-off(CAN_ERR_BUSOFF)만 버스 고장을 래치한다
+    std::atomic<uint32_t> last_error_class{};  // 마지막 오류 프레임의 클래스 비트(CAN_ERR_*). 0이면 없음
     std::atomic<uint64_t> host_commands{};   // 우리가 보내지 않은 호스트 명령(HW-20). 설정·활성화는 거부한다
     std::atomic<uint64_t> tx_frames{};
-    std::atomic<uint64_t> tx_failed{};       // 송신 실패. 버스 고장을 래치한다
+    std::atomic<uint64_t> tx_failed{};       // 송신 실패. 세기만 하고 래치하지 않는다(2026-12-23)
     std::atomic<uint64_t> read_capped{};     // 상한에 걸려 남기고 돌아온 틱 수
     std::atomic<int> last_errno{};           // 0이면 없음
   };

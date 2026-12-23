@@ -462,18 +462,42 @@ TEST_F(QuadSystemVcan, FaultReportLatchesWarningsDoNot) {
   EXPECT_EQ(plugin.state("FR_hip_pitch/fault"), 0x42);
 }
 
-// 7. 오류 프레임은 그 버스만 래치한다. 다시 설정하면 풀린다
-TEST_F(QuadSystemVcan, ErrorFrameLatchesThatBus) {
-  const int err = motors[2]->send(bus_off());
+// 7. 복구되는 오류 프레임(CRC 등)은 세기만 한다. bus-off는 그 버스만 래치하고, 다시 설정하면 풀린다(2026-12-23)
+TEST_F(QuadSystemVcan, OnlyBusOffLatchesThatBus) {
+  // 2026-12-23 실기체(can5)에서 본 것: 프로토콜 위반(CRC 순서), 수신 오류 계수 1
+  can_frame crc{};
+  crc.can_id = CAN_ERR_FLAG | CAN_ERR_PROT | CAN_ERR_CNT;
+  crc.len = 8;
+  crc.data[3] = CAN_ERR_PROT_LOC_CRC_SEQ;
+  crc.data[7] = 1;
+  const int err = motors[2]->send(crc);
   if (err != 0) GTEST_SKIP() << "커널이 오류 프레임 송신을 막음(errno " << err << "). vcan으로 재현 못 함";
+  std::this_thread::sleep_for(5ms);
+  plugin.read();
+  for (const auto& leg : kLegs) EXPECT_EQ(plugin.state("bus_" + leg + "/fault"), 0) << leg;
+  EXPECT_EQ(plugin.sys->bus_stats(2).rx_error_frames, 1u);
+  EXPECT_EQ(plugin.sys->bus_stats(2).last_error_class, CAN_ERR_PROT | CAN_ERR_CNT);
+  ASSERT_EQ(plugin.activate(), CallbackReturn::SUCCESS);  // 래치가 없으니 켤 수 있다
+  {
+    LogCapture log;
+    EXPECT_EQ(plugin.sys->on_deactivate(kState), CallbackReturn::SUCCESS);
+    EXPECT_NE(log.text().find("버스 bus_RL(vcan2): "), std::string::npos) << log.text();
+    EXPECT_NE(log.text().find("rx_error_frames 1, last_error_class 0x00000208, last_errno 0, fault_latched 0"),
+              std::string::npos)
+        << log.text();
+  }
+
+  ASSERT_EQ(motors[2]->send(bus_off()), 0);
   std::this_thread::sleep_for(5ms);
   plugin.read();
   EXPECT_EQ(plugin.state("bus_RL/fault"), 1);
   for (const char* b : {"bus_FL/fault", "bus_FR/fault", "bus_RR/fault"}) EXPECT_EQ(plugin.state(b), 0) << b;
-  EXPECT_EQ(plugin.sys->bus_stats(2).rx_error_frames, 1u);
+  EXPECT_EQ(plugin.sys->bus_stats(2).rx_error_frames, 2u);
+  EXPECT_EQ(plugin.sys->bus_stats(2).last_error_class, CAN_ERR_BUSOFF);
   plugin.read();
   plugin.read();
   EXPECT_EQ(plugin.state("bus_RL/fault"), 1);
+  mark();
   EXPECT_EQ(plugin.activate(), CallbackReturn::ERROR);  // 래치된 버스가 있으면 켜지 않는다
   EXPECT_EQ(count_type(3), 0u);
   plugin.sys->on_cleanup(kState);
@@ -527,7 +551,7 @@ TEST_F(QuadSystemVcan, BadCommandBecomesDamping) {
     EXPECT_EQ(plugin.sys->joint_stats(i).rejected_commands, (i == 0 || i == 5 || i == 7) ? 1u : 0u) << i;
 }
 
-// 10. 고장 래치된 버스의 모터에는 정지(유형 4, Byte0 = 0)만, 나머지 버스에는 유형 1
+// 10. 고장 래치된(bus-off) 버스의 모터에는 정지(유형 4, Byte0 = 0)만, 나머지 버스에는 유형 1
 TEST_F(QuadSystemVcan, LatchedBusGetsStopOnly) {
   if (const int err = motors[2]->send(bus_off()); err != 0) GTEST_SKIP() << "오류 프레임 송신 불가(errno " << err << ")";
   std::this_thread::sleep_for(5ms);
@@ -549,18 +573,19 @@ TEST_F(QuadSystemVcan, LatchedBusGetsStopOnly) {
   EXPECT_EQ(plugin.sys->bus_stats(2).tx_frames, tx + 6);
 }
 
-// 송신 실패 → 그 버스 래치, 같은 버스의 남은 모터는 정지로. vcan은 송신이 실패하지 않으므로 닫힌 소켓(EBADF)으로
-// 흉내 낸다. ENOBUFS(송신 버퍼 참)는 재현하지 못한다.
-TEST_F(QuadSystemVcan, SendFailureLatchesBus) {
+// 송신 실패는 세기만 한다(2026-12-23). vcan은 송신이 실패하지 않으므로 닫힌 소켓(EBADF)으로 흉내 낸다.
+// ENOBUFS(송신 버퍼 참)는 재현하지 못한다. 래치하지 않는 것 자체는 여기서 볼 수 없다: 닫힌 소켓에서는 남은 모터의
+// 유형 1도 실패해 수가 같고, read()가 읽기 오류로 래치한다.
+TEST_F(QuadSystemVcan, SendFailureIsCounted) {
   ASSERT_EQ(plugin.sys->on_cleanup(kState), CallbackReturn::SUCCESS);
   plugin.write();
   for (std::size_t b = 0; b < 4; ++b) {
-    EXPECT_EQ(plugin.sys->bus_stats(b).tx_failed, 3u) << b;  // 첫 모터의 유형 1, 남은 두 모터의 정지
+    EXPECT_EQ(plugin.sys->bus_stats(b).tx_failed, 3u) << b;  // 모터 셋의 유형 1
     EXPECT_EQ(plugin.sys->bus_stats(b).last_errno, EBADF) << b;
   }
   plugin.write();
   EXPECT_EQ(plugin.sys->bus_stats(0).tx_failed, 6u);
-  plugin.read();
+  plugin.read();  // 소켓 읽기 오류는 여전히 래치한다
   for (const auto& leg : kLegs) EXPECT_EQ(plugin.state("bus_" + leg + "/fault"), 1) << leg;
   for (std::size_t leg = 0; leg < 4; ++leg) EXPECT_TRUE(frames(leg).empty());
 }

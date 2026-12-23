@@ -155,7 +155,7 @@ Control layer를 ROS 2 Jazzy와 ros2_control로 새로 만든다. 이 문서는 
 | SAF-10 | Walk와 Align·Join에서 IMU 값이 기준 시간보다 오래되면 고장이다. | R:SAF-08, POL-14 | 시험, 실기 | WSL+실기 | - | |
 | SAF-11 | 모터가 고장 표시를 보내면 고장이다. | R:SAF-09, CAN-20 | 시험, 실기 | WSL+실기 | - | |
 | SAF-12 | Init이 아닌 상태에서 모터 모드가 구동 모드에서 벗어나면 고장이다(Init은 FSM-22). | R:SAF-10, CAN-20 | 시험, 실기 | WSL+실기 | - | |
-| SAF-13 | 한 버스라도 CAN 송신·수신 오류(버스 전체 끊김 포함)가 나면 고장이다. 수신 오류는 그 틱에, 송신 오류는 다음 틱에 반영한다. 로봇 전체가 Error로 간다. 살아 있는 버스에는 댐핑 명령을 계속 보낸다. 끊긴 버스의 모터는 모터의 통신 두절 보호(SAF-26)로 멈춘다. 끊긴 버스가 다시 살아나면 그 버스의 모터에 끄기 명령을 보낸다. 이 처리 방식은 Jetson 실측 뒤 확정한다(W-13). | 결정 6.1, 결정 6.3, CAN-22, CAN-24, C-09 | 시험, 실기 | WSL+실기 | 확인 대기 | |
+| SAF-13 | 한 버스라도 bus-off나 소켓 읽기 오류가 나면 고장이다. 그 틱에 반영한다. 복구되는 오류 프레임(CRC 등, CAN이 스스로 재전송한다)과 송신 실패는 세기만 하고 고장으로 보지 않는다. 모터를 정말 잃으면 SAF-09(피드백 끊김)가 잡는다(2026-12-23 변경. 전에는 송수신 오류 하나로 고장이었다). 로봇 전체가 Error로 간다. 살아 있는 버스에는 댐핑 명령을 계속 보낸다. 끊긴 버스의 모터는 모터의 통신 두절 보호(SAF-26)로 멈춘다. 끊긴 버스가 다시 살아나면 그 버스의 모터에 끄기 명령을 보낸다. 이 처리 방식은 Jetson 실측 뒤 확정한다(W-13). | 결정 6.1, 결정 6.3, CAN-22, CAN-24, C-09 | 시험, 실기 | WSL+실기 | 확인 대기 | |
 | SAF-14 | 정책 출력에 비유한값이 있으면 고장이다. | R:SAF-11, POL-14 | 시험 | WSL | 검증 | `CorePolicy.NanResultIsPolicyInvalid`, `Policy.NanActionIsInvalidAndStateUnchanged` |
 | SAF-15 | 정책 결과가 기한을 연속으로 넘기면 고장이다. | R:SAF-12, MOT-10, POL-17 | 시험 | WSL | 검증 | `CorePolicy.ThreeConsecutiveMissesIsPolicyLate`, `CorePolicy.MissCountIsCumulativeAndConsecutiveResetsOnJoin` |
 | SAF-16 | 루프 초과가 기준 횟수만큼 연속되면 고장이다. | R:SAF-13, CAN-23 | 시험, 측정 | WSL+실기 | - | |
@@ -475,7 +475,7 @@ Control layer를 ROS 2 Jazzy와 ros2_control로 새로 만든다. 이 문서는 
 | R:SAF-19, R:PUB-04, 기존 미정 9: 과열 경고를 `/quad_state`에 | `/diagnostics` 경고로 낸다. `/quad_state`에서 뺀다 | SAF-24, PUB-03, PUB-04 | 결정 6, 방침점검 2 |
 | R:CMD-05와 `quad_core/command_filter` 자체 구현 | `control_toolbox::RateLimiter`. 부호가 바뀔 때 거동이 달라진다 | CMD-06 | 방침점검 5·6, D-03 |
 | 기존 미정 3: 고장 대응 등급 | 전부 Safe damping. 모터는 켠 채 둔다 | SAF-02, SAF-04 | 결정 6.1 |
-| DESIGN 14.3, R:HW-13: CAN 송신 실패는 세고 넘어간다 | CAN 송수신 오류는 그 틱에 고장(Error) | SAF-13 | 결정 6.1 |
+| DESIGN 14.3, R:HW-13: CAN 송신 실패는 세고 넘어간다 | CAN 송수신 오류는 그 틱에 고장(Error). 2026-12-23 다시 바꿈: bus-off와 소켓 읽기 오류만 고장, 복구되는 오류 프레임과 송신 실패는 세기만 한다(CRC 오류 하나로 다리가 꺼져 넘어짐) | SAF-13 | 결정 6.1, 2026-12-23 |
 | R:HW-08: 모터 응답·모드만 확인 | 고장 남은 모터는 활성화하지 않고 어느 모터인지 알린다 | HW-12 | 결정 6.1 |
 | R:SAF-04, `quad_core.yaml`: 한계 = URDF + 0.1 | 한계값은 확인 대기. 완전 엎드림 자세가 한계 안에 들어야 한다 | SAF-05, SAF-06 | 결정 6.1, C-06 |
 | R:SAF-07, DESIGN 11.4: 피드백 10틱(20 ms) | 기준값은 확인 대기 | SAF-09 | 결정 6.1, C-07 |

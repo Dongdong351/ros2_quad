@@ -1,5 +1,7 @@
 #include "quad_hardware/quad_system.hpp"
 
+#include <linux/can/error.h>
+
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -363,6 +365,22 @@ void QuadSystem::turn_off() {
   enabled_ = false;
   if (!not_reset.empty())
     RCLCPP_ERROR(get_logger(), "정지 확인 실패(응답 없음 또는 Reset이 아님). canTimeout에 맡긴다:%s", not_reset.c_str());
+  // 어느 조건이 버스를 래치했는지 알 수 있게 버스 계수(init 뒤 누적)를 남긴다. 켠 뒤 끄는 길은 모두 여기를 지난다.
+  for (std::size_t b = 0; b < buses_.size(); ++b) {
+    const BusStats& s = bus_stats_[b];
+    const bool bad = s.tx_failed.load() != 0 || s.rx_error_frames.load() != 0 || buses_[b].fault_latched;
+    char text[256];
+    std::snprintf(text, sizeof(text),
+                  "버스 %s(%s): tx_frames %llu, tx_failed %llu, rx_frames %llu, rx_error_frames %llu, "
+                  "last_error_class 0x%08X, last_errno %d, fault_latched %d",
+                  buses_[b].name.c_str(), buses_[b].interface.c_str(),
+                  static_cast<unsigned long long>(s.tx_frames.load()), static_cast<unsigned long long>(s.tx_failed.load()),
+                  static_cast<unsigned long long>(s.rx_frames.load()),
+                  static_cast<unsigned long long>(s.rx_error_frames.load()), s.last_error_class.load(),
+                  s.last_errno.load(), buses_[b].fault_latched ? 1 : 0);
+    if (bad) RCLCPP_WARN(get_logger(), "%s", text);
+    else RCLCPP_INFO(get_logger(), "%s", text);
+  }
 }
 
 std::string QuadSystem::who(const Joint& j) const {
@@ -588,8 +606,10 @@ int QuadSystem::drain_bus(std::size_t b, int max_frames) {
     } else if (s == RxStatus::Invalid) {
       stats.rx_invalid.fetch_add(1, std::memory_order_relaxed);
     } else if (s == RxStatus::ErrorFrame) {
+      // CRC 같은 복구되는 오류는 CAN이 스스로 재전송하므로 세기만 한다. bus-off만 래치한다(2026-12-23).
       stats.rx_error_frames.fetch_add(1, std::memory_order_relaxed);
-      bus.fault_latched = true;
+      stats.last_error_class.store(f.id, std::memory_order_relaxed);
+      if (f.id & CAN_ERR_BUSOFF) bus.fault_latched = true;
     } else {  // SocketError: 같은 오류가 되풀이되므로 그만 읽는다
       stats.last_errno.store(bus.can.stats().last_errno, std::memory_order_relaxed);
       bus.fault_latched = true;
@@ -609,7 +629,8 @@ void QuadSystem::publish(bool wait) {
   for (std::size_t k = 0; k < imu_.size(); ++k) std::ignore = imu_[k]->set_value(imu_value_[k], wait);
 }
 
-// 플러그인의 유일한 송신 지점. 실패하면 그 버스의 고장을 래치한다(DESIGN 14.3). 할당·로그 없음.
+// 플러그인의 유일한 송신 지점. 실패는 세기만 하고 래치하지 않는다(DESIGN 14.3, 2026-12-23). 모터를 정말 잃으면
+// 피드백 age가 잡는다(quad_core JOINT_FEEDBACK_LOST). 설정·활성화는 false를 보고 거부한다. 할당·로그 없음.
 bool QuadSystem::send(std::size_t b, const robstride::Frame& frame) {
   BusStats& stats = bus_stats_[b];
   if (buses_[b].can.send(frame)) {
@@ -618,7 +639,6 @@ bool QuadSystem::send(std::size_t b, const robstride::Frame& frame) {
   }
   stats.tx_failed.fetch_add(1, std::memory_order_relaxed);
   stats.last_errno.store(buses_[b].can.stats().last_errno, std::memory_order_relaxed);
-  buses_[b].fault_latched = true;
   return false;
 }
 
@@ -627,7 +647,7 @@ QuadSystem::return_type QuadSystem::write(const rclcpp::Time&, const rclcpp::Dur
   for (std::size_t i = 0; i < joints_.size(); ++i) {
     Joint& j = joints_[i];
     // 고장 난 버스는 다시 설정할 때까지 토크 명령을 받지 못한다. 버스가 살아나면 정지가 닿는다(14.7의 4).
-    // 송신이 실패하면 send()가 래치하므로, 같은 버스의 남은 모터는 이번 틱부터 정지를 받는다.
+    // 송신 실패는 래치하지 않으므로, 같은 버스의 남은 모터도 제 명령을 받는다.
     if (buses_[j.bus].fault_latched) {
       send(j.bus, robstride::encode_stop(j.motor_id));
       continue;

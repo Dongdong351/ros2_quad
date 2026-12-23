@@ -42,7 +42,7 @@ int CanBus::open(const char* interface_name) noexcept {
 
   const int fd = ::socket(PF_CAN, SOCK_RAW | SOCK_NONBLOCK | SOCK_CLOEXEC, CAN_RAW);
   if (fd < 0) return fail(errno);
-  // 버스 오류도 프레임으로 받는다. read()가 그 버스의 fault를 올린다(DESIGN 14.2).
+  // 버스 오류도 프레임으로 받는다. read()가 세고, bus-off면 그 버스의 fault를 올린다(DESIGN 14.2).
   const can_err_mask_t err_mask = CAN_ERR_MASK;
   sockaddr_can addr{};
   addr.can_family = AF_CAN;
