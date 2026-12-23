@@ -6,6 +6,7 @@ Usage: map_viewer.py [--bind IP] [--port 8768] [--maps DIR] [--goals]
            quad_bringup tp_bridge.launch.py (twist_mux) runs and the controller is in WALK.
            The TP app or dashboard joystick always overrides Nav2.
            Anyone who can open this page can then move the robot, so it is off unless asked for.
+  "지나간 경로 지우기" on the live page (POST /api/clear_path) clears the drawn trail and distance; works without --goals.
        map_viewer.py --self-test
 Start it with scripts/map_viewer.sh: it sources the ROS environment (scripts/env.sh, domain 7) and runs on the SLAM CPUs.
 Saved maps work without ROS; the live view needs rclpy and is reported as unavailable otherwise.
@@ -189,6 +190,11 @@ class LiveMap:
                 self.path_m += 0 if step == math.inf else step
                 self.path.append(xyz)
 
+    def clear_path(self):
+        with self.lock:
+            self.path.clear()
+            self.path_m = 0.0
+
     def points(self, name):
         with self.lock:
             if name not in self.clouds:
@@ -345,7 +351,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         live = self.live
         # The custom header makes a browser refuse this request from any other website (no CORS answer here).
-        if not isinstance(live, LiveMap) or live.send_goal is None or self.headers.get("X-Map-Viewer") != "1":
+        if not isinstance(live, LiveMap) or self.headers.get("X-Map-Viewer") != "1":
+            return self.send_error(403)
+        if self.path == "/api/clear_path":  # only the drawn trail: sends nothing to the robot, so no --goals needed
+            live.clear_path()
+            return self.json_response({})
+        if live.send_goal is None:
             return self.send_error(403)
         try:
             if self.path == "/api/cancel":
@@ -405,6 +416,13 @@ def self_test():
         live.on_pose(pose(x))
     state = live.state()
     assert state["path"] == [[0, 0, 0], [1, 0, 0], [2, 0, 0]] and state["path_m"] == 2.0, state
+    live.clear_path()
+    assert live.state()["path"] == [] and live.state()["path_m"] == 0
+    live.on_pose(pose(5.0))  # starts a new path: no jump from the old last point
+    state = live.state()
+    assert state["path"] == [[5, 0, 0]] and state["path_m"] == 0, state
+    live.on_pose(pose(6.0))
+    assert live.state()["path_m"] == 1.0
     live.pose = (live.pose[0] - 6.0, live.pose[1])  # pretend GLIM restarted after a 6 s gap
     live.clouds["map"] = (live.pose[0] - 1.0, *live.clouds["map"][1:])
     live.on_pose(pose(9.0))

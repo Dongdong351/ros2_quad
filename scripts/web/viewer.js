@@ -351,6 +351,7 @@ function showLive(state) {
   const signal = (node, status, label) => { node.dataset.state = status; node.textContent = label; };
   signal(el("connection"), "ok", "Jetson 연결됨");
   const note = el("live-note");
+  el("clear-path").hidden = !state.available;
   if (!state.available) {
     signal(el("live-status"), "lost", "사용 불가");
     note.hidden = false;
@@ -498,6 +499,14 @@ el("goal-send").addEventListener("click", async () => {
 el("goal-drop").addEventListener("click", () => setAim(null));
 el("goal-mode").addEventListener("change", () => { if (!el("goal-mode").checked) setAim(null); });
 el("goal-cancel").addEventListener("click", () => { setAim(null); post("/api/cancel"); });
+// Works without --goals: it only clears the trail the server keeps. The next poll redraws from the new path.
+el("clear-path").addEventListener("click", async () => {
+  const reply = await post("/api/clear_path").catch(() => null);
+  if (!reply?.ok || mode !== "live") return;
+  setPath("live", []);
+  el("live-path").textContent = "0.00 m";
+  redraw();
+});
 canvas.addEventListener("pointermove", (event) => {
   if (!drag) return;
   const dx = event.clientX - drag.x;
