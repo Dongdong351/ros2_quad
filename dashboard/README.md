@@ -28,7 +28,7 @@ cd ~/ros2_quad/dashboard && npm ci && npm run build        # 그다음
 먼저 `ros2 launch quad_bringup tp_bridge.launch.py`가 떠 있어야 한다(README 10.7).
 
 ```bash
-python3 -m http.server 8080 --directory ~/ros2_quad/dashboard/dist
+python3 -m http.server 8080 --directory ~/ros2_quad/dashboard/dist   # bringup.launch.py를 쓰면 자동으로 뜬다(dashboard:=false로 끔)
 ```
 
 브라우저에서 `http://<Jetson IP>:8080`을 연다.

@@ -327,10 +327,10 @@ ros2 launch quad_bringup tp_bridge.launch.py
 
 ### 10.9 한 번에 켜기 (기본 bringup)
 
-10.3, 10.7, 카메라, LiDAR 드라이버를 launch 하나로 켠다. 10.1의 규칙은 같다(ssh 터미널, 전경).
+10.3, 10.7, 카메라, LiDAR 드라이버, 대시보드 화면을 launch 하나로 켠다. 10.1의 규칙은 같다(ssh 터미널, 전경).
 
 ```bash
-ros2 launch quad_bringup bringup.launch.py                # 모터 켬, 제어기, TP 브리지, 카메라, LiDAR
+ros2 launch quad_bringup bringup.launch.py                # 모터 켬, 제어기, TP 브리지, 카메라, LiDAR, 대시보드
 ros2 launch quad_bringup bringup.launch.py motors:=false  # 검사만 한다. 모터는 꺼진 채다
 ```
 
@@ -340,6 +340,7 @@ ros2 launch quad_bringup bringup.launch.py motors:=false  # 검사만 한다. �
 | `tp` | `true` | rosbridge와 `twist_mux`(10.7) |
 | `camera` | `true` | RealSense와 압축 릴레이(`quad_camera`) |
 | `lidar` | `true` | Livox 드라이버(`/livox/lidar`, `/livox/imu`). SLAM은 켜지 않는다 |
+| `dashboard` | `true` | 대시보드 화면 서버(포트 8080, `dashboard/dist`). 브라우저에서 `http://<Jetson IP>:8080`. 먼저 `dashboard/README.md`대로 빌드해 둔다 |
 
 - `robot.launch.py`의 인자(`bus_fl:=can2`, `imu_device:=...`)는 그대로 줄 수 있다.
 - Ctrl+C 한 번으로 전부 꺼진다. 모터도 꺼진다. 로봇을 앉힌 뒤에 누른다(10.4).
