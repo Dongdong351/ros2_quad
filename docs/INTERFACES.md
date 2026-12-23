@@ -57,8 +57,8 @@ Chungmin and Tuan fill this in. For now it only has what is in `docs/ARCHITECTUR
 | Person following velocity output | topic · TBD | TBD | Following Server | `twist_mux` | Name TBD |
 | Gesture stop lock | topic · TBD | TBD | gesture recognition | `twist_mux` | Name and type TBD (ARCHITECTURE section 8, item 8) |
 | VLN goal | action or topic · TBD | per request | VLN | Nav2 | |
-| Camera image | topic · `sensor_msgs/Image` | TBD | RealSense driver | person tracking, gesture, VLN | Name TBD. The test dashboard (`dashboard/`) reads `/camera/color/image_raw/compressed` (`sensor_msgs/CompressedImage`, from `realsense2_camera` node `/camera`) through rosbridge |
-| Depth image | topic · `sensor_msgs/Image` + `sensor_msgs/CameraInfo` | 15 Hz | RealSense driver (`/camera`) | Nav2 obstacle layers (`quad_navigation` `depth_obstacles.launch.py`) | `/camera/depth/image_rect_raw` (640x480, 16UC1 mm, frame `camera_depth_optical_frame`) and `/camera/depth/camera_info`. Not used for the 3D map |
+| Camera image | topic · `sensor_msgs/Image` | TBD | RealSense driver | person tracking, gesture, VLN | Name TBD. The test dashboard (`dashboard/`) reads `/camera/color/image_raw/compressed` (`sensor_msgs/CompressedImage`, JPEG, from the relay node in `quad_camera`) through rosbridge. Start: `ros2 launch quad_camera camera.launch.py` |
+| Depth image | topic · `sensor_msgs/Image` + `sensor_msgs/CameraInfo` | 15 Hz | RealSense driver (`/camera`) | Nav2 obstacle layers (`quad_navigation` `depth_obstacles.launch.py`) | `/camera/depth/image_rect_raw` (640x480, 16UC1 mm, frame `camera_depth_optical_frame`) and `/camera/depth/camera_info`. QoS: reliable, volatile (`depth_qos: DEFAULT` in `quad_camera` `camera.launch.py`). Not used for the 3D map |
 | `camera → camera_link` | TF (fixed) | — | `robot_state_publisher` (`quad_description`) | Nav2, vision | Hangs the driver's `camera_link → camera_depth_frame → ...` on the robot. Zero offset from the CAD `camera` link, not calibrated |
 | Point cloud | topic · `sensor_msgs/PointCloud2` | TBD | Livox driver | SLAM | Name TBD |
 

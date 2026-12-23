@@ -33,7 +33,7 @@ You may change another person's package. Before you do, the AI tells the user: "
 |---|---|
 | `quad_core`, `quad_policy`, `quad_controller`, `quad_hardware`, `quad_sim`, `quad_power_bridge` | Dongwan (control) |
 | `quad_slam`, `quad_navigation` (moved from `~/chung/ros2_ws` on 2026-12-22). LiDAR and IMU drivers (coming later) | Chungmin (SLAM, SW) |
-| Camera, person tracking, gesture, VLN (coming later) | Tuan (VLN, vision) |
+| `quad_camera` (RealSense launch and compressed relay, moved from `~/yuil_dog_camera_ws` on 2026-12-23). Person tracking, gesture, VLN (coming later) | Tuan (VLN, vision) |
 | `quad_msgs`, `quad_description`, `quad_bringup` | Shared. If you change them, tell the other owners |
 | `dashboard/` (test web dashboard, not a ROS package) | Chungmin |
 
