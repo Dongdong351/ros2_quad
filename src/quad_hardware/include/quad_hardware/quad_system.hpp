@@ -33,11 +33,11 @@ class QuadSystem : public hardware_interface::SystemInterface {
     std::atomic<uint64_t> rx_frames{};       // 꺼낸 29비트 데이터 프레임
     std::atomic<uint64_t> rx_invalid{};      // 표준 ID·RTR(CanBus가 버림), 해석 실패, 쓰지 않는 유형
     std::atomic<uint64_t> rx_unknown_motor{};  // 이 버스에 없는 모터 id의 유형 2·21
-    std::atomic<uint64_t> rx_error_frames{};  // 오류 프레임. bus-off(CAN_ERR_BUSOFF)만 버스 고장을 래치한다
+    std::atomic<uint64_t> rx_error_frames{};  // 오류 프레임. bus-off(CAN_ERR_BUSOFF)만 버스 고장이다
     std::atomic<uint32_t> last_error_class{};  // 마지막 오류 프레임의 클래스 비트(CAN_ERR_*). 0이면 없음
     std::atomic<uint64_t> host_commands{};   // 우리가 보내지 않은 호스트 명령(HW-20). 설정·활성화는 거부한다
     std::atomic<uint64_t> tx_frames{};
-    std::atomic<uint64_t> tx_failed{};       // 송신 실패. 세기만 하고 래치하지 않는다(2026-12-23)
+    std::atomic<uint64_t> tx_failed{};       // 송신 실패. 세기만 하고 버스 고장으로 보지 않는다(2026-12-23)
     std::atomic<uint64_t> read_capped{};     // 상한에 걸려 남기고 돌아온 틱 수
     std::atomic<int> last_errno{};           // 0이면 없음
   };
@@ -92,7 +92,7 @@ class QuadSystem : public hardware_interface::SystemInterface {
     std::string interface;  // can2 등
     CanBus can;
     hardware_interface::StateInterface::SharedPtr fault;
-    bool fault_latched{};   // 다시 설정할 때까지 유지(DESIGN 14.7)
+    bool faulted{};         // bus-off·읽기 오류로 서고, 다음 틱부터 이 버스의 모터가 답하면 풀린다(DESIGN 14.7)
     std::array<int16_t, 256> joint_of_motor{};  // 모터 id → 관절 색인, 없으면 -1
   };
 
@@ -100,7 +100,7 @@ class QuadSystem : public hardware_interface::SystemInterface {
 
   void close_buses();
   void reset_state();
-  void receive(Bus& bus, BusStats& stats, const robstride::Frame& frame);
+  bool receive(Bus& bus, BusStats& stats, const robstride::Frame& frame);
   int drain_bus(std::size_t bus, int max_frames);
   void publish(bool wait);
   bool send(std::size_t bus, const robstride::Frame& frame);

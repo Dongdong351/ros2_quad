@@ -282,7 +282,8 @@ QuadSystem::CallbackReturn QuadSystem::on_activate(const rclcpp_lifecycle::State
   drain();
   if (!intruders().empty()) return refuse("설정 뒤 다른 프로세스의 명령을 봤다(HW-20). " + intruders());
   for (const Bus& b : buses_)
-    if (b.fault_latched) return refuse(b.name + "(" + b.interface + ")에 버스 고장이 래치되어 있다. 다시 설정해야 한다");
+    if (b.faulted)
+      return refuse(b.name + "(" + b.interface + ")에 버스 고장이 있다. 그 버스의 모터가 다시 응답하거나 다시 설정해야 한다");
 
   // HW-13 기계 한계 검사는 넣지 않는다. 실측 한계(W-1)가 없어 실기체에서 켜지 않기로 했다.
 
@@ -365,19 +366,19 @@ void QuadSystem::turn_off() {
   enabled_ = false;
   if (!not_reset.empty())
     RCLCPP_ERROR(get_logger(), "정지 확인 실패(응답 없음 또는 Reset이 아님). canTimeout에 맡긴다:%s", not_reset.c_str());
-  // 어느 조건이 버스를 래치했는지 알 수 있게 버스 계수(init 뒤 누적)를 남긴다. 켠 뒤 끄는 길은 모두 여기를 지난다.
+  // 어느 조건이 버스 고장을 냈는지 알 수 있게 버스 계수(init 뒤 누적)를 남긴다. 켠 뒤 끄는 길은 모두 여기를 지난다.
   for (std::size_t b = 0; b < buses_.size(); ++b) {
     const BusStats& s = bus_stats_[b];
-    const bool bad = s.tx_failed.load() != 0 || s.rx_error_frames.load() != 0 || buses_[b].fault_latched;
+    const bool bad = s.tx_failed.load() != 0 || s.rx_error_frames.load() != 0 || buses_[b].faulted;
     char text[256];
     std::snprintf(text, sizeof(text),
                   "버스 %s(%s): tx_frames %llu, tx_failed %llu, rx_frames %llu, rx_error_frames %llu, "
-                  "last_error_class 0x%08X, last_errno %d, fault_latched %d",
+                  "last_error_class 0x%08X, last_errno %d, faulted %d",
                   buses_[b].name.c_str(), buses_[b].interface.c_str(),
                   static_cast<unsigned long long>(s.tx_frames.load()), static_cast<unsigned long long>(s.tx_failed.load()),
                   static_cast<unsigned long long>(s.rx_frames.load()),
                   static_cast<unsigned long long>(s.rx_error_frames.load()), s.last_error_class.load(),
-                  s.last_errno.load(), buses_[b].fault_latched ? 1 : 0);
+                  s.last_errno.load(), buses_[b].faulted ? 1 : 0);
     if (bad) RCLCPP_WARN(get_logger(), "%s", text);
     else RCLCPP_INFO(get_logger(), "%s", text);
   }
@@ -496,7 +497,7 @@ void QuadSystem::reset_state() {
     for (int k = 0; k < kNumStates; ++k) std::ignore = j.state[k]->set_value(j.value[k], true);
   }
   for (auto& b : buses_) {
-    b.fault_latched = false;
+    b.faulted = false;
     std::ignore = b.fault->set_value(0.0, true);
   }
   imu_value_.fill(kNaN);
@@ -505,21 +506,22 @@ void QuadSystem::reset_state() {
   for (std::size_t k = 0; k < imu_.size(); ++k) std::ignore = imu_[k]->set_value(imu_value_[k], true);
 }
 
-void QuadSystem::receive(Bus& bus, BusStats& stats, const robstride::Frame& f) {
+// 이 버스의 모터에게서 온 피드백(유형 2)을 반영했으면 참. 버스 고장을 푸는 근거다.
+bool QuadSystem::receive(Bus& bus, BusStats& stats, const robstride::Frame& f) {
   using robstride::CommType;
   if (robstride::is_host_command(f.id)) {
     stats.host_commands.fetch_add(1, std::memory_order_relaxed);
-    return;
+    return false;
   }
   const CommType type = robstride::comm_type(f.id);
   if (type != CommType::Feedback && type != CommType::FaultReport && type != CommType::ParamRead) {
     stats.rx_invalid.fetch_add(1, std::memory_order_relaxed);
-    return;
+    return false;
   }
   const int16_t index = bus.joint_of_motor[robstride::source_motor_id(f.id)];
   if (index < 0) {
     stats.rx_unknown_motor.fetch_add(1, std::memory_order_relaxed);
-    return;
+    return false;
   }
   Joint& j = joints_[index];
   JointStats& js = joint_stats_[index];
@@ -528,7 +530,7 @@ void QuadSystem::receive(Bus& bus, BusStats& stats, const robstride::Frame& f) {
     robstride::Feedback fb;
     if (robstride::decode_feedback(f, j.model, fb) != robstride::DecodeStatus::Ok) {
       stats.rx_invalid.fetch_add(1, std::memory_order_relaxed);
-      return;
+      return false;
     }
     j.value[kPosition] = fb.position;
     j.value[kVelocity] = fb.velocity;
@@ -538,23 +540,23 @@ void QuadSystem::receive(Bus& bus, BusStats& stats, const robstride::Frame& f) {
     j.feedback_fault = fb.fault_bits;
     j.fresh = true;
     js.feedback.fetch_add(1, std::memory_order_relaxed);
-    return;
+    return true;
   }
   if (type == CommType::ParamRead) {  // 설정의 canTimeout 확인(SAF-26). 다른 인덱스는 묻지 않으므로 버린다
     robstride::ParamReadReply reply;
     if (robstride::decode_param_read(f, reply) != robstride::DecodeStatus::Ok ||
         reply.index != robstride::kParamCanTimeout) {
       stats.rx_invalid.fetch_add(1, std::memory_order_relaxed);
-      return;
+      return false;
     }
     j.can_timeout = reply;
     ++j.can_timeout_replies;
-    return;
+    return false;
   }
   robstride::FaultReport report;
   if (robstride::decode_fault_report(f, report) != robstride::DecodeStatus::Ok) {
     stats.rx_invalid.fetch_add(1, std::memory_order_relaxed);
-    return;
+    return false;
   }
   // 경고(무릎 상시 경고 0x20000000 포함)는 고장이 아니다(HW-08, HW-19). 다음 작업의 /diagnostics가 낸다.
   if (report.warnings != 0) {
@@ -566,6 +568,7 @@ void QuadSystem::receive(Bus& bus, BusStats& stats, const robstride::Frame& f) {
     js.last_faults.store(report.faults, std::memory_order_relaxed);
     js.fault_reports.fetch_add(1, std::memory_order_relaxed);
   }
+  return false;
 }
 
 // DESIGN 14.2. 할당, 잠금 대기, 로그, 예외가 없다. 오류를 돌려주지 않는다(HW-17).
@@ -597,25 +600,29 @@ int QuadSystem::drain_bus(std::size_t b, int max_frames) {
   BusStats& stats = bus_stats_[b];
   robstride::Frame f;
   int n = 0;
+  bool fault = false, answered = false;
   for (; n < max_frames; ++n) {
     const RxStatus s = bus.can.receive(f);
     if (s == RxStatus::Empty) break;
     if (s == RxStatus::Frame) {
       stats.rx_frames.fetch_add(1, std::memory_order_relaxed);
-      receive(bus, stats, f);
+      answered = receive(bus, stats, f) || answered;
     } else if (s == RxStatus::Invalid) {
       stats.rx_invalid.fetch_add(1, std::memory_order_relaxed);
     } else if (s == RxStatus::ErrorFrame) {
-      // CRC 같은 복구되는 오류는 CAN이 스스로 재전송하므로 세기만 한다. bus-off만 래치한다(2026-12-23).
+      // CRC 같은 복구되는 오류는 CAN이 스스로 재전송하므로 세기만 한다. bus-off만 버스 고장이다(2026-12-23).
       stats.rx_error_frames.fetch_add(1, std::memory_order_relaxed);
       stats.last_error_class.store(f.id, std::memory_order_relaxed);
-      if (f.id & CAN_ERR_BUSOFF) bus.fault_latched = true;
+      if (f.id & CAN_ERR_BUSOFF) fault = true;
     } else {  // SocketError: 같은 오류가 되풀이되므로 그만 읽는다
       stats.last_errno.store(bus.can.stats().last_errno, std::memory_order_relaxed);
-      bus.fault_latched = true;
+      fault = true;
       break;
     }
   }
+  // 고장이 난 틱에는 피드백이 와도 고장을 유지해 제어기가 반드시 본다. 다음 틱부터 모터가 답하면 푼다(DESIGN 14.7).
+  if (fault) bus.faulted = true;
+  else if (answered) bus.faulted = false;
   return n;
 }
 
@@ -625,11 +632,11 @@ void QuadSystem::publish(bool wait) {
     j.value[kFault] = (j.feedback_fault & 0x3F) | (j.report_fault ? kReportFaultBit : 0);
     for (int k = 0; k < kNumStates; ++k) std::ignore = j.state[k]->set_value(j.value[k], wait);
   }
-  for (auto& b : buses_) std::ignore = b.fault->set_value(b.fault_latched ? 1.0 : 0.0, wait);
+  for (auto& b : buses_) std::ignore = b.fault->set_value(b.faulted ? 1.0 : 0.0, wait);
   for (std::size_t k = 0; k < imu_.size(); ++k) std::ignore = imu_[k]->set_value(imu_value_[k], wait);
 }
 
-// 플러그인의 유일한 송신 지점. 실패는 세기만 하고 래치하지 않는다(DESIGN 14.3, 2026-12-23). 모터를 정말 잃으면
+// 플러그인의 유일한 송신 지점. 실패는 세기만 하고 버스 고장으로 보지 않는다(DESIGN 14.3, 2026-12-23). 모터를 정말 잃으면
 // 피드백 age가 잡는다(quad_core JOINT_FEEDBACK_LOST). 설정·활성화는 false를 보고 거부한다. 할당·로그 없음.
 bool QuadSystem::send(std::size_t b, const robstride::Frame& frame) {
   BusStats& stats = bus_stats_[b];
@@ -642,16 +649,11 @@ bool QuadSystem::send(std::size_t b, const robstride::Frame& frame) {
   return false;
 }
 
-// DESIGN 14.3, 14.7. 내는 프레임은 유형 1과 유형 4(고장 해제 없음)뿐이다(HW-09).
+// DESIGN 14.3, 14.7. 내는 프레임은 유형 1뿐이다(HW-09).
 QuadSystem::return_type QuadSystem::write(const rclcpp::Time&, const rclcpp::Duration&) {
   for (std::size_t i = 0; i < joints_.size(); ++i) {
     Joint& j = joints_[i];
-    // 고장 난 버스는 다시 설정할 때까지 토크 명령을 받지 못한다. 버스가 살아나면 정지가 닿는다(14.7의 4).
-    // 송신 실패는 래치하지 않으므로, 같은 버스의 남은 모터도 제 명령을 받는다.
-    if (buses_[j.bus].fault_latched) {
-      send(j.bus, robstride::encode_stop(j.motor_id));
-      continue;
-    }
+    // 고장 난 버스도 제어기 명령을 그대로 받는다. quad_core가 Error(CAN_BUS_ERROR)라 관절별 kd의 댐핑이다. 끄지 않는다(14.7의 4).
     // 핸들을 못 읽은 값은 NaN으로 두어 댐핑으로 간다.
     const auto cmd = [&](int k) { return j.command[k]->get_optional<double>().value_or(kNaN); };
     robstride::Frame frame;
