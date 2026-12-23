@@ -3,7 +3,7 @@
 # adds exactly 6 packages (libmetis5, libgtsam-notbb-dev 4.3.0, libgtsam-points-dev 1.2.2, libiridescence-dev 1.1.3,
 # ros-jazzy-glim 1.2.2, ros-jazzy-glim-ros 1.2.2), removes/upgrades nothing, overwrites no existing file.
 # Libraries land in /usr/local/lib; ros-jazzy-gtsam 4.2 (rtabmap) stays untouched in /opt/ros/jazzy.
-# NOT installed: any *-cuda* variant, Livox SDK/driver (reused from ~/robot_ws).
+# NOT installed: any *-cuda* variant, Livox SDK2 (already in /usr/local), Livox driver (quad.repos).
 set -euo pipefail
 # PPA setup: "Manually setup PPA" from https://github.com/koide3/glim/blob/master/docs/installation.md
 # (the upstream libboost-all-dev / libglfw3-dev / libmetis-dev line is for source builds and is skipped).

@@ -1,0 +1,15 @@
+# External packages built from source in this workspace, at fixed versions (AGENTS.md: use the original repo at a
+# fixed version, do not copy the source into this repo). Fetch into src/external/ with scripts/fetch_external.sh.
+repositories:
+  external/lidar_localization_ros2:   # saved-map localization (scripts/run_localization.sh)
+    type: git
+    url: https://github.com/rsasaki0109/lidar_localization_ros2.git
+    version: 360d7921f68ffa986782adaa490e1b2e9e521f68
+  external/ndt_omp_ros2:              # NDT matching, needed by lidar_localization_ros2
+    type: git
+    url: https://github.com/rsasaki0109/ndt_omp_ros2.git
+    version: f8baeefe5cb8d4b3c379618cc4c6da5b28c12990
+  external/livox_ros_driver2:         # MID-360S driver. Needs Livox SDK2 in /usr/local (docs/slam/DEPENDENCIES.md)
+    type: git
+    url: https://github.com/Livox-SDK/livox_ros_driver2.git
+    version: 4a1def929e5b59c7a8122d19fce6efba581ce9f7

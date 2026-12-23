@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Usage: run_localization.sh <map_dir|map.ply> [lidar_height_m]
+# Localize on a saved 3D map (no new mapping): Livox driver + URDF TF, GLIM as odometry only, and
+# lidar_localization_ros2 (src/external, quad.repos) searching/tracking the robot in the map.
+# TF: map -(localizer)-> glim_map -(GLIM)-> odom -(GLIM)-> base_link.  Ctrl+C stops everything.
+set -eo pipefail
+map="${1:?usage: $0 <map_dir|map.ply> [lidar_height_m]}"
+[[ -d "$map" ]] && map="${map%/}/map.ply"
+[[ -f "$map" ]] || { echo "no map file: $map" >&2; exit 1; }
+height="${2:-0.45}"   # LiDAR height above the floor when starting: about 0.45 standing, 0.13 lying
+
+source "$(dirname "$0")/env.sh"
+
+# Same GLIM config as mapping, with mapping off (odometry only) and its "map" frame renamed so the
+# localizer can own the real map frame.
+tmp="$(mktemp -d)"
+cp -r "$WS/src/quad_slam/config/glim/." "$tmp/"
+sed -i -E 's/"enable_(local|global)_mapping": true/"enable_\1_mapping": false/; s/"map_frame_id": "map"/"map_frame_id": "glim_map"/' "$tmp/config_ros.json"
+if grep -q '_mapping": true' "$tmp/config_ros.json" || ! grep -q '"map_frame_id": "glim_map"' "$tmp/config_ros.json"; then
+    echo "could not switch the GLIM config to odometry-only; check config_ros.json" >&2; exit 1
+fi
+
+pids=()
+cleanup() { kill -INT "${pids[@]}" 2>/dev/null || true; wait 2>/dev/null || true; rm -rf "$tmp"; }
+trap cleanup EXIT
+
+# Next to bringup.launch.py the LiDAR driver and robot_state_publisher already run: start only what is missing.
+sensor_args=()
+pgrep -f livox_ros_driver2_node >/dev/null && sensor_args+=(start_driver:=false)
+pgrep -f robot_state_publisher >/dev/null && sensor_args+=(start_description:=false)
+taskset -c "$SLAM_CPUS" ros2 launch quad_slam sensors.launch.py "${sensor_args[@]}" > "$tmp/sensors.log" 2>&1 &
+pids+=($!)
+sleep 8   # driver up before GLIM starts its 3 s IMU initialization (keep the robot still)
+LD_LIBRARY_PATH="$GLIM_LIB_PATH:$LD_LIBRARY_PATH" OMP_NUM_THREADS=3 taskset -c "$SLAM_CPUS" \
+    ros2 run glim_ros glim_rosnode --ros-args -r __node:=glim_ros \
+    -p config_path:="$tmp" -p dump_path:="$tmp/dump" > "$tmp/glim.log" 2>&1 &
+pids+=($!)
+# /odom for Nav2 (scripts/run_nav2.sh), same bridge as mapping.
+taskset -c "$SLAM_CPUS" ros2 run quad_slam odom_bridge --ros-args -r __node:=odom_bridge \
+    -r glim_odom:=/glim_ros/odom -r odom:=/odom > "$tmp/odom_bridge.log" 2>&1 &
+pids+=($!)
+sleep 8
+
+cd "$tmp"
+# The --global-* options are the package's settings for a LiDAR mounted near obstacle height.
+taskset -c "$SLAM_CPUS" ros2 run lidar_localization_ros2 quickstart.py --map "$map" \
+    --profile mid360 --no-rviz --cloud-topic /livox/lidar --imu-topic /livox/imu \
+    --lidar-frame livox_frame --imu-frame livox_imu --base-frame base_link --odom-frame glim_map \
+    --odom-tf-prediction --no-publish-lidar-tf --sensor-height "$height" \
+    --occupancy-inflate-radius-m 0.2 --global-z-min 0.0 --global-max-scan-points 1024 \
+    --global-max-candidates 16 --refine-global-candidates

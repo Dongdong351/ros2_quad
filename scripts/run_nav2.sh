@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Start Nav2 on the running SLAM (scripts/run_mapping.sh) or on saved-map localization
-# (~/chung/lidarloc_ws/run_localization.sh); one of them must already be up. Extra args go to the launch file.
+# (scripts/run_localization.sh); one of them must already be up. Extra args go to the launch file.
 # Velocity goes to /cmd_vel_nav. The robot walks only when tp_bridge.launch.py (twist_mux) runs and the controller
 # is in WALK; the TP app always overrides Nav2 (docs/INTERFACES.md).
 # All Nav2 processes inherit the SLAM CPU set, so they never run on the RT control cores.

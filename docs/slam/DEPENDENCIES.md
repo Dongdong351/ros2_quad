@@ -36,12 +36,21 @@ GLIM_PREFIX=$GLIM_PREFIX ./scripts/run_mapping.sh     # 또는 replay_bag.sh
 
 | 구성 | 위치 | 버전 | 라이선스 |
 |---|---|---|---|
-| livox_ros_driver2 | `~/robot_ws/install/livox_ros_driver2` (`scripts/env.sh`에서 이 패키지만 underlay) | `4a1def929e5b` (github.com/Livox-SDK/livox_ros_driver2). 로컬 수정 `config/MID360s_config.json`(IP), `launch_ROS2/msg_MID360s_launch.py`는 신규 WS에서 사용하지 않음 | MIT |
 | Livox SDK2 | `/usr/local/lib/liblivox_lidar_sdk_shared.so` (`~/Livox-SDK2`) | `08f523c930b2` | MIT |
 | ROS 2 Jazzy 패키지 | robot_state_publisher, xacro, tf2_ros, tf2_eigen, nav_msgs, diagnostic_msgs, rosbag2 + mcap, rviz2 | 설치되어 있음 | Apache-2.0 / BSD |
 | Python | numpy, psutil (benchmark), rosbag2_py | 설치되어 있음 | BSD |
 
-재현용 목록은 `yuil_dog.repos`에 있습니다.
+### 소스로 빌드하는 외부 패키지 (`quad.repos`)
+
+`scripts/fetch_external.sh`가 아래 버전을 `src/external/`에 받습니다. 소스는 git에 올리지 않고 버전만 `quad.repos`에 고정합니다. 원본은 수정하지 않습니다. `scripts/build.sh`가 함께 빌드합니다 (빌드 옵션은 `colcon.meta`).
+
+| 패키지 | 버전 | 용도 | 라이선스 |
+|---|---|---|---|
+| lidar_localization_ros2 | `360d792` (github.com/rsasaki0109/lidar_localization_ros2) | 저장 지도 위 위치 추정 (`scripts/run_localization.sh`) | BSD-2-Clause |
+| ndt_omp_ros2 | `f8baeef` (github.com/rsasaki0109/ndt_omp_ros2) | NDT 정합. lidar_localization_ros2가 쓴다 | BSD-2-Clause |
+| livox_ros_driver2 | `4a1def9` (github.com/Livox-SDK/livox_ros_driver2) | MID-360S 드라이버. Livox SDK2가 `/usr/local`에 있어야 한다. LiDAR 설정은 `quad_slam/config/livox/`의 것을 쓴다 | MIT |
+
+2026-12-23 이전에는 `~/chung/lidarloc_ws`와 `~/robot_ws`의 빌드를 썼습니다. 같은 커밋입니다.
 
 ## 3. 신규 패키지 (이 WS)
 

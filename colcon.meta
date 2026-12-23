@@ -1,0 +1,7 @@
+{
+  "names": {
+    "livox_ros_driver2": {"cmake-args": ["-DROS_EDITION=ROS2", "-DDISTRO_ROS=jazzy", "-DCMAKE_BUILD_TYPE=Release"]},
+    "lidar_localization_ros2": {"cmake-args": ["-DCMAKE_BUILD_TYPE=Release"]},
+    "ndt_omp_ros2": {"cmake-args": ["-DCMAKE_BUILD_TYPE=Release"]}
+  }
+}

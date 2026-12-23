@@ -8,7 +8,7 @@
 바닥 위 BAND 높이 구간에 점이 있는 칸은 장애물, 바닥 점만 있는 칸은 빈 공간, 나머지는 미확인이다.
 바닥 높이는 1 m 타일마다 따로 잡는다(지도가 멀리서 5~15 cm 기울어 전역 상수 하나로는 먼 바닥이 장애물로 찍힌다).
 
-저장 지도 위치 추정(lidarloc_ws/run_localization.sh) 중에는 /map_3d 대신 위치 추정기가 불러온 /initial_map을 쓰고,
+저장 지도 위치 추정(scripts/run_localization.sh) 중에는 /map_3d 대신 위치 추정기가 불러온 /initial_map을 쓰고,
 GLIM 자체 좌표(glim_map)로 나오는 스캔을 TF로 map 좌표로 옮긴 뒤 같은 처리를 한다.
 
   grid_map_node.py                      ROS 노드로 실행

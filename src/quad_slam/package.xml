@@ -16,6 +16,6 @@
   <exec_depend>robot_state_publisher</exec_depend>
   <exec_depend>xacro</exec_depend>
   <exec_depend>rviz2</exec_depend>
-  <!-- External, not built here: glim_ros (koide3 PPA, ros-jazzy-glim-ros), livox_ros_driver2 (~/robot_ws). -->
+  <!-- External, not built here: glim_ros (koide3 PPA, ros-jazzy-glim-ros), livox_ros_driver2 (src/external, quad.repos). -->
   <export><build_type>ament_cmake</build_type></export>
 </package>

@@ -36,7 +36,7 @@ ASSETS = {
     "/style.css": ("style.css", "text/css; charset=utf-8"),
 }
 LIVE_TOPICS = {"map": "/map_3d", "scan": "/glim_ros/aligned_points_corrected", "pose": "/glim_ros/lidar_pose_corrected"}
-# Localizing on a saved map (lidarloc_ws/run_localization.sh): the localizer publishes the map it loaded and
+# Localizing on a saved map (scripts/run_localization.sh): the localizer publishes the map it loaded and
 # where GLIM's own frame sits in it, so GLIM's pose and scan are moved into the map frame before drawing.
 LOCALIZATION_MAP_TOPIC, LOCAL_FRAME = "/initial_map", "glim_map"
 # Shown when present: the localizer's own status line and the path Nav2 is following (map frame).
