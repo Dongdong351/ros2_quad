@@ -37,7 +37,11 @@ def control_node(context):
         # Configure (start-up checks) but do not activate: activation enables the 12 motors.
         parameters.append({"hardware_components_initial_state.inactive": ["quad"]})
     # Reads robot_description from the /robot_description topic.
-    nodes = [Node(package="controller_manager", executable="ros2_control_node", parameters=parameters, output="both")]
+    # lock_memory (robot.yaml) counts the whole address space against the memlock limit (1949 MB here), and glibc
+    # reserves 64 MB per malloc arena, about one per thread: 1867 MB locked for 331 MB really used, and the next
+    # thread failed with "Resource temporarily unavailable" (2026-12-23). 8 arenas: about 0.8 GB locked.
+    nodes = [Node(package="controller_manager", executable="ros2_control_node", parameters=parameters, output="both",
+                  additional_env={"MALLOC_ARENA_MAX": "8"})]
     if controller == "true":
         share = FindPackageShare("quad_bringup").perform(context)
         quad_core = f"{share}/config/quad_core.yaml"

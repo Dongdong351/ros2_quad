@@ -42,7 +42,7 @@
 
 ### 실시간 권한 (D3)
 
-- Jetson 커널은 실시간 커널이다(`6.8.12-1029-rt-tegra`, `/sys/kernel/realtime` = 1). memlock 한도는 약 1.9 GB로 이미 충분하다(`ulimit -l` = 1996556).
+- Jetson 커널은 실시간 커널이다(`6.8.12-1029-rt-tegra`, `/sys/kernel/realtime` = 1). memlock 한도는 약 1.9 GB다(`ulimit -l` = 1996556). 2026-12-23 정정: 충분하지 않았다. 제어 프로세스가 잠근 양이 1867 MB였고(실제 사용은 331 MB, 나머지는 할당기 예약 공간), 스레드가 늘자 `quad_controller` 준비가 "Resource temporarily unavailable"로 실패했다. `robot.launch.py`가 제어 프로세스에 `MALLOC_ARENA_MAX=8`을 준다. 한도 자체는 바꾸지 않았다.
 - 부족한 것은 `ulimit -r`(rtprio) = 0 하나다. 이대로면 `ros2_control_node`가 제어 스레드를 SCHED_FIFO 90(DESIGN 17절 `thread_priority: 90`)으로 올리지 못하고, RT-02에 따라 제어를 활성화하지 않는다.
 - 한도는 root만 고칠 수 있는 `/etc/security/limits.d/`에 있어서 **한 번만** sudo가 필요하다. 그 뒤 제어기는 sudo 없이 돈다(RT-03).
 - 예: `/etc/security/limits.d/99-realtime.conf`에 `yuilsw - rtprio 95` 한 줄. 다시 로그인해야 적용된다. 다른 프로세스의 동작은 바뀌지 않는다(쓸 수 있는 한도만 늘어난다).
