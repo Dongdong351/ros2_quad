@@ -16,8 +16,8 @@ set_target_properties(quad_hardware_protocol PROPERTIES POSITION_INDEPENDENT_COD
 target_include_directories(quad_hardware_protocol PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 
-# 실기체 진단 도구(절차서 2, 3, 4단계). ROS 의존 없음. ros2 run quad_hardware <이름>으로 돈다.
-add_library(quad_hardware_tools STATIC src/can_tools.cpp)
+# 실기체 진단 도구(절차서 2, 3, 4단계)와 can_watchdog. ROS 의존 없음. ros2 run quad_hardware <이름>으로 돈다.
+add_library(quad_hardware_tools STATIC src/can_tools.cpp src/can_watchdog.cpp)
 target_link_libraries(quad_hardware_tools quad_hardware_protocol)
 add_executable(can_listen src/can_listen_main.cpp)
 target_link_libraries(can_listen quad_hardware_tools)
@@ -25,7 +25,10 @@ add_executable(can_timeout_read src/can_timeout_read_main.cpp)
 target_link_libraries(can_timeout_read quad_hardware_tools)
 add_executable(joint_record src/joint_record_main.cpp)
 target_link_libraries(joint_record quad_hardware_tools)
-install(TARGETS can_listen can_timeout_read joint_record RUNTIME DESTINATION lib/${PROJECT_NAME})
+# 제어 프로세스가 죽어도 모터를 댐핑으로 둔다(DESIGN 14.8). robot.launch.py가 실기에서 같이 띄운다.
+add_executable(can_watchdog src/can_watchdog_main.cpp)
+target_link_libraries(can_watchdog quad_hardware_tools)
+install(TARGETS can_listen can_timeout_read joint_record can_watchdog RUNTIME DESTINATION lib/${PROJECT_NAME})
 
 # IMU 축·사원수 순서 확인 도구(IMU-05). ROS 의존 없음. CAN을 쓰지 않는다.
 add_library(quad_hardware_imu_monitor STATIC src/imu_monitor.cpp)
@@ -57,11 +60,13 @@ if(BUILD_TESTING)
   target_link_libraries(test_can_bus quad_hardware_protocol)
   ament_add_gtest(test_can_tools test/test_can_tools.cpp)
   target_link_libraries(test_can_tools quad_hardware_tools)
+  ament_add_gtest(test_can_watchdog test/test_can_watchdog.cpp)
+  target_link_libraries(test_can_watchdog quad_hardware_tools)
   ament_add_gtest(test_imu_monitor test/test_imu_monitor.cpp)
   target_link_libraries(test_imu_monitor quad_hardware_imu_monitor)
   # executor를 주지 않으므로 플러그인은 노드를 만들지 않는다. ROS 그래프에 나타나지 않는다.
   ament_add_gtest(test_quad_system test/test_quad_system.cpp)
-  target_link_libraries(test_quad_system quad_hardware)
+  target_link_libraries(test_quad_system quad_hardware quad_hardware_tools)  # tools: can_watchdog 같이 돌리기
 endif()
 
 ament_package()

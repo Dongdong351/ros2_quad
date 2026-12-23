@@ -7,14 +7,18 @@
 2. Motors on and the controller (imu_sensor_broadcaster, quad_controller with the s119d policy):
    ros2 launch quad_bringup robot.launch.py hardware_state:=active controller:=true
 
-Other arguments: bus_fl:=can2 bus_fr:=can3 bus_rl:=can4 bus_rr:=can5 imu_device:=/dev/iahrs
+With hardware_state:=active, can_watchdog (quad_hardware, DESIGN 14.8) also runs: if the control process stops
+commanding the motors for 100 ms, it resends that process's last damping commands, so the robot sinks slowly
+instead of going limp. can_watchdog:=false leaves it out.
+
+Other arguments: bus_fl:=can2 bus_fr:=can3 bus_rl:=can4 bus_rr:=can5 imu_device:=/dev/iahrs can_watchdog:=true
 """
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction
 from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
-from launch_ros.substitutions import FindPackageShare
+from launch_ros.substitutions import FindPackagePrefix, FindPackageShare
 
 BUSES = {"bus_fl": "can2", "bus_fr": "can3", "bus_rl": "can4", "bus_rr": "can5"}  # docs/HARDWARE.md
 
@@ -30,6 +34,9 @@ def control_node(context):
         # quad_controller claims command interfaces, which inactive hardware does not give: it would never activate.
         raise ValueError("controller:=true needs hardware_state:=active (the controller cannot run on inactive "
                          "hardware). Use: robot.launch.py hardware_state:=active controller:=true")
+    watchdog = LaunchConfiguration("can_watchdog").perform(context)
+    if watchdog not in ("true", "false"):
+        raise ValueError(f"can_watchdog must be true or false: {watchdog!r}")
     controllers = PathJoinSubstitution([FindPackageShare("quad_bringup"), "config", "controllers.yaml"])
     robot = PathJoinSubstitution([FindPackageShare("quad_bringup"), "config", "robot.yaml"])
     parameters = [controllers, robot]
@@ -42,6 +49,12 @@ def control_node(context):
     # thread failed with "Resource temporarily unavailable" (2026-12-23). 8 arenas: about 0.8 GB locked.
     nodes = [Node(package="controller_manager", executable="ros2_control_node", parameters=parameters, output="both",
                   additional_env={"MALLOC_ARENA_MAX": "8"})]
+    if state == "active" and watchdog == "true":
+        # Not a ROS node: Node would append --ros-args. It sends nothing until the motors have run for 500 ms.
+        prefix = FindPackagePrefix("quad_hardware").perform(context)
+        nodes.append(ExecuteProcess(cmd=[f"{prefix}/lib/quad_hardware/can_watchdog",
+                                         *[LaunchConfiguration(name).perform(context) for name in BUSES]],
+                                    name="can_watchdog", output="both"))
     if controller == "true":
         share = FindPackageShare("quad_bringup").perform(context)
         quad_core = f"{share}/config/quad_core.yaml"
@@ -98,6 +111,9 @@ def generate_launch_description():
                               description="inactive: start-up checks only, motors off. active: enable the motors"),
         DeclareLaunchArgument("controller", default_value="false",
                               description="true: also imu_sensor_broadcaster and quad_controller (needs hardware_state:=active)"),
+        DeclareLaunchArgument("can_watchdog", default_value="true",
+                              description="true: with hardware_state:=active, keep the motors damped if the control "
+                                          "process stops (DESIGN 14.8)"),
         # First: a bad argument stops the launch before any node starts.
         OpaqueFunction(function=control_node),
         Node(

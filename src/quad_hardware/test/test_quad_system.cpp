@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <csignal>
 #include <cstdarg>
 #include <cstdio>
 #include <filesystem>
@@ -18,11 +19,13 @@
 #include <mutex>
 #include <set>
 #include <sstream>
+#include <thread>
 
 #include "fake_imu.hpp"
 #include "fake_motors.hpp"
 #include "hardware_interface/component_parser.hpp"
 #include "pluginlib/class_loader.hpp"
+#include "quad_hardware/can_watchdog.hpp"
 #include "quad_hardware/quad_system.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rcutils/logging.h"
@@ -930,6 +933,101 @@ TEST_F(VcanBase, SlowRepliesKeepStartupExact) {
       EXPECT_EQ(bus_of(id).get(id).mode, 0) << int{id};
     }
     EXPECT_EQ(plugin.sys->on_cleanup(kState), CallbackReturn::SUCCESS);
+  }
+}
+
+// SAF-29, HW-20: 진짜 플러그인과 진짜 can_watchdog(기본 시간, 실제 시계)를 같은 vcan 4개에서 같이 돌린다.
+// 감시 프로그램은 설정·활성화·끄기 동안 보내지 않는다. 플러그인이 write()를 멈추면 플러그인이 마지막에 보낸 댐핑을
+// 바이트 그대로 대신 보내고, write()가 돌아오면 멈춘다. 정지(유형 4)를 보면 무장을 푼다.
+// 가짜 모터는 canTimeout을 흉내 내지 않는다. 모드가 2로 남는 것은 정지가 오지 않았다는 뜻뿐이다.
+TEST_F(VcanBase, WatchdogSilentThroughLifecycleAndCoversSilence) {
+  struct Watchdog {
+    // shortcut: 스레드 사이의 volatile 플래그다(실행 파일에서는 신호 처리기가 쓴다). 시험에서만 이렇게 쓴다.
+    volatile std::sig_atomic_t stop = 0;
+    std::ostringstream out;  // 감시 스레드가 쓴다. join 뒤에만 읽는다
+    int code = -1;
+    std::thread thread;
+    void join() {
+      stop = 1;
+      if (thread.joinable()) thread.join();
+    }
+    ~Watchdog() { join(); }  // 중간에 ASSERT로 끝나도 스레드를 남기지 않는다
+  } watchdog;
+  watchdog.thread = std::thread([&w = watchdog] { w.code = quad_hardware::tools::can_watchdog(kVcan, w.out, w.stop); });
+  std::this_thread::sleep_for(100ms);  // 소켓을 열 시간
+
+  const auto host_commands = [&](std::size_t b) { return plugin.sys->bus_stats(b).host_commands.load(); };
+  const auto loop = [&](std::chrono::milliseconds duration) {  // 제어 루프처럼 약 2 ms마다 read()·write()
+    for (const auto end = Clock::now() + duration; Clock::now() < end;) {
+      plugin.write();
+      std::this_thread::sleep_for(2ms);
+      plugin.read();
+    }
+  };
+
+  // 1. 감시 프로그램이 도는 중에 설정과 활성화가 된다(HW-20 거부 없음).
+  ASSERT_EQ(plugin.configure(), CallbackReturn::SUCCESS);
+  ASSERT_EQ(plugin.activate(), CallbackReturn::SUCCESS);
+  for (std::size_t b = 0; b < 4; ++b) EXPECT_EQ(host_commands(b), 0u) << kVcan[b];
+
+  // 2. 제어 루프가 도는 동안(무장에 충분한 시간) 감시 프로그램은 보내지 않는다.
+  loop(800ms);
+  for (std::size_t b = 0; b < 4; ++b) EXPECT_EQ(host_commands(b), 0u) << kVcan[b];
+
+  // 3. write()를 멈춘다. 다른 것도 돌리지 않는다. 여기서 모터에 오는 프레임은 모두 감시 프로그램의 것이다.
+  std::map<uint8_t, can_frame> last;  // 플러그인이 모터마다 마지막으로 보낸 유형 1
+  for (std::size_t leg = 0; leg < 4; ++leg)
+    for (const auto& cf : motors[leg]->frames())
+      if (type_of(cf) == 1) last[target_of(cf)] = cf;
+  ASSERT_EQ(last.size(), 12u);
+  mark();
+  EXPECT_TRUE(wait_until([&] {
+    for (uint8_t id = 1; id <= 12; ++id)
+      if (count_type_to(id, 1) < 3) return false;
+    return true;
+  }, 2000ms)) << "감시 프로그램이 대신 보내지 않았다";
+  for (uint8_t id = 1; id <= 12; ++id) {
+    for (const auto& cf : frames_to(id)) {
+      EXPECT_EQ(type_of(cf), 1u) << int{id};  // 유형 3·4·17·18 없음
+      EXPECT_EQ(cf.data[4] | cf.data[5], 0) << "kp가 0이 아니다 " << int{id};
+      EXPECT_TRUE(eff_id(cf) == eff_id(last[id]) && std::memcmp(cf.data, last[id].data, 8) == 0)
+          << "플러그인이 보낸 댐핑과 바이트가 다르다 " << int{id};
+    }
+    EXPECT_EQ(bus_of(id).get(id).mode, 2) << int{id};
+  }
+  plugin.read();
+  for (std::size_t b = 0; b < 4; ++b) EXPECT_GT(host_commands(b), 0u) << kVcan[b];
+
+  // 4. write()가 돌아오면 감시 프로그램은 멈춘다. 쌓인 프레임을 다 읽은 뒤에는 호스트 명령이 늘지 않는다.
+  loop(100ms);
+  std::array<uint64_t, 4> before{};
+  for (std::size_t b = 0; b < 4; ++b) before[b] = host_commands(b);
+  loop(50ms);
+  for (std::size_t b = 0; b < 4; ++b) EXPECT_EQ(host_commands(b), before[b]) << kVcan[b];
+
+  // 5. 끄기(댐핑 → 정지)는 그대로 된다. 정지로 무장이 풀려, 그 뒤 조용해도 아무것도 보내지 않는다.
+  EXPECT_EQ(plugin.sys->on_deactivate(kState), CallbackReturn::SUCCESS);
+  for (uint8_t id = 1; id <= 12; ++id) EXPECT_EQ(bus_of(id).get(id).mode, 0) << int{id};
+  mark();
+  std::this_thread::sleep_for(300ms);
+  for (std::size_t leg = 0; leg < 4; ++leg) EXPECT_TRUE(frames(leg).empty()) << kVcan[leg];
+
+  // 6. 끝낸다. 출력은 이제 읽어도 된다. 버스마다 무장·대신 보내기·멈춤·무장 해제가 한 번씩이다.
+  // 대신 보내기가 한 번뿐이므로 설정·활성화·끄기 중에는 보내지 않았다.
+  watchdog.join();
+  EXPECT_EQ(watchdog.code, 0);
+  const std::string text = watchdog.out.str();
+  const auto count = [&](const std::string& s) {
+    std::size_t n = 0;
+    for (auto p = text.find(s); p != std::string::npos; p = text.find(s, p + 1)) ++n;
+    return n;
+  };
+  for (const auto& bus : kVcan) {
+    const std::string tag = "[" + bus + "] ";
+    EXPECT_EQ(count(tag + "무장:"), 1u) << text;
+    EXPECT_EQ(count(tag + "대신 보내기 시작"), 1u) << text;
+    EXPECT_EQ(count(tag + "대신 보내기 멈춤"), 1u) << text;
+    EXPECT_EQ(count(tag + "무장 해제"), 1u) << text;
   }
 }
 

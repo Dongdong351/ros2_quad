@@ -84,8 +84,9 @@
         <param name="damping_kd">20.0</param>
         <!-- The motors' canTimeout the plugin expects (20000 = 1 s). Measured on all 12 motors 2026-12-21 (W-3). -->
         <param name="can_timeout">20000</param>
-        <!-- Processes that may also drive the motor buses: the Rust controller (HW-20). -->
-        <param name="other_controller_names">quadruped-robot</param>
+        <!-- Processes that may also drive the motor buses, named when start-up refuses (HW-20): the Rust controller,
+             and can_watchdog, which sends only while the control process is silent (DESIGN 14.8). -->
+        <param name="other_controller_names">quadruped-robot,can_watchdog</param>
       </xacro:if>
       <xacro:unless value="${hardware in ('mock', 'mujoco', 'real')}">
         ${xacro.fatal("hardware:=" + hardware + " is not supported; use hardware:=mock, hardware:=mujoco or hardware:=real")}

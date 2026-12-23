@@ -280,7 +280,7 @@ Ctrl+C를 못 쓰게 됐으면 다른 터미널에서 끈다:
 ros2 control set_hardware_component_state quad inactive
 ```
 
-제어 프로그램이 죽어도 모터는 명령이 1초 동안 없으면 스스로 꺼진다(실기체에서 확인).
+제어 프로그램만 죽거나 멈추면 `can_watchdog`가 그 프로그램이 보내던 댐핑을 대신 보낸다. 로봇은 천천히 주저앉는다(DESIGN 14.8, 실기 확인 전). launch 전체가 꺼지면 모터는 명령이 1초 동안 없으면 스스로 꺼진다(실기체에서 확인).
 
 ### 10.5 매달아서 볼 때
 
@@ -342,6 +342,6 @@ ros2 launch quad_bringup bringup.launch.py motors:=false  # 검사만 한다. �
 | `lidar` | `true` | Livox 드라이버(`/livox/lidar`, `/livox/imu`). SLAM은 켜지 않는다 |
 | `dashboard` | `true` | 대시보드 화면 서버(포트 8080, `dashboard/dist`). 브라우저에서 `http://<Jetson IP>:8080`. 먼저 `dashboard/README.md`대로 빌드해 둔다 |
 
-- `robot.launch.py`의 인자(`bus_fl:=can2`, `imu_device:=...`)는 그대로 줄 수 있다.
+- `robot.launch.py`의 인자(`bus_fl:=can2`, `imu_device:=...`, `can_watchdog:=false`)는 그대로 줄 수 있다. `can_watchdog`는 기본 `true`다(10.4).
 - Ctrl+C 한 번으로 전부 꺼진다. 모터도 꺼진다. 로봇을 앉힌 뒤에 누른다(10.4).
 - 그 뒤에 필요한 것만 따로 켠다: `scripts/run_mapping.sh` 또는 `scripts/run_localization.sh <지도>`, 이어서 `scripts/run_nav2.sh`.
