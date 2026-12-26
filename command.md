@@ -163,7 +163,7 @@ sudo -k -n /home/yuilsw/powerboard_logs/pbread --query --cycles 1   # 확인: �
 
 `-- V`가 계속 나오면:
 
-- launch 로그에서 `power_query` 줄을 본다. 조회가 한 번 실패하면 다시 시도하지 않는다.
+- launch 로그에서 `power_query` 줄을 본다. 조회가 실패하면 다음 주기에 다시 시도하고, 3번 잇달아 실패하면 멈춘다.
 - `sudo systemctl restart robstride-can@can6.service`를 실행하고 launch를 다시 켠다(로봇을 앉힌 뒤에 끈다).
 
 ## 9. 문제가 생겼을 때
