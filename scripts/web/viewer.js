@@ -145,8 +145,8 @@ function draw() {
     drawBuffer("scan", gl.POINTS, scan.count, { color: COLORS.scan, size: pointSize });
   }
   if (mode === "live" && el("show-changes").checked) {
-    // About the 0.2 m of a voxel at the view centre, but never smaller than a readable dot.
-    const size = Math.max(6 * ratio, 0.2 * height / (2 * FOV_TAN * camera.distance));
+    // Deliberately half of the 0.2 m voxel at the view centre, so the map shows between markers.
+    const size = Math.max(3 * ratio, 0.1 * height / (2 * FOV_TAN * camera.distance));
     gl.disable(gl.DEPTH_TEST); // removed voxels lie inside the map points of the old object: keep those from hiding them
     for (const [name, { count }] of Object.entries(changes)) if (count) drawBuffer(name, gl.POINTS, count, { color: COLORS[name], size });
     gl.enable(gl.DEPTH_TEST);
@@ -179,6 +179,7 @@ function updateLabels() {
   const z = clipHeight();
   el("clip-label").textContent = z == null ? "끄기" : `${z.toFixed(2)} m`;
   el("size-label").textContent = el("point-size").value;
+  el("toggle-changes").setAttribute("aria-pressed", el("show-changes").checked);
   const ref = reference();
   el("z-low").textContent = ref ? `${ref.zLow.toFixed(1)} m` : "—";
   el("z-high").textContent = ref ? `${ref.zHigh.toFixed(1)} m` : "—";
@@ -510,6 +511,7 @@ el("max-points").addEventListener("change", () => {
 for (const id of ["clip", "point-size", "show-path", "hide-outliers", "show-scan", "show-changes", "follow"]) {
   el(id).addEventListener("input", updateLabels);
 }
+el("toggle-changes").addEventListener("click", () => el("show-changes").click()); // click() also fires the checkbox's input event
 el("fit").addEventListener("click", () => fit());
 el("top-view").addEventListener("click", () => fit(true));
 canvas.addEventListener("contextmenu", (event) => event.preventDefault());

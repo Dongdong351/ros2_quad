@@ -93,6 +93,7 @@ select:focus-visible, input:is([type=range], [type=number]):focus-visible { outl
 .goal-bar.pose-bar { top: 12px; bottom: auto; border-color: #ff5cc8; }
 #pose-mode { border-color: #ff5cc8; color: #ff9bdd; }
 #pose-mode[aria-pressed=true], #pose-send { background: #ff5cc8; border-color: #ff5cc8; color: #33071f; font-weight: 700; }
+#toggle-changes[aria-pressed=true] { background: #203244; border-color: var(--accent); color: var(--accent); }
 .viewport.posing canvas { cursor: crosshair; }
 .map-panel { container-type: inline-size; }
 .nav-cmd, #nav-cmd-values { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
