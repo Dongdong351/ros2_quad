@@ -175,9 +175,9 @@ GLIM이 내는 `map→odom→base_link`를 그대로 쓰므로 **SLAM을 끄지 
 
 | 구성 | 역할 |
 |---|---|
-| `grid_map_node.py` | `/map_3d` → `/map`(2D 격자, 0.1 m). 바닥 위 0.15–0.80 m의 점이 장애물. 현재 스캔에서 같은 높이 구간만 뽑아 `/nav/obstacle_points`로 낸다. 전역 지도가 나오기 전(로봇이 움직이기 전)에는 현재 스캔만으로 지도를 만든다 |
+| `grid_map_node.py` | `/map_3d` → `/map`(2D 격자, 0.1 m). 바닥 위 0.15–0.80 m의 점이 장애물. 현재 스캔에서 같은 높이 구간만 뽑아 `/nav/obstacle_points`로 낸다(최대 5 Hz). 전역 지도가 나오기 전(로봇이 움직이기 전)에는 현재 스캔만으로 지도를 만든다 |
 | `quad_camera` `camera.launch.py` | RealSense D435if와 압축 릴레이. 뎁스 장애물과 대시보드 카메라에 필요하다. `ros2 launch quad_camera camera.launch.py` |
-| `depth_obstacles.launch.py` (`depth:=true` 기본) | RealSense 뎁스 `/camera/depth/image_rect_raw` → `image_proc` 축소(0.25배, 160x120, 최근접) → `depth_image_proc` 점군 `/nav/depth/points` → `grid_map_node.py`가 같은 바닥 높이 구간(0.15–0.80 m)만 `/nav/depth_obstacle_points`로. Nav2 장애물 층의 두 번째 입력(3 m까지). 3D 지도에는 넣지 않는다. 뎁스가 1초 넘게 끊기면 Nav2가 멈추므로, 카메라 없이 주행하려면 뎁스를 끈다: `./scripts/run_nav2.sh depth:=false` |
+| `depth_obstacles.launch.py` (`depth:=true` 기본) | RealSense 뎁스 `/camera/depth/image_rect_raw` → `image_proc` 축소(0.25배, 160x120, 최근접) → `depth_image_proc` 점군 `/nav/depth/points` → `grid_map_node.py`가 같은 바닥 높이 구간(0.15–0.80 m)만 `/nav/depth_obstacle_points`로(최대 5 Hz). Nav2 장애물 층의 두 번째 입력(3 m까지). 3D 지도에는 넣지 않는다. 뎁스가 1초 넘게 끊기면 Nav2가 멈추므로, 카메라 없이 주행하려면 뎁스를 끈다: `./scripts/run_nav2.sh depth:=false` |
 | Nav2 | NavFn 계획 + Regulated Pure Pursuit 추종(0.40 m/s, 제자리 회전 0.6 rad/s, 후진 없음. 2026-12-26에 올림, 실기 확인 전). 설정은 `quad_navigation/config/nav2.yaml` |
 | `twist_mux` (`quad_bringup` `tp_bridge.launch.py`) | `/cmd_vel_teleop`(TP 앱, 우선순위 100)과 `/cmd_vel_nav`(Nav2, 10) 중 높은 쪽을 `/cmd_vel`로. TP 앱이 보내는 동안 Nav2 명령은 무시된다. `tp_bridge`가 꺼져 있으면 Nav2는 로봇을 움직이지 못한다 |
 

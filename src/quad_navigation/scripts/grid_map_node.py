@@ -16,6 +16,7 @@ GLIM 오도메트리 좌표(odom)로 나오는 스캔을 TF로 map 좌표로 옮
   grid_map_node.py --self-test
 """
 import sys
+import time
 
 import numpy as np
 
@@ -24,6 +25,17 @@ TILE = 1.0           # m, 바닥 높이를 따로 잡는 타일
 BAND = (0.15, 0.80)  # m, 바닥 위 이 구간의 점이 장애물. 로봇 키(약 0.5 m)보다 높은 것은 지나갈 수 있다
 FLOOR_TOL = 0.08     # m, 바닥 점으로 보는 두께
 MIN_TILE_POINTS = 20
+MIN_PERIOD = 0.2     # s, 입력마다 초당 5번까지만 처리. Nav2 지역 costmap이 5 Hz로 갱신하며 최신 관측만 쓴다(nav2.yaml)
+
+
+def due(next_due, now):
+    """처리할 차례면 다음 예정 시각, 건너뛸 메시지면 None. 출력은 min(입력, 5 Hz)이다.
+
+    마지막 처리 시각이 아니라 예정 시각에 주기를 더해, 8~9 Hz 입력도 4 Hz로 떨어지지 않고 5 Hz가 나온다.
+    0.02 s는 지터 여유다. max는 입력이 끊겼다 돌아올 때 밀린 몫을 몰아서 처리하지 않게 한다."""
+    if now < next_due - 0.02:
+        return None
+    return max(next_due + MIN_PERIOD, now)
 
 
 def fit_floor(p):
@@ -114,6 +126,18 @@ def self_test():
     lone = np.zeros((5, 5), bool)
     lone[2, 2] = lone[0, 0] = lone[0, 1] = True
     assert _count3x3(lone)[2, 2] == 1 and _count3x3(lone)[0, 0] == 2
+    for rate in (5.3, 6, 8, 9, 10, 12, 15):  # 입력 10초, 지터 ±5 ms
+        n = int(rate * 10)
+        next_due, done = -np.inf, []
+        for i, now in enumerate(np.arange(n) / rate + rng.uniform(-0.005, 0.005, n)):
+            following = due(next_due, now)
+            if following is not None:
+                next_due = following
+                done.append(i)
+        hz = len(done) / 10
+        assert done[0] == 0 and abs(hz - min(rate, 5)) <= 0.3 and hz <= 5.5, (rate, hz)
+        assert rate not in (10, 15) or abs(len(done) - 50) <= 1, (rate, len(done))
+        print(f"{rate} Hz input: {len(done)} of {n} processed in 10 s")
     print("self-test ok")
 
 
@@ -137,6 +161,7 @@ def run_node():
             self.floor = None  # 전역 지도에서 잡은 바닥. 없으면 스캔마다 새로 잡는다
             self.scan_floor = None  # 마지막 스캔에 쓴 바닥. 뎁스 점은 좁은 앞쪽만 보여 바닥을 스스로 잡지 않는다
             self.scans = 0
+            self.scan_due = self.depth_due = -np.inf  # 다음에 처리할 예정 시각 (time.monotonic)
             self.map_pub = self.create_publisher(OccupancyGrid, "/map", latched)
             self.obstacle_pub = self.create_publisher(PointCloud2, "/nav/obstacle_points", 5)
             self.depth_pub = self.create_publisher(PointCloud2, "/nav/depth_obstacle_points", 5)
@@ -167,6 +192,10 @@ def run_node():
             return msg.header, p[np.isfinite(p).all(axis=1)]
 
         def on_scan(self, msg):
+            next_due = due(self.scan_due, time.monotonic())
+            if next_due is None:
+                return
+            self.scan_due = next_due
             # GLIM은 map이라고 표시하지만 점은 odom 좌표다. 루프 닫힘 보정은 TF(map→odom)에만 있다
             msg.header.frame_id = "odom"
             header, p = self.in_map(msg)
@@ -177,7 +206,7 @@ def run_node():
                 # GLIM은 로봇이 움직여 첫 서브맵이 생긴 뒤에야 전역 지도를 낸다. 그 전에는 현재 스캔으로
                 # 바닥과 지도를 잡아, 서 있는 상태에서도 Nav2가 계획을 세울 수 있게 한다 (2초마다 갱신).
                 floor = fit_floor(p)
-                if self.scans % 20 == 0:
+                if self.scans % 10 == 0:
                     self.publish_map(p, floor, header, "current scan only")
                 self.scans += 1
             self.scan_floor = floor
@@ -185,6 +214,10 @@ def run_node():
             self.obstacle_pub.publish(point_cloud2.create_cloud_xyz32(header, p[obstacle].astype(np.float32)))
 
         def on_depth(self, msg):
+            next_due = due(self.depth_due, time.monotonic())
+            if next_due is None:
+                return
+            self.depth_due = next_due
             header, p = self.in_map(msg)
             if p is None or self.scan_floor is None:
                 return

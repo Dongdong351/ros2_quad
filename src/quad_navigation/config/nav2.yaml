@@ -119,7 +119,7 @@ local_costmap:
           obstacle_max_range: 3.0
           raytrace_max_range: 3.5
           # No cloud for this many seconds: costmap not current, Nav2 stops (camera lost). Measured 5.3 Hz under full
-          # load, 2026-12-23. nav2.launch.py drops this source with depth:=false
+          # load, 2026-12-23; grid_map_node now sends at most 5 Hz. nav2.launch.py drops this source with depth:=false
           expected_update_rate: 1.0
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
