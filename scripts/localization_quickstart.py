@@ -18,6 +18,8 @@ OVERRIDES = {
     # of 2026-12-22..26 have at most 30-33 in a row.
     "reinitialization_trigger_gap_scale_sec": 15.0,
     "reinitialization_trigger_reject_streak_scale": 50.0,
+    # Profile value 0.25. Offline replay 2026-12-26: localizer CPU -39%, pose within 2.5 cm (95%) of the 0.25 m result.
+    "voxel_leaf_size": 0.5,
 }
 # Parameters the localizer has but quickstart.py does not write.
 ADDED = {

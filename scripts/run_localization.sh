@@ -34,6 +34,12 @@ sed -i -E 's/"enable_(local|global)_mapping": true/"enable_\1_mapping": false/; 
 if grep -q '_mapping": true' "$tmp/config_ros.json" || ! grep -q '"map_frame_id": "glim_map"' "$tmp/config_ros.json"; then
     echo "could not switch the GLIM config to odometry-only; check config_ros.json" >&2; exit 1
 fi
+# Localization mode only (mapping keeps 10000): fewer points per scan. Offline replay 2026-12-26: GLIM CPU -15%, pose
+# within 0.4 cm (95%) of the 10000-point result.
+sed -i 's/"random_downsample_target": 10000/"random_downsample_target": 7000/' "$tmp/config_preprocess.json"
+if ! grep -q '"random_downsample_target": 7000' "$tmp/config_preprocess.json"; then
+    echo "WARNING: could not lower GLIM's points per scan; check config_preprocess.json. Continuing with more CPU load." >&2
+fi
 
 pids=()
 cleanup() { kill -INT "${pids[@]}" 2>/dev/null || true; wait 2>/dev/null || true; rm -rf "$tmp"; }

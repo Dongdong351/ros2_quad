@@ -3,7 +3,7 @@
 ```text
 Jetson Orin NX
 ├── 기존 RT 제어 (변경 없음): CPU1 CAN · CPU2 motion · CPU3 net · CPU4 IMU+RL
-└── ros2_quad  (ROS_DOMAIN_ID=7, 모든 노드 taskset -c 5-7)
+└── ros2_quad  (ROS_DOMAIN_ID=7, taskset -c 5-7. Nav2와 지도 화면만 4-7)
     │
     ├── livox_ros_driver2 (재사용) ── /livox/lidar  PointCloud2 10 Hz, frame livox_frame,
     │                                 점마다 float64 'timestamp'(epoch ns)
@@ -46,7 +46,7 @@ map ─(GLIM)─ odom ─(GLIM)─ base_link ─(URDF)─ base ─ head ─ lida
 
 ## CPU 배치
 
-모든 신규 프로세스는 `taskset -c 5-7`로 실행합니다 (빌드, bag 기록·재생 포함). GLIM 내부 스레드 수는 `num_threads: 2`(전처리, 오도메트리, loop 검출 각각)와 `OMP_NUM_THREADS=3`(할당 CPU 수)입니다. GTSAM은 TBB 없는 빌드(`libgtsam-notbb`)라 TBB 스레드 풀이 생기지 않습니다. 벤치마크 스크립트는 CPU 0에서 실행합니다.
+GLIM, 위치 추정기, LiDAR 드라이버는 `taskset -c 5-7`로 실행합니다 (빌드, bag 기록·재생 포함). Nav2와 지도 화면은 `taskset -c 4-7`로 실행합니다 (`scripts/env.sh`의 `NAV_CPUS`). GLIM 내부 스레드 수는 `num_threads: 2`(전처리, 오도메트리, loop 검출 각각)와 `OMP_NUM_THREADS=3`(할당 CPU 수)입니다. GTSAM은 TBB 없는 빌드(`libgtsam-notbb`)라 TBB 스레드 풀이 생기지 않습니다. 벤치마크 스크립트는 CPU 0에서 실행합니다.
 
 ## 지도 저장
 

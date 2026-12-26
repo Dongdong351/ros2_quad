@@ -67,7 +67,7 @@ source scripts/env.sh && python3 scripts/map_preview.py --live /tmp/preview   # 
 
 `--live`는 첫 서브맵이 완성된 뒤에만 동작합니다. 서브맵은 센서가 움직여 키프레임이 쌓여야 만들어지므로, 정지 상태에서는 전역 지도가 발행되지 않습니다.
 
-브라우저 대시보드에서 **저장된 지도**와 **실시간 SLAM**을 3D로 봅니다. CPU 5–7에서 실행되며, SLAM과 같은 ROS 환경(`scripts/env.sh`, 도메인 7)을 씁니다. SLAM보다 먼저 켜 두어도 됩니다.
+브라우저 대시보드에서 **저장된 지도**와 **실시간 SLAM**을 3D로 봅니다. CPU 4–7에서 실행되며, SLAM과 같은 ROS 환경(`scripts/env.sh`, 도메인 7)을 씁니다. SLAM보다 먼저 켜 두어도 됩니다.
 
 `bringup.launch.py`(루트 README 10.9)가 이 뷰어를 `--bind 0.0.0.0 --goals --set-pose`로 함께 켭니다. `viewer:=false`를 주면 켜지 않습니다. 아래 명령은 bringup 없이 쓰거나 `viewer:=false`일 때만 필요합니다. 이미 떠 있으면 포트 8768이 사용 중이라 두 번째는 실패합니다.
 
@@ -144,6 +144,7 @@ Fixed frame은 `map`이고 `/map_3d`, `/glim_ros/aligned_points_corrected`, `/od
 | `SLAM_ROS_DOMAIN_ID` | 7 | 제어기와 같은 도메인. robot_state_publisher는 `robot.launch.py`가 낸다. SLAM 스크립트는 이미 떠 있으면 다시 띄우지 않는다 |
 | `SLAM_DISCOVERY_RANGE` | SUBNET | 외부 RViz 허용. 테스트 시 LOCALHOST |
 | `SLAM_CPUS` | 5-7 | SLAM 프로세스 CPU |
+| `NAV_CPUS` | 4-7 | Nav2와 지도 화면 CPU |
 | `LIVOX_PREFIX` | `~/robot_ws/install/livox_ros_driver2` | 이 작업 공간에 드라이버 빌드가 없을 때만 쓰는 예전 빌드 |
 | `GLIM_PREFIX` | (없음) | sudo 없이 `dpkg -x`로 푼 GLIM 경로 (평가용) |
 
@@ -168,6 +169,8 @@ GLIM이 내는 `map→odom→base_link`를 그대로 쓰므로 **SLAM을 끄지 
 
 위치 추정기가 `map→glim_map`을, GLIM(오도메트리만)이 `glim_map→odom→base_link`를 냅니다. `/map`은 저장 지도에서 만들어집니다. 엎드린 상태의 시작 탐색은 시험하지 않았으므로 세운 뒤에 켭니다. 직전에 저장된 위치는 쓰지 않습니다.
 
+위치 추정 모드에서는 CPU를 줄이려고 위치 추정기의 스캔 복셀을 0.5 m로, GLIM의 스캔당 점을 7000개로 씁니다(지도 작성은 10000개 그대로). 2026-12-26에 바꿨고 실기 확인 전입니다.
+
 외부 PC의 RViz2에서는 `2D Goal Pose`로 목표를 주고 `/map`, `/plan`, `/global_costmap/costmap`, `/local_costmap/costmap`을 봅니다.
 
 | 구성 | 역할 |
@@ -184,7 +187,7 @@ GLIM이 내는 `map→odom→base_link`를 그대로 쓰므로 **SLAM을 끄지 
 - **정지 방법**: 대시보드 STOP 바 터치(STAND로 서고 Nav2 목표 취소), [일어서기], `nav_goal.sh cancel`, `run_nav2.sh` 터미널에서 Ctrl+C. STOP 바를 왼쪽으로 밀면 소프트 정지로 주저앉습니다. Nav2가 죽으면 제어기가 0.5초 뒤 속도를 0으로 봅니다. Wi-Fi가 끊기면 대시보드의 정지는 닿지 않으므로 비상정지 버튼을 든 사람이 로봇 옆에 있어야 합니다.
 - **평평한 바닥 전용**: 계단·경사·바닥보다 낮은 곳(내리막 턱)은 구분하지 못합니다. 0.15 m보다 낮은 물체와 0.80 m보다 높은 물체(책상 상판 등)는 장애물로 보지 않습니다.
 - **뒤쪽은 보이지 않습니다**: LiDAR가 앞을 향해 있어 후진과 무시야 복구 동작(spin, backup)은 뺐습니다. 막히면 costmap을 지우고 기다립니다.
-- Nav2는 SLAM의 `/odom`이 나올 때까지 기다렸다가 시작합니다. Nav2 프로세스도 CPU 5–7에서만 실행됩니다.
+- Nav2는 SLAM의 `/odom`이 나올 때까지 기다렸다가 시작합니다. Nav2 프로세스는 CPU 4–7에서만 실행됩니다.
 
 점검: `python3 -I src/quad_navigation/scripts/grid_map_node.py --self-test`, 저장된 지도를 격자 그림으로 보려면 `... grid_map_node.py --ply maps/3d/<이름>/map.ply out.png`.
 

@@ -12,7 +12,7 @@ Usage: map_viewer.py [--bind IP] [--port 8768] [--maps DIR] [--goals] [--set-pos
            drives by that. Off unless asked for; use a dedicated Wi-Fi at a demo.
   "지나간 경로 지우기" on the live page (POST /api/clear_path) clears the drawn trail and distance; works without --goals.
        map_viewer.py --self-test
-Start it with scripts/map_viewer.sh: it sources the ROS environment (scripts/env.sh, domain 7) and runs on the SLAM CPUs.
+Start it with scripts/map_viewer.sh: it sources the ROS environment (scripts/env.sh, domain 7) and runs on NAV_CPUS.
 Saved maps work without ROS; the live view needs rclpy and is reported as unavailable otherwise.
 """
 import argparse

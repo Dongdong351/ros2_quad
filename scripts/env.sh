@@ -26,3 +26,5 @@ export ROS_AUTOMATIC_DISCOVERY_RANGE="${SLAM_DISCOVERY_RANGE:-SUBNET}"   # SUBNE
 export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 unset ROS_NAMESPACE ROS_LOCALHOST_ONLY ROS_STATIC_PEERS ROS_DISCOVERY_SERVER
 SLAM_CPUS="${SLAM_CPUS:-5-7}"
+# Nav2 and the map viewer (light, bursty) may also use general core 4. GLIM and the localizer (heavy threads) stay on SLAM_CPUS so they cannot crowd the control process's non-real-time threads and can_watchdog, which run on the general cores at normal priority.
+NAV_CPUS="${NAV_CPUS:-4-7}"
