@@ -312,6 +312,20 @@ TEST(PolicyModel, FullPathMatchesFixtureTrace) {
   std::cout << "max |raw_action - trace| = " << worst_raw << ", max |q_target - trace| = " << worst_q << "\n";
 }
 
+// Every spec in quad_bringup with its package in models/: the launch files let the user pick any of them.
+TEST(PolicyModel, EverySpecLoadsItsModel) {
+  int specs = 0;
+  for (const auto& entry : fs::directory_iterator(fs::path(QUAD_POLICY_YAML).parent_path())) {
+    const std::string stem = entry.path().stem().string();
+    if (stem.rfind("moe_", 0) != 0 || entry.path().extension() != ".yaml") continue;
+    ++specs;
+    std::string error;
+    EXPECT_TRUE(load_policy(entry.path(), fs::path(QUAD_MODEL_DIR).parent_path() / stem.substr(4), &error))
+        << entry.path().filename() << ": " << error;
+  }
+  EXPECT_GE(specs, 6);   // a wrong directory must not pass
+}
+
 TEST(PolicyModel, HashMismatchFailsToLoad) {
   const std::string sha = s92d_spec().sha256;
   ASSERT_EQ(sha.size(), 64u);
