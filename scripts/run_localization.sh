@@ -50,10 +50,13 @@ cd "$tmp"
 # shortcut: 0.2 comes from five starts on one map, re-check on a new site.
 # No saved pose: its check has its own threshold (6.0) that quickstart.py does not expose, and that wrong pose was
 # restored three times in a row. So every start is a global search.
+# 12 attempts, about 26 s (2.2 s each; default 6): on 2026-12-26 09:27 a start failed although the gate worked: only the
+# last of six queries had the right place among its 32 candidates (fitness 0.027; the others' best, 4.4-11.6, were
+# refused), and a start needs two agreeing answers (2 of the last 5). The gate, not this count, keeps a wrong place out.
 taskset -c "$SLAM_CPUS" ros2 run lidar_localization_ros2 quickstart.py --map "$map" \
     --profile mid360 --no-rviz --cloud-topic /livox/lidar --imu-topic /livox/imu \
     --lidar-frame livox_frame --imu-frame livox_imu --base-frame base_link --odom-frame glim_map \
     --odom-tf-prediction --no-publish-lidar-tf --sensor-height "$height" \
     --occupancy-inflate-radius-m 0.2 --global-z-min 0.0 --global-max-scan-points 1024 \
     --global-max-candidates 16 --refine-global-candidates \
-    --global-registration-score-gate 0.2 --no-restore-saved-pose
+    --global-registration-score-gate 0.2 --no-restore-saved-pose --max-global-attempts 12
