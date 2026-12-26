@@ -316,7 +316,7 @@ ros2 launch quad_bringup tp_bridge.launch.py
 | 앱이 할 수 있는 것 | 이름 |
 |---|---|
 | 보내기(publish) | `/cmd_vel_teleop` (`geometry_msgs/msg/Twist`) |
-| 받기(subscribe) | `/quad_state`, `/battery_state`, `/odom`, `/cmd_vel`(테스트 대시보드 지도 위 표시), `/camera/color/image_raw/compressed`(테스트 대시보드 카메라) |
+| 받기(subscribe) | `/quad_state`, `/battery_state`, `/odom`, `/camera/color/image_raw/compressed`(테스트 대시보드 카메라) |
 | 서비스 호출 | `/set_locomotion_mode`, `/navigate_to_pose/_action/cancel_goal`(Nav2 목표 취소) |
 
 그 밖의 것(`/cmd_vel`에 직접 보내기, `/controller_manager/*`, 파라미터, 다른 토픽과 서비스)은 rosbridge가 거부하고 경고 로그를 낸다. 앱에는 오류가 오지 않는다. 메시지 형식은 `docs/INTERFACES.md`의 "TP app link"에 있다.

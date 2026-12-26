@@ -6,7 +6,7 @@
 |---|---|
 | 연결 (`#/`) | IP, rosbridge 포트(기본 9090). IP 기본값은 페이지를 연 주소 |
 | 1. 제어 (`#/control`) | TP 앱 기능 그대로(조이스틱, 일어서기·앉기, 모션 플래너, STOP 바, 상태). 카메라는 ROS 토픽 `/camera/color/image_raw/compressed`를 같은 rosbridge 연결로 받는다 |
-| 2. SLAM (`#/slam`) | 3D 지도 뷰어(`scripts/map_viewer.py`, 포트 8768, `?live`)를 iframe으로 띄운다. 지도 클릭으로 Nav2 목표. 지도 위쪽에 속도 명령(`/cmd_vel`: 전진, 좌우, 회전)이 떠 있다. 1초 동안 명령이 없으면 0.00으로 흐려지고 "명령 없음"이 보인다 |
+| 2. SLAM (`#/slam`) | 3D 지도 뷰어(`scripts/map_viewer.py`, 포트 8768, `?live`)를 iframe으로 띄운다. 지도 클릭으로 Nav2 목표 |
 
 ## 빌드
 

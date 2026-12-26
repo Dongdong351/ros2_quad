@@ -21,7 +21,7 @@ def generate_launch_description():
             parameters=[{
                 "port": LaunchConfiguration("port"),
                 "topics_pub_glob": "['/cmd_vel_teleop']",
-                "topics_sub_glob": "['/quad_state', '/battery_state', '/odom', '/cmd_vel', '/camera/color/image_raw/compressed']",
+                "topics_sub_glob": "['/quad_state', '/battery_state', '/odom', '/camera/color/image_raw/compressed']",
                 # cancel_goal: STOP and manual driving cancel the Nav2 goal. Sending a goal stays blocked.
                 "services_glob": "['/set_locomotion_mode', '/navigate_to_pose/_action/cancel_goal']",
                 # "[]" would still let a client advertise any action (advertise_action skips an empty list),

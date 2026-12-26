@@ -1,7 +1,6 @@
-import { Box, Button, Stack, Typography } from "@mui/material";
+import { Button, Stack, Typography } from "@mui/material";
 import { useAtomValue } from "jotai";
 import { useNavigate } from "react-router-dom";
-import CmdVelPanel from "../components/CmdVelPanel";
 import { ipAtom } from "../states";
 
 // scripts/map_viewer.py 포트
@@ -27,14 +26,11 @@ const Slam = () => {
           제어 화면으로
         </Button>
       </Stack>
-      <Box sx={{ flex: 1, minHeight: 0, position: "relative" }}>
-        <iframe
-          title="3D 지도 뷰어"
-          src={`http://${ip}:${VIEWER_PORT}/?live`}
-          style={{ display: "block", width: "100%", height: "100%", border: 0 }}
-        />
-        <CmdVelPanel />
-      </Box>
+      <iframe
+        title="3D 지도 뷰어"
+        src={`http://${ip}:${VIEWER_PORT}/?live`}
+        style={{ flex: 1, width: "100%", border: 0 }}
+      />
     </Stack>
   );
 };
