@@ -191,6 +191,39 @@ GLIM이 내는 `map→odom→base_link`를 그대로 쓰므로 **SLAM을 끄지 
 
 점검: `python3 -I src/quad_navigation/scripts/grid_map_node.py --self-test`, 저장된 지도를 격자 그림으로 보려면 `... grid_map_node.py --ply maps/3d/<이름>/map.ply out.png`.
 
+### 저장 지도와 달라진 곳 찾기 (1단계: 알리기만 함)
+
+`map_change_node.py`가 현재 스캔(초당 1개)을 저장 지도와 비교해 0.2 m 칸 단위로 알립니다. 저장 지도, 위치 추정, `/map`, 주행은 바뀌지 않습니다. 기본은 꺼짐이고, 저장 지도 위치 추정 중에만 동작합니다. 변경 검출은 기록된 bag 하나(162초)로 확인했고, `/alignment_status`로 거르는 부분과 실기는 아직 확인하지 않았습니다.
+
+```bash
+./scripts/run_nav2.sh map_changes:=true
+```
+
+| 토픽 (5초마다, `map` 좌표) | 뜻 |
+|---|---|
+| `/quad_map_changes/removed` | 지도에 있는데 레이저가 10번 뚫고 지나간 칸. 다시 보이면 빠진다 |
+| `/quad_map_changes/added` | 지도에 없는데 10번 이상, 60초 넘게 보인 칸. 뚫고 지나간 것이 쌓이면 빠진다 |
+
+위치 추정기의 `/alignment_status`가 5초 내내 `ok`이고 `inlier_ratio`가 0.9 이상일 때의 스캔만 씁니다. 거부되거나 1초 넘게 끊기면 다시 5초를 기다립니다. 로그의 `scans skipped (pose not trusted)`가 쓰지 않은 스캔 수이고, `/alignment_status`가 오지 않으면 경고가 나옵니다. 로그의 `non-floor scan points within 0.5 m of the map`은 참고 값이고 위치 확인이 아닙니다. 위치가 맞아도 지도에 없는 구조물이 많으면 낮습니다(기록된 bag에서 최저 43%).
+
+한계:
+
+- 직접 보이는 곳만, LiDAR에서 0.6–12 m 안만 판단합니다. 가려진 곳은 그대로 둡니다.
+- 약 0.2 m보다 작은 변화와 바닥 위 0.2 m 아래는 보지 못합니다. 지도에 있던 물건에서 0.5 m 안에 새로 놓인 것도 찾지 못합니다.
+- 60초 넘게 가만히 있는 사람은 새 물건으로 셉니다.
+- 위치 추정기가 받아들인 작은 위치 오차(약 0.3 m)는 걸러지지 않습니다. 위치가 다시 맞을 때까지 벽을 따라 없어진 칸이 잘못 나올 수 있습니다.
+- 멀리 있는 가는 구조물(지붕 트러스 등)이 없어진 것으로 나올 수 있습니다.
+- 지도에 없던 구역(열린 문 너머 등)은 새로 생긴 것으로 나옵니다.
+
+점검: `python3 -I src/quad_navigation/scripts/map_change_node.py --self-test`.
+
+대안: 위치 추정 패키지에 같은 일을 하는 `map_change_detector.py`가 들어 있습니다(설치됨, 설명은 `src/external/lidar_localization_ros2/docs/perception.md`). 묶음별 상자와 JSON 보고서까지 냅니다. 2026-12-26에 같은 기록으로 비교했을 때 찾아낸 변화는 같았고, CPU는 110초 대 32초였습니다(스캔마다 처리, 칸 0.5 m, 주기 설정 없음). 입력을 솎으려면 `topic_tools` 설치가 필요합니다. 지금은 녹화 기록의 대조 확인용으로만 씁니다. CPU 여유가 생기면(예: GLIM을 GPU로 옮길 때) 다시 검토합니다.
+
+```bash
+ros2 run lidar_localization_ros2 map_change_detector.py --input /livox/lidar --map ~/ros2_quad/maps/3d/office_1222/map.ply \
+    --report /tmp/map_changes.json --max-height-m 8.0   # 위치 추정이 켜져 있을 때
+```
+
 ## 문서
 
 - `docs/ENVIRONMENT_ANALYSIS.md`: 기존 환경과 재사용 판단

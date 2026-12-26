@@ -25,10 +25,14 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("use_sim_time", default_value="false"),
         DeclareLaunchArgument("depth", default_value="true", description="RealSense depth as a second obstacle source"),
+        DeclareLaunchArgument("map_changes", default_value="false",
+                              description="report differences from the saved map (detection only, no effect on Nav2)"),
         IncludeLaunchDescription(
             PathJoinSubstitution([FindPackageShare("quad_navigation"), "launch", "depth_obstacles.launch.py"]),
             condition=IfCondition(LaunchConfiguration("depth"))),
         Node(package="quad_navigation", executable="grid_map_node.py", output="screen", parameters=[sim]),
+        Node(package="quad_navigation", executable="map_change_node.py", output="screen", parameters=[sim],
+             condition=IfCondition(LaunchConfiguration("map_changes"))),
         nav2("nav2_controller", "controller_server"),
         nav2("nav2_planner", "planner_server"),
         nav2("nav2_behaviors", "behavior_server"),
