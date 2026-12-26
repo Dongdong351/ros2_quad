@@ -29,6 +29,7 @@ ros2 launch quad_bringup bringup.launch.py
 | `camera:=false lidar:=false` | 카메라와 LiDAR 없이. SLAM을 안 쓸 때 |
 | `motors:=false` | 기동 검사만. 모터를 켜지 않는다 |
 | `can_watchdog:=false` | 감시 프로그램 없이 |
+| `power:=false` | 배터리 전압 수신 노드 없이 |
 | `dashboard:=false` | 대시보드 화면 서버 없이 |
 
 켠 뒤 로그에서 볼 것:
@@ -135,7 +136,8 @@ ip -details -statistics link show can5             # CAN 오류 카운터 (can2~
 
 - `/quad_state`의 `state`: 0 PASSIVE, 1 STAND_UP, 2 STAND, 3 ALIGN_JOIN, 4 WALK, 5 RETURN, 6 SIT_DOWN, 7 ERROR, 8 INIT.
 - 배터리는 49 V 근처에서 멈추고 충전한다(2026-12-23에 정한 임시 기준. 실제 차단 전압은 TBD).
-- 대시보드의 배터리 80%와 25°C 표시는 고정 값이다. 실제 값이 아니다.
+- 대시보드의 배터리 전압은 `sudo ~/powerboard_logs/pbread --query --cycles 10000`이 도는 동안에만 나온다(1초에 한 번 조회, 약 2시간 47분). 꺼져 있으면 `-- V`로 나온다.
+- 대시보드의 25°C 표시는 고정 값이다. 실제 값이 아니다.
 
 ## 9. 문제가 생겼을 때
 

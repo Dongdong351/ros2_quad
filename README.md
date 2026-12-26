@@ -330,7 +330,7 @@ ros2 launch quad_bringup tp_bridge.launch.py
 10.3, 10.7, 카메라, LiDAR 드라이버, 대시보드 화면을 launch 하나로 켠다. 10.1의 규칙은 같다(ssh 터미널, 전경).
 
 ```bash
-ros2 launch quad_bringup bringup.launch.py                # 모터 켬, 제어기, TP 브리지, 카메라, LiDAR, 대시보드
+ros2 launch quad_bringup bringup.launch.py                # 모터 켬, 제어기, TP 브리지, 카메라, LiDAR, 배터리 전압, 대시보드
 ros2 launch quad_bringup bringup.launch.py motors:=false  # 검사만 한다. 모터는 꺼진 채다
 ```
 
@@ -340,6 +340,7 @@ ros2 launch quad_bringup bringup.launch.py motors:=false  # 검사만 한다. �
 | `tp` | `true` | rosbridge와 `twist_mux`(10.7) |
 | `camera` | `true` | RealSense와 압축 릴레이(`quad_camera`) |
 | `lidar` | `true` | Livox 드라이버(`/livox/lidar`, `/livox/imu`). SLAM은 켜지 않는다 |
+| `power` | `true` | 배터리 전압 `/battery_state`(`quad_power_bridge`). `can6`를 듣기만 한다. `pbread --query`가 도는 동안에만 값이 나온다 |
 | `dashboard` | `true` | 대시보드 화면 서버(포트 8080, `dashboard/dist`). 브라우저에서 `http://<Jetson IP>:8080`. 먼저 `dashboard/README.md`대로 빌드해 둔다 |
 
 - `robot.launch.py`의 인자(`bus_fl:=can2`, `imu_device:=...`, `can_watchdog:=false`)는 그대로 줄 수 있다. `can_watchdog`는 기본 `true`다(10.4).
