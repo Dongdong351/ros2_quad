@@ -15,5 +15,6 @@ out="$WS/bags/walk_test/${policy}_$(date +%Y%m%d_%H%M%S)${note:+_$note}"
 mkdir -p "$WS/bags/walk_test"
 echo "policy: $policy"
 echo "output: $out"
-exec taskset -c "$SLAM_CPUS" ros2 bag record -s mcap -o "$out" \
+# zstd_fast: the 12-26 run was 110 MB a minute raw (74 % /dynamic_joint_states at 500 Hz) and compresses about 9x.
+exec taskset -c "$SLAM_CPUS" ros2 bag record -s mcap --storage-preset-profile zstd_fast -o "$out" \
     /cmd_vel /quad_state /quad_debug /joint_states /dynamic_joint_states /imu/data /odom /diagnostics /battery_state
