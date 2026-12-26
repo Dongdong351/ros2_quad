@@ -71,8 +71,8 @@ i.occupied { background: #192330; } i.free { background: #edf2f5; } i.unknown { 
   .viewport { height: 54vh; min-height: 330px; }
 }
 /* map viewer */
-select { color: inherit; font: inherit; background: #192638; border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; max-width: 100%; }
-select:focus-visible, input[type=range]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+select, input[type=number] { color: inherit; font: inherit; background: #192638; border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; max-width: 100%; }
+select:focus-visible, input:is([type=range], [type=number]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .field { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
 .settings { display: grid; gap: 14px; padding: 14px 16px; }
 .settings label { display: grid; gap: 6px; color: var(--muted); }
@@ -87,6 +87,7 @@ select:focus-visible, input[type=range]:focus-visible { outline: 2px solid var(-
 .legend i.removed { background: #ff1f1f; } .legend i.added { background: #1ad933; }
 .note { margin: 0; padding: 0 16px 14px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .legend i.aim { background: #ffd94d; border-radius: 50%; }
+.legend i.shuttle-a { background: #4dd9ff; border-radius: 50%; } .legend i.shuttle-b { background: #b880ff; border-radius: 50%; }
 .goal-bar { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; background: rgba(18, 29, 44, .95); border: 1px solid #345267; border-radius: 10px; }
 .goal-bar span { flex: 1; min-width: 220px; }
 .goal-bar.pose-bar { top: 12px; bottom: auto; border-color: #ff5cc8; }
@@ -98,7 +99,8 @@ select:focus-visible, input[type=range]:focus-visible { outline: 2px solid var(-
 .nav-cmd { color: var(--muted); font-size: 12px; line-height: 24px; white-space: nowrap; }
 .nav-cmd b { color: var(--bright); font-size: 17px; font-variant-numeric: tabular-nums; }
 .nav-cmd.idle { opacity: .6; }
+.shuttle { font-weight: 650; }
 @container (max-width: 900px) { /* no room between the title and the buttons: own row below them */
   .map-panel .panel-head { flex-wrap: wrap; }
-  .nav-cmd { order: 1; flex-basis: 100%; }
+  .nav-cmd, .shuttle { order: 1; flex-basis: 100%; }
 }

@@ -14,6 +14,7 @@ let camera = { yaw: -2.2, pitch: 0.75, distance: 20, target: [0, 0, 0] };
 let drag = null;
 let pending = null;
 let aim = null; // live: a clicked goal waiting for "보내기", [x, y, z]
+let shuttle = false; // live: a shuttle is running, so its ends A and B are drawn
 let posing = false; // live: "내 위치 지정" is on
 let poseDrag = null; // the drag that is choosing a pose: { id, x, y, at: [x, y, z] }
 let pose = null; // live: a chosen pose waiting for "이 위치로 지정", { x, y, yaw }
@@ -55,8 +56,8 @@ const program = (() => {
 const uniform = (name) => gl.getUniformLocation(program, name);
 const position = gl.getAttribLocation(program, "position");
 gl.enableVertexAttribArray(position);
-const buffers = { cloud: gl.createBuffer(), scan: gl.createBuffer(), removed: gl.createBuffer(), added: gl.createBuffer(), path: gl.createBuffer(), robot: gl.createBuffer(), plan: gl.createBuffer(), aim: gl.createBuffer(), pose: gl.createBuffer() };
-const COLORS = { path: [1, 0.42, 0.42], scan: [0.93, 0.95, 0.97], removed: [1, 0.12, 0.12], added: [0.1, 0.85, 0.2], robot: [0.96, 0.69, 0.49], plan: [0.35, 0.9, 0.5], aim: [1, 0.85, 0.3], pose: [1, 0.36, 0.78] };
+const buffers = { cloud: gl.createBuffer(), scan: gl.createBuffer(), removed: gl.createBuffer(), added: gl.createBuffer(), path: gl.createBuffer(), robot: gl.createBuffer(), plan: gl.createBuffer(), aim: gl.createBuffer(), shuttleA: gl.createBuffer(), shuttleB: gl.createBuffer(), pose: gl.createBuffer() };
+const COLORS = { path: [1, 0.42, 0.42], scan: [0.93, 0.95, 0.97], removed: [1, 0.12, 0.12], added: [0.1, 0.85, 0.2], robot: [0.96, 0.69, 0.49], plan: [0.35, 0.9, 0.5], aim: [1, 0.85, 0.3], shuttleA: [0.3, 0.85, 1], shuttleB: [0.72, 0.5, 1], pose: [1, 0.36, 0.78] };
 
 function multiply(a, b) {
   const out = new Float32Array(16);
@@ -66,6 +67,7 @@ function multiply(a, b) {
   return out;
 }
 
+const LIDAR_HEIGHT = 0.45; // m: the robot pose is the LiDAR, about this far above the floor when standing
 const FOV_TAN = Math.tan(0.45); // half the vertical field of view
 
 function cameraBasis() {
@@ -156,6 +158,9 @@ function draw() {
     drawBuffer("plan", gl.LINE_STRIP, plan, { color: COLORS.plan, clipped: false });
     gl.uniform1f(uniform("size"), 12 * ratio);
     gl.drawArrays(gl.POINTS, plan - 1, 1); // the goal: same buffer and colour, robot-sized dot
+  }
+  if (mode === "live" && shuttle) {
+    for (const name of ["shuttleA", "shuttleB"]) drawBuffer(name, gl.POINTS, 1, { color: COLORS[name], size: 16 * ratio, clipped: false });
   }
   if (mode === "live" && aim) drawBuffer("aim", gl.POINTS, 1, { color: COLORS.aim, size: 12 * ratio, clipped: false });
   if (mode === "live" && robot) drawBuffer("robot", gl.POINTS, 1, { color: COLORS.robot, size: 12 * ratio, clipped: false });
@@ -377,7 +382,12 @@ async function pollLive() {
 function showNavCmd(cmd) {
   clearTimeout(navCmdTimer);
   // An old command must not look current after the connection drops or while a large map downloads.
-  if (cmd !== undefined) navCmdTimer = setTimeout(showNavCmd, 2000);
+  if (cmd !== undefined) {
+    navCmdTimer = setTimeout(() => {
+      showNavCmd();
+      el("shuttle").textContent = "왕복 상태 확인 불가"; // seen only if a shuttle was shown
+    }, 2000);
+  }
   el("nav-cmd").classList.toggle("idle", !cmd);
   el("nav-cmd-label").textContent = cmd ? "Nav2 명령" : cmd === null ? "Nav2 명령 없음" : "Nav2 명령 확인 불가";
   el("nav-cmd-values").hidden = !cmd;
@@ -385,10 +395,26 @@ function showNavCmd(cmd) {
   if (cmd) for (const [key, v] of Object.entries(cmd)) el(`nav-cmd-${key}`).textContent = `${v < 0 ? "" : "+"}${v.toFixed(2)}`;
 }
 
+// run: the server's last shuttle, null or undefined when there was none. z: height to draw A and B at.
+function showShuttle(run, z = 0) {
+  shuttle = run?.state === "driving" || run?.state === "waiting";
+  document.querySelectorAll("[data-shuttle]").forEach((node) => { node.hidden = !shuttle; });
+  el("shuttle").hidden = !run;
+  if (!run) return;
+  const doing = run.state === "driving" ? `${run.to}로 가는 중` : run.lap === 1 && run.to === "B" ? "곧 출발" : "도착, 잠시 대기";
+  el("shuttle").textContent = shuttle ? `왕복 ${run.lap}/${run.laps} · ${doing}`
+    : run.state === "finished" ? "왕복 끝" : `왕복 중단: ${run.reason}`;
+  for (const [name, at] of [["shuttleA", run.a], ["shuttleB", run.b]]) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffers[name]);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([...at, z]), gl.DYNAMIC_DRAW);
+  }
+}
+
 function showLive(state) {
   const signal = (node, status, label) => { node.dataset.state = status; node.textContent = label; };
   signal(el("connection"), "ok", "Jetson 연결됨");
   showNavCmd(state.nav_cmd);
+  showShuttle(state.shuttle, state.pose ? state.pose.xyz[2] - LIDAR_HEIGHT : 0);
   const note = el("live-note");
   el("clear-path").hidden = !state.available;
   el("pose-mode").hidden = !state.set_pose; // only with --set-pose, and only while the localizer runs
@@ -439,6 +465,7 @@ function select(next) {
   document.querySelectorAll("[data-goal]").forEach((node) => { node.hidden = true; }); // shown again by showLive
   el("goal-mode").checked = false;
   setAim(null);
+  showShuttle(null);
   el("pose-mode").hidden = true;
   setPosing(false);
   clearInterval(live.timer);
@@ -521,7 +548,7 @@ function setAim(point, text = "") {
   aim = point;
   el("goal-bar").hidden = !point;
   el("goal-text").textContent = text;
-  el("goal-send").disabled = false;
+  el("goal-send").disabled = el("shuttle-send").disabled = false;
   if (point) {
     gl.bindBuffer(gl.ARRAY_BUFFER, buffers.aim);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(point), gl.DYNAMIC_DRAW);
@@ -533,20 +560,25 @@ canvas.addEventListener("pointerup", (event) => {
   // A goal is a left click that did not drag, so rotating the view never sends one.
   const still = drag && !drag.pan && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 5;
   if (!still || event.button !== 0 || mode !== "live" || !el("goal-mode").checked || !robot) return;
-  const goal = floorPoint(event, robot[2] - 0.45); // the pose is the LiDAR, about 0.45 m up when standing
+  const goal = floorPoint(event, robot[2] - LIDAR_HEIGHT);
   if (!goal) return;
   const away = Math.hypot(goal[0] - robot[0], goal[1] - robot[1]).toFixed(1);
   const where = `지도 좌표 (${goal[0].toFixed(2)}, ${goal[1].toFixed(2)}), 현재 위치에서 ${away} m`;
   setAim(goal, `로봇이 이 지점으로 걸어갑니다. ${where}`);
 });
-el("goal-send").addEventListener("click", async () => {
+async function sendAim(url, options = {}) {
   const sent = aim;
   if (!sent) return;
-  el("goal-send").disabled = true;
-  const reply = await post("/api/goal", { x: sent[0], y: sent[1] }).catch(() => null);
+  el("goal-send").disabled = el("shuttle-send").disabled = true;
+  const reply = await post(url, { x: sent[0], y: sent[1], ...options }).catch(() => null);
+  const reason = !reply ? "연결 끊김" : reply.ok ? "" : (await reply.json().catch(() => ({}))).error || `${reply.status}, 위치 추정과 Nav2가 켜져 있는지 확인하세요`;
   if (aim !== sent) return; // replaced or dropped while sending
-  if (reply?.ok) setAim(null);
-  else setAim(sent, `목표를 보내지 못했습니다 (${reply ? reply.status : "연결 끊김"}). 위치 추정과 Nav2가 켜져 있는지 확인하세요.`);
+  if (reason) setAim(sent, `목표를 보내지 못했습니다 (${reason}).`);
+  else setAim(null);
+}
+el("goal-send").addEventListener("click", () => sendAim("/api/goal"));
+el("shuttle-send").addEventListener("click", () => {
+  if (el("laps").reportValidity()) sendAim("/api/shuttle", { laps: Number(el("laps").value) });
 });
 el("goal-drop").addEventListener("click", () => setAim(null));
 el("goal-mode").addEventListener("change", () => {

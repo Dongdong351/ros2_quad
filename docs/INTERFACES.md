@@ -24,7 +24,7 @@ If you change something you publish: update this file in the same commit. Tell t
 |---|---|---|---|---|---|
 | `/cmd_vel` | topic · `geometry_msgs/Twist` | per command | `twist_mux` | `quad_controller` | Uses only `linear.x`, `linear.y`, `angular.z`. No message for 500 ms → treated as 0. Used only in the Walk state. Change to `TwistStamped`: TBD |
 | `/set_locomotion_mode` | service · `quad_msgs/SetLocomotionMode` | per request | TP app, AI layer | `quad_controller` | See "Mode requests" below |
-| `/quad_state` | topic · `quad_msgs/QuadState` | 50 Hz | `quad_controller` | TP app, AI layer, dashboard | State, fault code, last stop reason |
+| `/quad_state` | topic · `quad_msgs/QuadState` | 50 Hz | `quad_controller` | TP app, AI layer, dashboard, map viewer | State, fault code, last stop reason. The map viewer ends its shuttle when the state is not `STATE_WALK` |
 | `/joint_states` | topic · `sensor_msgs/JointState` | up to 500 Hz | `joint_state_broadcaster` | AI layer, dashboard | |
 | `/dynamic_joint_states` | topic · `control_msgs/DynamicJointState` | same | `joint_state_broadcaster` | dashboard | Motor temperature, fault, mode |
 | `/imu/data` | topic · `sensor_msgs/Imu` | 250 Hz | `imu_sensor_broadcaster` | AI layer | iAHRS IMU |
@@ -53,8 +53,9 @@ Chungmin and Tuan fill this in. For now it only has what is in `docs/ARCHITECTUR
 | `/odom` | topic · `nav_msgs/Odometry` | TBD | `quad_slam` (`odom_bridge`, from GLIM) | Nav2, TP app (speed) | GLIM publishes TF `odom → base_link` |
 | `map → odom` | TF | TBD | SLAM, localization | Nav2 | |
 | `/initialpose` | topic · `geometry_msgs/PoseWithCovarianceStamped`, frame `map` | per command | Map viewer (`scripts/map_viewer.py`), only when started with `--set-pose` (`bringup.launch.py` does this by default; `viewer:=false` turns it off). Also the localizer's own start and recovery nodes | Saved-map localizer (`scripts/run_localization.sh`) | Robot pose set by hand. It is the `base_link` pose: z = floor height of the map + 0.36 m (`--base-height`; from logs, not measured). The viewer cancels the Nav2 goal first. No login: with `--set-pose` anyone on the network can send it. Use a dedicated Wi-Fi at a demo |
-| `/cmd_vel_teleop` | topic · `geometry_msgs/Twist` | per command | TP app (rosbridge) | `twist_mux` | |
+| `/cmd_vel_teleop` | topic · `geometry_msgs/Twist` | per command | TP app (rosbridge) | `twist_mux`, map viewer | Any message ends the map viewer's shuttle |
 | `/cmd_vel_nav` | topic · `geometry_msgs/Twist` | per command | Nav2 (`quad_navigation`) | `twist_mux`, map viewer (`scripts/map_viewer.py`, display only) | Priority 10. Nav2 never publishes `/cmd_vel` itself |
+| `/navigate_to_pose` | action · `nav2_msgs/NavigateToPose`, frame `map` | per shuttle leg | Map viewer (`scripts/map_viewer.py`), only with `--goals` | Nav2 (`bt_navigator`) | Client for the shuttle (A → B → A, 1-20 laps). It also reads `/navigate_to_pose/_action/status` and calls `/navigate_to_pose/_action/cancel_goal`. The next leg is sent only after `SUCCEEDED`. Single goals still go through the topic `/goal_pose`. Not checked with Nav2 yet |
 | `/quad_map_changes/added`, `/quad_map_changes/removed` | topic · `sensor_msgs/PointCloud2`, frame `map` | every 5 s | `quad_navigation` (`map_change`), only with `map_changes:=true` and a saved map | Map viewer (`scripts/map_viewer.py`, display only) | Centres of 0.2 m voxels that differ from the saved map. `added`: new things. `removed`: things that are gone. Report only. Uses scans only while `/alignment_status` (localizer) accepts the pose. QoS: reliable, transient local, depth 1 |
 | Person following velocity output | topic · TBD | TBD | Following Server | `twist_mux` | Name TBD |
 | Gesture stop lock | topic · TBD | TBD | gesture recognition | `twist_mux` | Name and type TBD (ARCHITECTURE section 8, item 8) |
@@ -91,6 +92,6 @@ Messages the app sends (JSON):
 
 - Stop sending → no `/cmd_vel`. After 0.5 s the controller treats the command as 0.
 - Test dashboard (`dashboard/`): STOP touch = zero command + `MODE_STAND` + cancel the Nav2 goal. `MODE_STAND` is sent only in states 1-5 (`STAND_UP` to `RETURN`), so a sitting robot does not stand up. Manual motion (joystick or motion planner) also cancels the Nav2 goal each time it starts, so Nav2 does not resume after release.
-- A new goal from the map viewer after release drives the robot again. This is intended.
+- A new goal or a new shuttle from the map viewer after release drives the robot again. This is intended. A shuttle that was running does not resume.
 - All of this needs Wi-Fi. If the link is down, no stop from the dashboard arrives. The E-stop holder stays next to the robot.
 - Known gap: a client can still advertise a service server with a name from the "Call service" row (rosbridge 2.7.1 uses one glob for call and advertise). Do not let unknown devices join the robot's Wi-Fi.

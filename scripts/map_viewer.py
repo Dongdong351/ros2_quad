@@ -6,6 +6,8 @@ Usage: map_viewer.py [--bind IP] [--port 8768] [--maps DIR] [--goals] [--set-pos
            quad_bringup tp_bridge.launch.py (twist_mux) runs and the controller is in WALK.
            The TP app or dashboard joystick always overrides Nav2.
            Anyone who can open this page can then move the robot, so it is off unless asked for.
+           "왕복 시작" drives between the robot's position and the click for a set number of laps. It goes on when
+           the page is closed, and ends for good on any cancel, joystick input, failure or when the robot leaves WALK.
   --set-pose  "내 위치 지정" on the live page: press and drag on the map, then "이 위치로 지정", publishes /initialpose
            for the saved-map localizer (like RViz "2D Pose Estimate"). Shown only while the localizer runs.
            There is no login: anyone on the network can then change where the robot thinks it is, and Nav2
@@ -53,6 +55,9 @@ LOCALIZATION_MAP_TOPIC, LOCAL_FRAME = "/initial_map", "glim_map"
 STATUS_TOPIC, PLAN_TOPIC = "/localization_status/status", "/plan"
 NAV_CMD_TOPIC = "/cmd_vel_nav"  # what Nav2 asks for, before twist_mux lets the joystick override it
 MAX_GOAL_M = 50.0  # a click farther than this from the robot is a mistake, not a goal
+MIN_SHUTTLE_M = 1.0  # B closer than this could count as reached at once: 0.30 m goal tolerance + 0.5 m LiDAR offset
+MAX_LAPS = 20  # a shuttle goes on without the page open, so this bounds an unattended run
+DWELL_S = 2.0  # shuttle: pause before each leg. Before the first one it lets the cancelled old goal finish
 # base_link above the floor while standing. shortcut: from logs, not a ruler: base_link z was -0.058 (2026-12-26) and
 # -0.032 (2026-12-23) in two localized standing runs, floor z -0.41 (2026-12-23). Measure it, then change it here.
 BASE_HEIGHT_M = 0.36
@@ -111,8 +116,61 @@ def parse_goal(body, robot):
     data = json.loads(body)
     x, y = float(data["x"]), float(data["y"])
     if not (math.isfinite(x) and math.isfinite(y)) or math.dist((x, y), robot[:2]) > MAX_GOAL_M:
-        raise ValueError("goal out of range")
+        raise ValueError(f"목표가 너무 멂 ({MAX_GOAL_M:.0f} m 이내)")
     return x, y, math.atan2(y - robot[1], x - robot[0])
+
+
+def parse_shuttle(body, robot):
+    """((x, y) of B, laps) for a shuttle from the robot's position. ValueError if unusable."""
+    x, y, _ = parse_goal(body, robot)
+    if math.dist((x, y), robot[:2]) < MIN_SHUTTLE_M:
+        raise ValueError(f"B가 너무 가까움 ({MIN_SHUTTLE_M:.0f} m 이상)")
+    laps = json.loads(body)["laps"]
+    if type(laps) is not int or not 1 <= laps <= MAX_LAPS:
+        raise ValueError(f"왕복 횟수는 1~{MAX_LAPS}")
+    return (x, y), laps
+
+
+class Shuttle:
+    """Drive A -> B -> A, laps times: decides the next leg, sends nothing itself. Anything but a normal arrival ends
+    it, and an ended one never sends again. Every start makes a new object and a leg's result goes to the object that
+    sent it, so a late result of an old shuttle cannot touch the new one. Call with LiveMap.lock held."""
+
+    def __init__(self, a, b, laps, now):
+        self.ends, self.laps = {"A": tuple(a), "B": tuple(b)}, laps
+        self.leg = 0  # legs done; even: the next one goes to B
+        self.state, self.reason, self.due = "waiting", None, now + DWELL_S
+
+    @property
+    def active(self):
+        return self.state in ("waiting", "driving")
+
+    def end(self, reason):
+        if self.active:
+            self.state, self.reason = "ended", reason
+
+    def next_leg(self, now, problem=None):
+        """(x, y, yaw) when a leg must be sent now, else None. problem: why the robot must not drive; ends it."""
+        if self.state != "waiting" or now < self.due:
+            return None
+        if problem:
+            return self.end(problem)
+        self.state = "driving"
+        start, to = (self.ends[name] for name in ("BA" if self.leg % 2 else "AB"))
+        return *to, math.atan2(to[1] - start[1], to[0] - start[0])
+
+    def on_result(self, status, now):
+        """status: action_msgs/GoalStatus of the leg. 4 SUCCEEDED, 5 CANCELED, 6 ABORTED (also when pre-empted)."""
+        if self.state != "driving":
+            return
+        if status != 4:
+            return self.end("정지 요청" if status == 5 else "Nav2가 목표를 포기했거나 다른 목표로 바뀜")
+        self.leg += 1
+        self.state, self.due = "finished" if self.leg == 2 * self.laps else "waiting", now + DWELL_S
+
+    def report(self):
+        return {"lap": min(self.leg // 2 + 1, self.laps), "laps": self.laps, "to": "A" if self.leg % 2 else "B",
+                "state": self.state, "reason": self.reason, "a": self.ends["A"], "b": self.ends["B"]}
 
 
 def map_extent(xyz):
@@ -170,6 +228,10 @@ class LiveMap:
         self.send_goal = None  # set only when started with --goals
         self.set_pose = None  # set only when started with --set-pose
         self.cancel_goal = None  # set with either of them
+        self.shuttle = None  # the last Shuttle started, also after it ended
+        self.shuttle_error = "Nav2 목표가 꺼져 있음"  # why no shuttle can run here; None once start_live has set it up
+        self.nav_goal_active = False  # Nav2 has an unfinished goal, from anyone
+        self.walking = None  # (received, the controller is in WALK)
         self.spinner = None  # the ROS thread, set by start_live
         self.extent = (None, None)  # (map xyz, its map_extent)
         self.converted = {}  # name -> (version, xyz)
@@ -202,6 +264,56 @@ class LiveMap:
         cmd = {"x": round(msg.linear.x, 2), "y": round(msg.linear.y, 2), "yaw": round(msg.angular.z, 2)}
         with self.lock:
             self.nav_cmd = (time.monotonic(), cmd)
+
+    def on_goal_status(self, msg):
+        with self.lock:
+            self.nav_goal_active = any(goal.status in (1, 2, 3) for goal in msg.status_list)  # accepted to canceling
+
+    def on_quad_state(self, msg):
+        walking = msg.state == msg.STATE_WALK
+        with self.lock:
+            self.walking = (time.monotonic(), walking)
+        if not walking:
+            # The dashboard STOP during the pause at an end has no goal to cancel: leaving WALK is all that shows it.
+            self.stop_shuttle("로봇이 WALK가 아님 (STOP 등)")
+
+    def start_shuttle(self, shuttle):
+        with self.lock:
+            if self.shuttle:
+                self.shuttle.end("새 왕복으로 바뀜")
+            self.shuttle, self.nav_goal_active = shuttle, False
+        self.cancel_goal()  # the old goal; the first leg waits DWELL_S so that this cannot hit it
+
+    def end_shuttle(self, reason):
+        """True when one was running. Does not cancel its Nav2 goal."""
+        with self.lock:
+            running = self.shuttle is not None and self.shuttle.active
+            if running:
+                self.shuttle.end(reason)
+        return running
+
+    def stop_shuttle(self, reason):
+        if self.end_shuttle(reason):
+            self.cancel_goal()
+
+    def shuttle_problem(self, now):
+        """Why a shuttle must not send a leg now, or None. Call with the lock held."""
+        if self.shuttle_error:
+            return self.shuttle_error
+        if self.pose is None or now - self.pose[0] > 2.0:
+            return "로봇 위치를 모름"
+        if not self.status_alive() or self.status != "Tracking":
+            return "위치 추정이 추종 중이 아님"
+        if self.walking is None or now - self.walking[0] > 1.0 or not self.walking[1]:
+            return "로봇이 WALK가 아님"
+        return None
+
+    def shuttle_step(self, now):
+        """(shuttle, (x, y, yaw)) when a leg must be sent now, else None."""
+        with self.lock:
+            problem = self.shuttle_problem(now) or ("다른 목표가 실행 중" if self.nav_goal_active else None)
+            leg = self.shuttle and self.shuttle.next_leg(now, problem)
+            return (self.shuttle, leg) if leg else None
 
     def placement(self, msg, now):
         """(R, t) that moves a message into the map frame: (None, None) when it is already there, and None
@@ -297,6 +409,7 @@ class LiveMap:
             plan = [[x, y, pose["xyz"][2]] for x, y in plan]  # drawn at the robot's height, not at map z = 0
             # Nav2 publishes only while it drives, so an older command is no longer in force.
             nav_cmd = self.nav_cmd[1] if self.nav_cmd and now - self.nav_cmd[0] < 1.0 else None
+            shuttle = self.shuttle and self.shuttle.report()
         sampled = path[:: max(1, len(path) // 2000)]
         if path and sampled[-1] is not path[-1]:
             sampled.append(path[-1])  # always end the drawn path at the robot
@@ -310,7 +423,7 @@ class LiveMap:
             "rate_hz": round((len(recent) - 1) / (recent[-1] - recent[0]), 1) if len(recent) > 1 else 0.0,
             "path": sampled, "localization": status, "plan": plan[:: max(1, len(plan) // 500)],
             "plan_m": round(sum(math.dist(a, b) for a, b in zip(plan, plan[1:])), 2),
-            "nav_cmd": nav_cmd,
+            "nav_cmd": nav_cmd, "shuttle": shuttle,
         }
 
 
@@ -353,14 +466,57 @@ def start_live(goals, set_pose, base_height):
     if goals:
         goal_pub = node.create_publisher(PoseStamped, "/goal_pose", 1)  # bt_navigator turns it into a goal
 
-        def send_goal(x, y, yaw):
+        def goal_pose(x, y, yaw):
             msg = PoseStamped()
             msg.header.frame_id, msg.header.stamp = "map", node.get_clock().now().to_msg()
             msg.pose.position.x, msg.pose.position.y = x, y
             msg.pose.orientation.z, msg.pose.orientation.w = yaw_to_zw(yaw)
-            goal_pub.publish(msg)
+            return msg
 
-        live.send_goal = send_goal
+        live.send_goal = lambda *goal: goal_pub.publish(goal_pose(*goal))
+        try:
+            from action_msgs.msg import GoalStatusArray
+            from nav2_msgs.action import NavigateToPose
+            from quad_msgs.msg import QuadState
+            from rclpy.action import ActionClient
+        except ImportError as error:  # only the shuttle needs these
+            live.shuttle_error = f"왕복에 필요한 패키지 없음 ({error})"
+        else:
+            live.shuttle_error = None
+            legs = ActionClient(node, NavigateToPose, "/navigate_to_pose")
+
+            # All of this runs in the ROS thread. The HTTP thread only changes live.shuttle.
+            def on_result(shuttle, future):
+                with live.lock:
+                    shuttle.on_result(future.result().status, time.monotonic())
+
+            def on_answer(shuttle, future):
+                goal = future.result()
+                with live.lock:
+                    if not goal.accepted:
+                        shuttle.end("Nav2가 목표를 거절")
+                    running = shuttle.active
+                if running:
+                    goal.get_result_async().add_done_callback(partial(on_result, shuttle))
+                elif goal.accepted:  # ended while the goal was on its way, so the cancel may have come before it
+                    goal.cancel_goal_async()
+
+            def shuttle_tick():
+                if live.shuttle is None or not live.shuttle.active:
+                    return
+                if not legs.server_is_ready():
+                    return live.stop_shuttle("Nav2가 꺼져 있음")
+                step = live.shuttle_step(time.monotonic())
+                if step:
+                    shuttle, leg = step
+                    legs.send_goal_async(NavigateToPose.Goal(pose=goal_pose(*leg))).add_done_callback(
+                        partial(on_answer, shuttle))
+
+            node.create_timer(0.2, shuttle_tick)
+            node.create_subscription(GoalStatusArray, "/navigate_to_pose/_action/status", live.on_goal_status, latched)
+            node.create_subscription(QuadState, "/quad_state", live.on_quad_state, qos_profile_sensor_data)
+            # The joystick overrides Nav2. During the pause at an end there is no goal its cancel could end.
+            node.create_subscription(Twist, "/cmd_vel_teleop", lambda _: live.stop_shuttle("조이스틱 조작"), 10)
     if set_pose:
         pose_pub = node.create_publisher(PoseWithCovarianceStamped, "/initialpose", 1)
 
@@ -415,6 +571,9 @@ class Handler(BaseHTTPRequestHandler):
     def json_response(self, data):
         self.send_content(200, "application/json", json.dumps(data, ensure_ascii=False).encode())
 
+    def refuse(self, status, reason):
+        self.send_content(status, "application/json", json.dumps({"error": reason}, ensure_ascii=False).encode())
+
     def do_GET(self):
         url = urlsplit(self.path)
         maps = find_maps(self.root)  # only names listed here are served, so no path from the URL reaches the disk
@@ -468,26 +627,35 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         try:
             if self.path == "/api/cancel":
+                live.end_shuttle("정지 요청")
                 live.cancel_goal()
                 return self.json_response({})
             length = int(self.headers.get("Content-Length", 0))
-            if self.path != "/api/goal" or not 0 < length <= 200:
+            shuttle = self.path == "/api/shuttle"
+            if not (shuttle or self.path == "/api/goal") or not 0 < length <= 200:
                 return self.send_error(404)
             with live.lock:
                 pose = live.pose
             if pose is None or time.monotonic() - pose[0] > 2.0:
                 return self.send_error(409)  # no current robot position: the goal's heading would be a guess
-            x, y, yaw = parse_goal(self.rfile.read(length), pose[1])
+            body = self.rfile.read(length)
+            if shuttle:
+                b, laps = parse_shuttle(body, pose[1])
+                with live.lock:
+                    problem = live.shuttle_problem(time.monotonic())
+                if problem:
+                    return self.refuse(409, problem)
+                live.start_shuttle(Shuttle(pose[1][:2], b, laps, time.monotonic()))
+                return self.json_response({})
+            x, y, yaw = parse_goal(body, pose[1])
+            live.end_shuttle("새 목표를 보냄")
             live.send_goal(x, y, yaw)
             self.json_response({"x": x, "y": y})
-        except (ValueError, KeyError, TypeError):
-            self.send_error(400)
+        except (ValueError, KeyError, TypeError) as error:
+            self.refuse(400, str(error))
 
     def post_initial_pose(self, live):
         """Hand-set robot pose. No login: anyone on the network can send it while --set-pose is on."""
-        def refuse(status, reason):
-            self.send_content(status, "application/json", json.dumps({"error": reason}, ensure_ascii=False).encode())
-
         if live.set_pose is None:
             return self.send_error(403)
         try:
@@ -496,13 +664,14 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("body size")
             body = self.rfile.read(length)
             if not live.status_alive():
-                return refuse(409, "저장 지도 위치 추정이 켜져 있지 않습니다")
+                return self.refuse(409, "저장 지도 위치 추정이 켜져 있지 않습니다")
             extent = live.map_extent()
             if extent is None:  # never guess z = 0
-                return refuse(409, "지도와 바닥 높이를 아직 모릅니다")
+                return self.refuse(409, "지도와 바닥 높이를 아직 모릅니다")
             x, y, yaw = parse_pose(body, extent)
         except (ValueError, KeyError, TypeError):
-            return refuse(400, "지도 범위 밖이거나 잘못된 값입니다")
+            return self.refuse(400, "지도 범위 밖이거나 잘못된 값입니다")
+        live.end_shuttle("로봇 위치를 다시 지정함")
         live.cancel_goal()  # a goal planned from the old position must not go on from the new one
         live.set_pose(x, y, extent[2], yaw)
         self.json_response({"x": x, "y": y, "yaw": yaw})
@@ -635,6 +804,83 @@ def self_test():
         except (ValueError, KeyError, TypeError):
             pass
 
+    # Shuttle from A (1, 5) to B (1, 7): the order of the legs, and everything that ends it.
+    robot, a, b = [1, 5, 0], (1, 5), (1.0, 7.0)
+    assert parse_shuttle(b'{"x": 1, "y": 7, "laps": 20}', robot) == (b, 20)
+    for bad in ("0", "21", "2.5", '"3"', "true", "null", "NaN"):
+        try:
+            parse_shuttle(b'{"x": 1, "y": 7, "laps": %s}' % bad.encode(), robot)
+            raise AssertionError(f"laps accepted: {bad}")
+        except (ValueError, TypeError):
+            pass
+    assert parse_shuttle(b'{"x": 1, "y": 6, "laps": 1}', robot) == ((1.0, 6.0), 1)
+    for bad in (b'{"x": 1, "y": 7}', b'{"x": 1, "y": 56, "laps": 3}',  # no laps; B farther than MAX_GOAL_M
+                b'{"x": 1, "y": 5, "laps": 3}', b'{"x": 1, "y": 5.99, "laps": 3}'):  # B at the robot; too close
+        try:
+            parse_shuttle(bad, robot)
+            raise AssertionError(f"shuttle accepted: {bad}")
+        except (ValueError, KeyError):
+            pass
+    run, now, sent = Shuttle(a, b, 3, 0.0), 0.0, []
+    assert run.next_leg(DWELL_S - 0.1) is None  # the old goal gets time to end
+    while run.active:
+        now += DWELL_S
+        sent.append(run.next_leg(now))
+        assert run.next_leg(now + 99) is None and run.report()["state"] == "driving"  # one goal per leg
+        run.on_result(4, now)
+        assert run.next_leg(now + DWELL_S - 0.1) is None  # the pause at each end
+    assert sent == [(*b, math.pi / 2), (*a, -math.pi / 2)] * 3 and run.state == "finished", sent
+    assert run.next_leg(now + 99) is None and run.report()["lap"] == 3 and run.reason is None
+    for status, reason in ((5, "정지 요청"), (6, "Nav2가 목표를 포기했거나 다른 목표로 바뀜"), (0, "Nav2가 목표를 포기했거나 다른 목표로 바뀜")):
+        run = Shuttle(a, b, 3, 0.0)
+        assert run.next_leg(2) and run.on_result(4, 10) is None and run.report()["to"] == "A" and run.next_leg(12)
+        run.on_result(status, 20)
+        assert (run.state, run.reason) == ("ended", reason) and run.next_leg(99) is None, run.report()
+        run.on_result(4, 21)  # nothing brings an ended one back
+        assert run.state == "ended" and run.next_leg(99) is None
+
+    # The same inside LiveMap: what the robot and the operator do to it.
+    live, calls = LiveMap(None), []
+    live.cancel_goal = lambda: calls.append("cancel")
+    quad_state = lambda state: SimpleNamespace(state=state, STATE_WALK=4)  # noqa: E731
+
+    def start():
+        """A new shuttle whose first leg is due, with everything in order."""
+        live.shuttle_error = None
+        live.on_status(SimpleNamespace(data='{"label": "Tracking"}'))
+        live.on_pose(pose(1.0))
+        live.on_quad_state(quad_state(4))
+        shuttle = Shuttle(a, b, 3, time.monotonic() - DWELL_S)
+        live.start_shuttle(shuttle)
+        return shuttle
+
+    step = lambda: live.shuttle_step(time.monotonic())  # noqa: E731
+    assert live.state()["shuttle"] is None and step() is None and not live.end_shuttle("x")
+    old = start()
+    assert step() == (old, (*b, math.pi / 2)) and step() is None and live.state()["shuttle"]["state"] == "driving"
+    new = start()  # replaces the driving one: old goal cancelled, its late result changes nothing
+    assert old.state == "ended" and calls == ["cancel"] * 2, calls
+    old.on_result(5, 0.0)
+    old.on_result(4, 0.0)
+    assert old.leg == 0 and new.state == "waiting" and new.leg == 0 and step()[0] is new
+    live.end_shuttle("Nav2가 목표를 거절")  # as on_answer does for a rejected goal
+    assert live.state()["shuttle"]["reason"] == "Nav2가 목표를 거절" and step() is None
+    calls.clear()
+    live.on_quad_state(quad_state(2))
+    assert not calls  # nothing is running: no cancel that would hit someone else's goal
+    for spoil, reason in (
+            (lambda: live.on_status(SimpleNamespace(data='{"label": "Weak: poor match"}')), "위치 추정이 추종 중이 아님"),
+            (lambda: setattr(live, "pose", None), "로봇 위치를 모름"),
+            (lambda: setattr(live, "walking", None), "로봇이 WALK가 아님"),
+            (lambda: live.on_goal_status(SimpleNamespace(status_list=[SimpleNamespace(status=2)])), "다른 목표가 실행 중"),
+            (lambda: live.on_quad_state(quad_state(2)), "로봇이 WALK가 아님 (STOP 등)"),  # STOP during the pause
+            (lambda: live.stop_shuttle("조이스틱 조작"), "조이스틱 조작")):
+        start()
+        spoil()
+        assert step() is None and live.state()["shuttle"]["reason"] == reason, live.state()["shuttle"]
+        live.nav_goal_active = False
+        assert step() is None  # and it stays ended
+
     floor = [[x, y, -0.41] for x in range(0, 101, 10) for y in range(0, 101, 10)]
     extent = map_extent(np.array(floor + [[0, 0, 2.0], [0, 0, -1.0]], "<f4"))
     assert extent[:2] == ([0, 0], [100, 100]) and abs(extent[2] + 0.41) < 0.011, extent
@@ -656,12 +902,13 @@ def self_test():
     with ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, root=".", live=live)) as server:
         Thread(target=server.serve_forever, daemon=True).start()
 
-        def post(body, headers):
+        def post(body, headers, path="/api/initialpose", reason=False):
             connection = HTTPConnection(*server.server_address, timeout=5)
-            connection.request("POST", "/api/initialpose", body, headers)
-            status = connection.getresponse().status
+            connection.request("POST", path, body, headers)
+            reply = connection.getresponse()
+            answer = json.loads(reply.read())["error"] if reason else reply.status
             connection.close()
-            return status
+            return answer
 
         def get(path):
             connection = HTTPConnection(*server.server_address, timeout=5)
@@ -692,6 +939,30 @@ def self_test():
         live.status_alive = lambda: True
         assert live.pose is None and post(good, ours) == 200  # no robot position needed, 127 m from the origin
         assert calls == ["cancel", (90.0, 90.0, live.state()["floor_z"], 1.0)] and live.state()["set_pose"], calls
+
+        # Shuttle and single goal over HTTP.
+        shuttle = lambda body=b'{"x": 1, "y": 7, "laps": 2}', headers=ours: post(body, headers, "/api/shuttle")  # noqa: E731
+        calls.clear()
+        assert shuttle() == 403  # started without --goals
+        live.send_goal = lambda *goal: calls.append(goal)
+        assert shuttle(headers={}) == 403 and shuttle() == 409  # no robot position
+        live.on_pose(pose(1.0))
+        live.on_status(SimpleNamespace(data='{"label": "Tracking"}'))
+        live.on_quad_state(quad_state(4))
+        assert shuttle() == 409 and live.shuttle is None  # nav2_msgs is not installed
+        live.shuttle_error = None
+        assert shuttle(b'{"x": 1, "y": 7, "laps": 21}') == 400 and shuttle(b'{"x": 1, "y": 7}') == 400
+        near = b'{"x": 1, "y": 0.5, "laps": 2}'
+        assert shuttle(near) == 400 and post(near, ours, "/api/shuttle", reason=True) == "B가 너무 가까움 (1 m 이상)"
+        assert shuttle(b"") == 404 and shuttle(b" " * 201) == 404 and not calls and live.shuttle is None
+        assert shuttle() == 200 and calls == ["cancel"], calls
+        assert json.loads(get("/api/live")[1])["shuttle"] == {
+            "lap": 1, "laps": 2, "to": "B", "state": "waiting", "reason": None, "a": [1, 0], "b": [1, 7]}
+        assert post(b"{}", ours, "/api/cancel") == 200 and calls == ["cancel"] * 2
+        assert live.shuttle.reason == "정지 요청"
+        assert shuttle() == 200 and post(b'{"x": 1, "y": 7}', ours, "/api/goal") == 200
+        assert calls[3:] == [(1.0, 7.0, math.pi / 2)] and live.shuttle.reason == "새 목표를 보냄", calls
+        assert shuttle() == 200 and post(good, ours) == 200 and live.shuttle.reason == "로봇 위치를 다시 지정함"
         server.shutdown()
     print("self-test ok")
 
