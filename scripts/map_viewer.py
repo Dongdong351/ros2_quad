@@ -63,9 +63,9 @@ DWELL_S = 2.0  # shuttle: pause before each leg. Before the first one it lets th
 # -0.032 (2026-12-23) in two localized standing runs, floor z -0.41 (2026-12-23). Measure it, then change it here.
 BASE_HEIGHT_M = 0.36
 MAP_MARGIN_M = 1.0  # a hand-set pose may be this far outside the map points
-# The floor the robot started on (same values as in grid_map_node.py). The map origin is the LiDAR at the start: 0.40 m
-# above the floor standing, 0.13-0.17 m lying. Found within START_RADIUS, then refined +-START_TOL on the whole map.
-START_FLOOR, START_RADIUS, START_TOL, MIN_FLOOR_POINTS = (-0.50, -0.03), 3.0, 0.06, 100  # m, m, m, points
+# The floor the robot started on (same values as in grid_map_node.py). The map origin is the LiDAR at the start: 0.41 and
+# 0.45 m above the floor standing (two real maps), 0.13-0.17 m lying. Found within START_RADIUS, then refined +-START_TOL on the whole map.
+START_FLOOR, START_RADIUS, START_TOL, MIN_FLOOR_POINTS = (-0.60, -0.03), 3.0, 0.06, 100  # m, m, m, points
 XYZ_HEADER = ["property float x", "property float y", "property float z", "end_header"]
 
 

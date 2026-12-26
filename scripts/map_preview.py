@@ -12,9 +12,9 @@ import numpy as np
 from PIL import Image
 
 RES = 0.03  # m per pixel
-# The floor the robot started on (same values as in grid_map_node.py). The map origin is the LiDAR at the start: 0.40 m
-# above the floor standing, 0.13-0.17 m lying. Found within START_RADIUS, then refined +-START_TOL on the whole map.
-START_FLOOR, START_RADIUS, START_TOL, MIN_FLOOR_POINTS = (-0.50, -0.03), 3.0, 0.06, 100  # m, m, m, points
+# The floor the robot started on (same values as in grid_map_node.py). The map origin is the LiDAR at the start: 0.41 and
+# 0.45 m above the floor standing (two real maps), 0.13-0.17 m lying. Found within START_RADIUS, then refined +-START_TOL on the whole map.
+START_FLOOR, START_RADIUS, START_TOL, MIN_FLOOR_POINTS = (-0.60, -0.03), 3.0, 0.06, 100  # m, m, m, points
 
 
 def read_ply(path):
