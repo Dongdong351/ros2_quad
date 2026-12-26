@@ -88,3 +88,7 @@ select:focus-visible, input[type=range]:focus-visible { outline: 2px solid var(-
 .legend i.aim { background: #ffd94d; border-radius: 50%; }
 .goal-bar { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; background: rgba(18, 29, 44, .95); border: 1px solid #345267; border-radius: 10px; }
 .goal-bar span { flex: 1; min-width: 220px; }
+.goal-bar.pose-bar { top: 12px; bottom: auto; border-color: #ff5cc8; }
+#pose-mode { border-color: #ff5cc8; color: #ff9bdd; }
+#pose-mode[aria-pressed=true], #pose-send { background: #ff5cc8; border-color: #ff5cc8; color: #33071f; font-weight: 700; }
+.viewport.posing canvas { cursor: crosshair; }

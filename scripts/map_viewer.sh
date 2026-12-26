@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: map_viewer.sh [--bind 0.0.0.0] [--port 8768]
+# Usage: map_viewer.sh [--bind 0.0.0.0] [--port 8768] [--goals] [--set-pose]
 # Browser 3D viewer: saved maps/3d/*/map.ply and the running GLIM map (/map_3d). Runs on the SLAM CPUs.
 set -eo pipefail
 WS="$(cd "$(dirname "$0")/.." && pwd)"

@@ -27,6 +27,7 @@
         <header class="panel-head">
           <h2 id="map-title">점군 지도</h2>
           <div class="controls" aria-label="3D 보기 제어">
+            <button id="pose-mode" aria-pressed="false" hidden>내 위치 지정</button>
             <button id="top-view">위에서 보기</button>
             <button id="fit">전체 보기</button>
           </div>
@@ -34,6 +35,11 @@
         <div class="viewport" id="viewport">
           <canvas id="cloud" aria-label="3D 점군 지도. 드래그로 회전, 오른쪽 드래그로 이동, 휠로 확대"></canvas>
           <p id="empty" class="empty">지도를 고르세요</p>
+          <div id="pose-bar" class="goal-bar pose-bar" hidden>
+            <span id="pose-text" aria-live="polite"></span>
+            <button id="pose-send" hidden>이 위치로 지정</button>
+            <button id="pose-drop">닫기</button>
+          </div>
           <div id="goal-bar" class="goal-bar" hidden>
             <span id="goal-text" aria-live="polite"></span>
             <button id="goal-send" class="primary">보내기</button>

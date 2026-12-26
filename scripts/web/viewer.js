@@ -13,6 +13,10 @@ let camera = { yaw: -2.2, pitch: 0.75, distance: 20, target: [0, 0, 0] };
 let drag = null;
 let pending = null;
 let aim = null; // live: a clicked goal waiting for "보내기", [x, y, z]
+let posing = false; // live: "내 위치 지정" is on
+let poseDrag = null; // the drag that is choosing a pose: { id, x, y, at: [x, y, z] }
+let pose = null; // live: a chosen pose waiting for "이 위치로 지정", { x, y, yaw }
+let floorZ = null; // live: floor height of the saved map, from the server
 let queued = false;
 
 const program = (() => {
@@ -49,8 +53,8 @@ const program = (() => {
 const uniform = (name) => gl.getUniformLocation(program, name);
 const position = gl.getAttribLocation(program, "position");
 gl.enableVertexAttribArray(position);
-const buffers = { cloud: gl.createBuffer(), scan: gl.createBuffer(), path: gl.createBuffer(), robot: gl.createBuffer(), plan: gl.createBuffer(), aim: gl.createBuffer() };
-const COLORS = { path: [1, 0.42, 0.42], scan: [0.93, 0.95, 0.97], robot: [0.96, 0.69, 0.49], plan: [0.35, 0.9, 0.5], aim: [1, 0.85, 0.3] };
+const buffers = { cloud: gl.createBuffer(), scan: gl.createBuffer(), path: gl.createBuffer(), robot: gl.createBuffer(), plan: gl.createBuffer(), aim: gl.createBuffer(), pose: gl.createBuffer() };
+const COLORS = { path: [1, 0.42, 0.42], scan: [0.93, 0.95, 0.97], robot: [0.96, 0.69, 0.49], plan: [0.35, 0.9, 0.5], aim: [1, 0.85, 0.3], pose: [1, 0.36, 0.78] };
 
 function multiply(a, b) {
   const out = new Float32Array(16);
@@ -146,6 +150,10 @@ function draw() {
   }
   if (mode === "live" && aim) drawBuffer("aim", gl.POINTS, 1, { color: COLORS.aim, size: 12 * ratio, clipped: false });
   if (mode === "live" && robot) drawBuffer("robot", gl.POINTS, 1, { color: COLORS.robot, size: 12 * ratio, clipped: false });
+  if (mode === "live" && pose) {
+    gl.disable(gl.DEPTH_TEST); // the arrow lies on the floor: keep the map points from hiding it
+    drawBuffer("pose", gl.TRIANGLES, 9, { color: COLORS.pose, clipped: false });
+  }
 }
 
 function redraw() {
@@ -352,6 +360,9 @@ function showLive(state) {
   signal(el("connection"), "ok", "Jetson 연결됨");
   const note = el("live-note");
   el("clear-path").hidden = !state.available;
+  el("pose-mode").hidden = !state.set_pose; // only with --set-pose, and only while the localizer runs
+  floorZ = state.floor_z ?? null;
+  if (posing && !state.set_pose) setPosing(false);
   if (!state.available) {
     signal(el("live-status"), "lost", "사용 불가");
     note.hidden = false;
@@ -393,6 +404,8 @@ function select(next) {
   document.querySelectorAll("[data-goal]").forEach((node) => { node.hidden = true; }); // shown again by showLive
   el("goal-mode").checked = false;
   setAim(null);
+  el("pose-mode").hidden = true;
+  setPosing(false);
   clearInterval(live.timer);
   if (next === "live") {
     history.replaceState(null, "", "?live"); // saved mode sets ?map= once its list has loaded
@@ -442,6 +455,10 @@ canvas.addEventListener("wheel", (event) => {
   redraw();
 }, { passive: false });
 canvas.addEventListener("pointerdown", (event) => {
+  if (posing && event.button === 0 && !event.shiftKey) {
+    startPose(event); // leaves drag null, so the camera stays still. Right or Shift drag still pans
+    return;
+  }
   canvas.setPointerCapture(event.pointerId);
   drag = { x: event.clientX, y: event.clientY, pan: event.button === 2 || event.shiftKey,
            startX: event.clientX, startY: event.clientY };
@@ -453,15 +470,15 @@ const post = (url, body = {}) => fetch(url, {
   method: "POST", headers: { "Content-Type": "application/json", "X-Map-Viewer": "1" }, body: JSON.stringify(body),
 });
 
-// Where the clicked pixel meets the floor under the robot. The pose is the LiDAR, about 0.45 m up when standing.
-function floorPoint(event) {
+// Where the clicked pixel meets the horizontal plane at this height.
+function floorPoint(event, z) {
   const box = canvas.getBoundingClientRect();
   const { back, eye, right, up } = cameraBasis();
   const sx = (2 * (event.clientX - box.left) / box.width - 1) * FOV_TAN * box.width / box.height;
   const sy = (1 - 2 * (event.clientY - box.top) / box.height) * FOV_TAN;
   const ray = [0, 1, 2].map((i) => -back[i] + right[i] * sx + up[i] * sy);
-  const t = (robot[2] - 0.45 - eye[2]) / ray[2];
-  return ray[2] < 0 && t > 0 ? [eye[0] + ray[0] * t, eye[1] + ray[1] * t, robot[2] - 0.45] : null;
+  const t = (z - eye[2]) / ray[2];
+  return ray[2] < 0 && t > 0 ? [eye[0] + ray[0] * t, eye[1] + ray[1] * t, z] : null;
 }
 
 // A clicked goal waits in the bar over the map until "보내기". No browser dialog: a cross-origin iframe (the dashboard) blocks them.
@@ -481,7 +498,7 @@ canvas.addEventListener("pointerup", (event) => {
   // A goal is a left click that did not drag, so rotating the view never sends one.
   const still = drag && !drag.pan && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 5;
   if (!still || event.button !== 0 || mode !== "live" || !el("goal-mode").checked || !robot) return;
-  const goal = floorPoint(event);
+  const goal = floorPoint(event, robot[2] - 0.45); // the pose is the LiDAR, about 0.45 m up when standing
   if (!goal) return;
   const away = Math.hypot(goal[0] - robot[0], goal[1] - robot[1]).toFixed(1);
   const where = `지도 좌표 (${goal[0].toFixed(2)}, ${goal[1].toFixed(2)}), 현재 위치에서 ${away} m`;
@@ -497,8 +514,90 @@ el("goal-send").addEventListener("click", async () => {
   else setAim(sent, `목표를 보내지 못했습니다 (${reply ? reply.status : "연결 끊김"}). 위치 추정과 Nav2가 켜져 있는지 확인하세요.`);
 });
 el("goal-drop").addEventListener("click", () => setAim(null));
-el("goal-mode").addEventListener("change", () => { if (!el("goal-mode").checked) setAim(null); });
+el("goal-mode").addEventListener("change", () => {
+  if (el("goal-mode").checked) setPosing(false);
+  else setAim(null);
+});
 el("goal-cancel").addEventListener("click", () => { setAim(null); post("/api/cancel"); });
+
+// ---- robot pose by hand (the control appears only with --set-pose, while saved-map localization runs) ----
+
+const POSE_HINT = "로봇이 있는 곳을 누른 채, 로봇이 바라보는 방향으로 드래그하세요.";
+const MIN_POSE_DRAG = 20; // px: a shorter drag gives no reliable heading
+
+function setPose(next, text) {
+  pose = next;
+  el("pose-text").textContent = text;
+  el("pose-send").hidden = !next;
+  el("pose-send").disabled = false;
+  el("pose-drop").textContent = next ? "취소" : "닫기";
+  redraw();
+}
+
+function setPosing(on) {
+  posing = on;
+  poseDrag = null;
+  el("pose-mode").setAttribute("aria-pressed", on);
+  el("viewport").classList.toggle("posing", on);
+  el("pose-bar").hidden = !on;
+  if (on) { // a goal and a pose must never be chosen by the same press
+    el("goal-mode").checked = false;
+    setAim(null);
+  }
+  setPose(null, POSE_HINT);
+}
+
+function startPose(event) {
+  if (poseDrag) return; // a second finger
+  const at = floorZ == null ? null : floorPoint(event, floorZ);
+  setPose(null, floorZ == null ? "저장 지도를 아직 받지 못했습니다. 잠시 뒤 다시 하세요." : POSE_HINT);
+  if (!at) return;
+  canvas.setPointerCapture(event.pointerId);
+  poseDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, at };
+}
+
+// Flat arrow on the floor from the press point to the pointer: shaft (two triangles) and head.
+function movePose(event) {
+  const [x, y, z] = poseDrag.at;
+  const tip = floorPoint(event, z);
+  if (!tip || Math.hypot(event.clientX - poseDrag.x, event.clientY - poseDrag.y) < MIN_POSE_DRAG) {
+    setPose(null, POSE_HINT);
+    return;
+  }
+  const [dx, dy] = [tip[0] - x, tip[1] - y];
+  const at = (along, side) => [x + dx * along - dy * side, y + dy * along + dx * side, z];
+  const [a, b, c, d] = [at(0, 0.05), at(0, -0.05), at(0.7, 0.05), at(0.7, -0.05)];
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffers.pose);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([a, b, c, c, b, d, at(0.7, 0.16), at(0.7, -0.16), at(1, 0)].flat()), gl.DYNAMIC_DRAW);
+  const yaw = Math.atan2(dy, dx);
+  setPose({ x, y, yaw }, `로봇 위치를 (${x.toFixed(2)}, ${y.toFixed(2)}), 방향 ${(yaw * 180 / Math.PI).toFixed(0)}°로 바꿉니다. 진행 중인 목표는 취소됩니다. 다시 드래그하면 새로 고릅니다.`);
+}
+
+el("pose-mode").addEventListener("click", () => setPosing(!posing));
+el("pose-drop").addEventListener("click", () => (pose ? setPose(null, POSE_HINT) : setPosing(false)));
+canvas.addEventListener("pointermove", (event) => { if (event.pointerId === poseDrag?.id) movePose(event); });
+canvas.addEventListener("pointerup", (event) => {
+  if (event.pointerId !== poseDrag?.id) return;
+  movePose(event);
+  poseDrag = null;
+  if (!pose) setPose(null, `드래그가 짧아 방향을 알 수 없습니다. ${POSE_HINT}`);
+});
+canvas.addEventListener("lostpointercapture", (event) => {
+  if (event.pointerId !== poseDrag?.id) return; // after a normal pointerup poseDrag is already null
+  poseDrag = null; // the browser took the pointer away: the drag was not finished
+  setPose(null, POSE_HINT);
+});
+el("pose-send").addEventListener("click", async () => {
+  const sent = pose;
+  if (!sent || poseDrag) return;
+  el("pose-send").disabled = true;
+  const reply = await post("/api/initialpose", sent).catch(() => null);
+  const reason = !reply ? "연결 끊김" : reply.ok ? "" : (await reply.json().catch(() => ({}))).error || reply.status;
+  if (pose !== sent) return; // replaced or dropped while sending
+  if (reason) setPose(sent, `위치를 지정하지 못했습니다 (${reason}).`);
+  else setPose(null, "위치를 보냈습니다. 흰색 스캔이 지도의 벽과 겹치는지 확인하세요. 어긋나면 다시 드래그하세요.");
+});
+
 // Works without --goals: it only clears the trail the server keeps. The next poll redraws from the new path.
 el("clear-path").addEventListener("click", async () => {
   const reply = await post("/api/clear_path").catch(() => null);

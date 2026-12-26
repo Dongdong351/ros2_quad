@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Browser 3D viewer: saved maps (maps/3d/<map>/map.ply + glim_dump/traj_lidar.txt) and the running GLIM map.
 
-Usage: map_viewer.py [--bind IP] [--port 8768] [--maps DIR] [--goals]
+Usage: map_viewer.py [--bind IP] [--port 8768] [--maps DIR] [--goals] [--set-pose [--base-height M]]
   --goals  a click on the live map, then "보내기", sends a Nav2 goal. The robot walks when Nav2 runs,
            quad_bringup tp_bridge.launch.py (twist_mux) runs and the controller is in WALK.
            The TP app or dashboard joystick always overrides Nav2.
            Anyone who can open this page can then move the robot, so it is off unless asked for.
+  --set-pose  "내 위치 지정" on the live page: press and drag on the map, then "이 위치로 지정", publishes /initialpose
+           for the saved-map localizer (like RViz "2D Pose Estimate"). Shown only while the localizer runs.
+           There is no login: anyone on the network can then change where the robot thinks it is, and Nav2
+           drives by that. Off unless asked for; use a dedicated Wi-Fi at a demo.
   "지나간 경로 지우기" on the live page (POST /api/clear_path) clears the drawn trail and distance; works without --goals.
        map_viewer.py --self-test
 Start it with scripts/map_viewer.sh: it sources the ROS environment (scripts/env.sh, domain 7) and runs on the SLAM CPUs.
@@ -14,13 +18,16 @@ Saved maps work without ROS; the live view needs rclpy and is reported as unavai
 import argparse
 from collections import deque
 from functools import lru_cache, partial
+from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
 import os
 import pathlib
+import signal
 import socket
 import subprocess
+import sys
 import tempfile
 from threading import Lock, Thread
 import time
@@ -43,6 +50,10 @@ LOCALIZATION_MAP_TOPIC, LOCAL_FRAME = "/initial_map", "glim_map"
 # Shown when present: the localizer's own status line and the path Nav2 is following (map frame).
 STATUS_TOPIC, PLAN_TOPIC = "/localization_status/status", "/plan"
 MAX_GOAL_M = 50.0  # a click farther than this from the robot is a mistake, not a goal
+# base_link above the floor while standing. shortcut: from logs, not a ruler: base_link z was -0.058 (2026-12-26) and
+# -0.032 (2026-12-23) in two localized standing runs, floor z -0.41 (2026-12-23). Measure it, then change it here.
+BASE_HEIGHT_M = 0.36
+MAP_MARGIN_M = 1.0  # a hand-set pose may be this far outside the map points
 XYZ_HEADER = ["property float x", "property float y", "property float z", "end_header"]
 
 
@@ -101,6 +112,32 @@ def parse_goal(body, robot):
     return x, y, math.atan2(y - robot[1], x - robot[0])
 
 
+def map_extent(xyz):
+    """(low xy, high xy, floor z) of a map cloud, or None when it has no floor. The floor is the densest low
+    horizontal layer, as fit_floor in grid_map_node.py (/map itself exists only while Nav2 runs)."""
+    hist, edges = np.histogram(xyz[:, 2], bins=np.arange(-3, 1, 0.02))
+    if not hist.any():
+        return None
+    return xyz[:, :2].min(axis=0).tolist(), xyz[:, :2].max(axis=0).tolist(), float(edges[hist.argmax()] + 0.01)
+
+
+def parse_pose(body, extent):
+    """(x, y, yaw) for a hand-set robot pose inside the map. ValueError if unusable. Unlike a goal it is not
+    compared with the current robot position: that position is unknown or wrong when this is used."""
+    data = json.loads(body)
+    x, y, yaw = (float(data[key]) for key in ("x", "y", "yaw"))
+    low, high, _ = extent
+    if not math.isfinite(yaw) or not all(  # a NaN or infinite x, y fails the comparison
+            a - MAP_MARGIN_M <= v <= b + MAP_MARGIN_M for v, a, b in zip((x, y), low, high)):
+        raise ValueError("pose outside the map")
+    return x, y, yaw
+
+
+def yaw_to_zw(yaw):
+    """Quaternion (z, w) of a turn about the vertical axis; x and y are 0."""
+    return math.sin(yaw / 2), math.cos(yaw / 2)
+
+
 def subsample(xyz, max_points):
     keep = np.linspace(0, len(xyz) - 1, max_points, dtype=int) if len(xyz) > max_points else slice(None)
     return np.ascontiguousarray(xyz[keep], "<f4").tobytes()
@@ -123,7 +160,11 @@ class LiveMap:
         self.status = None  # latest label; published only when it changes
         self.status_alive = lambda: True  # False once the localizer is gone, so its last label is not shown
         self.plan = None  # (received, [[x, y], ...])
-        self.send_goal = self.cancel_goal = None  # set only when started with --goals
+        self.send_goal = None  # set only when started with --goals
+        self.set_pose = None  # set only when started with --set-pose
+        self.cancel_goal = None  # set with either of them
+        self.spinner = None  # the ROS thread, set by start_live
+        self.extent = (None, None)  # (map xyz, its map_extent)
         self.converted = {}  # name -> (version, xyz)
         self.pose = None  # (received, [x, y, z])
         self.pose_times = deque(maxlen=50)
@@ -210,7 +251,19 @@ class LiveMap:
             self.converted[name] = (version, xyz)
         return xyz
 
+    def map_extent(self):
+        """map_extent of the live map, computed once per map version. None while no map is known."""
+        xyz = self.points("map")
+        if xyz is None or not len(xyz):
+            return None
+        cached = self.extent
+        if cached[0] is not xyz:
+            cached = self.extent = (xyz, map_extent(xyz))
+        return cached[1]
+
     def state(self):
+        can_set_pose = self.set_pose is not None and self.status_alive()
+        extent = self.map_extent() if can_set_pose else None
         now = time.monotonic()
         with self.lock:
             clouds = {
@@ -230,7 +283,8 @@ class LiveMap:
         if path and sampled[-1] is not path[-1]:
             sampled.append(path[-1])  # always end the drawn path at the robot
         return {
-            "available": True, "goals": self.send_goal is not None, "domain": os.environ.get("ROS_DOMAIN_ID", "0"),
+            "available": True, "goals": self.send_goal is not None, "set_pose": can_set_pose,
+            "floor_z": extent and extent[2], "domain": os.environ.get("ROS_DOMAIN_ID", "0"),
             "topics": dict(LIVE_TOPICS, map=LOCALIZATION_MAP_TOPIC) if localizing else LIVE_TOPICS,
             "map": clouds.get("map"), "scan": clouds.get("scan"), "pose": pose, "path_m": round(path_m, 2),
             "rate_hz": round((len(recent) - 1) / (recent[-1] - recent[0]), 1) if len(recent) > 1 else 0.0,
@@ -239,13 +293,15 @@ class LiveMap:
         }
 
 
-def start_live(goals):
-    """(LiveMap, None) when ROS 2 is available, else (None, reason). goals: also allow sending Nav2 goals."""
+def start_live(goals, set_pose, base_height):
+    """(LiveMap, None) when ROS 2 is available, else (None, reason). goals: also allow sending Nav2 goals.
+    set_pose: also allow setting the robot pose by hand, base_height metres above the map's floor."""
     try:
         import rclpy
+        from rclpy.executors import ExternalShutdownException
         from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
         from rclpy.signals import SignalHandlerOptions
-        from geometry_msgs.msg import PoseStamped
+        from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped
         from nav_msgs.msg import Path
         from sensor_msgs.msg import PointCloud2
         from std_msgs.msg import String
@@ -253,7 +309,7 @@ def start_live(goals):
         from tf2_msgs.msg import TFMessage
     except ImportError as error:
         return None, f"ROS 2 환경 없음 ({error}). scripts/map_viewer.sh로 실행하세요."
-    # Ctrl+C stays with the HTTP server loop; rclpy is shut down after it.
+    # Signals stay with stop() in main; rclpy is shut down after the HTTP server loop.
     rclpy.init(args=[], signal_handler_options=SignalHandlerOptions.NO)
     node = rclpy.create_node("map_viewer")
     live = LiveMap(read_points_numpy)
@@ -264,24 +320,49 @@ def start_live(goals):
     node.create_subscription(String, STATUS_TOPIC, live.on_status, latched)
     live.status_alive = lambda: node.count_publishers(STATUS_TOPIC) > 0
     node.create_subscription(Path, PLAN_TOPIC, live.on_plan, qos_profile_sensor_data)
-    if goals:
+    if goals or set_pose:
         from action_msgs.srv import CancelGoal
-        goal_pub = node.create_publisher(PoseStamped, "/goal_pose", 1)  # bt_navigator turns it into a goal
         cancel = node.create_client(CancelGoal, "/navigate_to_pose/_action/cancel_goal")
+        # An empty request cancels every goal. Never waits, so it is harmless while Nav2 is not running.
+        live.cancel_goal = lambda: cancel.call_async(CancelGoal.Request())
+    if goals:
+        goal_pub = node.create_publisher(PoseStamped, "/goal_pose", 1)  # bt_navigator turns it into a goal
 
         def send_goal(x, y, yaw):
             msg = PoseStamped()
             msg.header.frame_id, msg.header.stamp = "map", node.get_clock().now().to_msg()
             msg.pose.position.x, msg.pose.position.y = x, y
-            msg.pose.orientation.z, msg.pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
+            msg.pose.orientation.z, msg.pose.orientation.w = yaw_to_zw(yaw)
             goal_pub.publish(msg)
 
         live.send_goal = send_goal
-        live.cancel_goal = lambda: cancel.call_async(CancelGoal.Request())  # an empty request cancels every goal
+    if set_pose:
+        pose_pub = node.create_publisher(PoseWithCovarianceStamped, "/initialpose", 1)
+
+        def send_pose(x, y, floor_z, yaw):
+            msg = PoseWithCovarianceStamped()
+            msg.header.frame_id, msg.header.stamp = "map", node.get_clock().now().to_msg()
+            pose = msg.pose.pose
+            pose.position.x, pose.position.y, pose.position.z = x, y, floor_z + base_height
+            pose.orientation.z, pose.orientation.w = yaw_to_zw(yaw)
+            # RViz's defaults for x, y (0.5 m std) and yaw (15 degrees std).
+            msg.pose.covariance[0] = msg.pose.covariance[7] = 0.25
+            msg.pose.covariance[35] = 0.0685
+            pose_pub.publish(msg)
+
+        live.set_pose = send_pose
     # Best effort matches either publisher reliability and never queues stale scans.
     node.create_subscription(PointCloud2, LIVE_TOPICS["scan"], partial(live.on_cloud, "scan"), qos_profile_sensor_data)
     node.create_subscription(PoseStamped, LIVE_TOPICS["pose"], live.on_pose, qos_profile_sensor_data)
-    Thread(target=rclpy.spin, args=(node,), name="ros-spin", daemon=True).start()
+
+    def spin():
+        try:
+            rclpy.spin(node)
+        except ExternalShutdownException:  # rclpy.try_shutdown() in main
+            pass
+
+    live.spinner = Thread(target=spin, name="ros-spin", daemon=True)
+    live.spinner.start()
     return live, None
 
 
@@ -356,6 +437,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/clear_path":  # only the drawn trail: sends nothing to the robot, so no --goals needed
             live.clear_path()
             return self.json_response({})
+        if self.path == "/api/initialpose":
+            return self.post_initial_pose(live)
         if live.send_goal is None:
             return self.send_error(403)
         try:
@@ -374,6 +457,30 @@ class Handler(BaseHTTPRequestHandler):
             self.json_response({"x": x, "y": y})
         except (ValueError, KeyError, TypeError):
             self.send_error(400)
+
+    def post_initial_pose(self, live):
+        """Hand-set robot pose. No login: anyone on the network can send it while --set-pose is on."""
+        def refuse(status, reason):
+            self.send_content(status, "application/json", json.dumps({"error": reason}, ensure_ascii=False).encode())
+
+        if live.set_pose is None:
+            return self.send_error(403)
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+            if not 0 < length <= 200:
+                raise ValueError("body size")
+            body = self.rfile.read(length)
+            if not live.status_alive():
+                return refuse(409, "저장 지도 위치 추정이 켜져 있지 않습니다")
+            extent = live.map_extent()
+            if extent is None:  # never guess z = 0
+                return refuse(409, "지도와 바닥 높이를 아직 모릅니다")
+            x, y, yaw = parse_pose(body, extent)
+        except (ValueError, KeyError, TypeError):
+            return refuse(400, "지도 범위 밖이거나 잘못된 값입니다")
+        live.cancel_goal()  # a goal planned from the old position must not go on from the new one
+        live.set_pose(x, y, extent[2], yaw)
+        self.json_response({"x": x, "y": y, "yaw": yaw})
 
 
 def self_test():
@@ -462,7 +569,60 @@ def self_test():
             raise AssertionError(f"goal accepted: {bad}")
         except (ValueError, KeyError, TypeError):
             pass
+
+    floor = [[x, y, -0.41] for x in range(0, 101, 10) for y in range(0, 101, 10)]
+    extent = map_extent(np.array(floor + [[0, 0, 2.0], [0, 0, -1.0]], "<f4"))
+    assert extent[:2] == ([0, 0], [100, 100]) and abs(extent[2] + 0.41) < 0.011, extent
+    assert map_extent(np.array([[0, 0, 5.0]])) is None
+    assert parse_pose(b'{"x": 100.5, "y": 0, "yaw": -3}', extent) == (100.5, 0.0, -3.0)
+    for bad in (b'{"x": 1, "y": 1}', b'{"x": 1e999, "y": 0, "yaw": 0}', b'{"x": NaN, "y": 0, "yaw": 0}',
+                b'{"x": 1, "y": 1, "yaw": NaN}', b'{"x": 102, "y": 0, "yaw": 0}', b'{"x": 0, "y": -2, "yaw": 0}',
+                b'{"x": "a", "y": 0, "yaw": 0}', b"[1, 2, 3]", b"x"):
+        try:
+            parse_pose(bad, extent)
+            raise AssertionError(f"pose accepted: {bad}")
+        except (ValueError, KeyError, TypeError):
+            pass
+    for yaw, zw in ((0, (0, 1)), (math.pi / 2, (half, half)), (math.pi, (1, 0)), (-math.pi / 2, (-half, half))):
+        assert np.allclose(yaw_to_zw(yaw), zw), yaw
+
+    # The request itself, over HTTP: what is refused, and that the goal is cancelled before the pose is sent.
+    live, calls = LiveMap(lambda msg, **_: msg.xyz), []
+    with ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, root=".", live=live)) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+
+        def post(body, headers):
+            connection = HTTPConnection(*server.server_address, timeout=5)
+            connection.request("POST", "/api/initialpose", body, headers)
+            status = connection.getresponse().status
+            connection.close()
+            return status
+
+        good, ours = b'{"x": 90, "y": 90, "yaw": 1}', {"X-Map-Viewer": "1"}
+        assert post(good, ours) == 403 and not live.state()["set_pose"]  # started without --set-pose
+        live.set_pose = lambda *pose: calls.append(pose)
+        live.cancel_goal = lambda: calls.append("cancel")
+        assert post(good, {}) == 403
+        assert post(good, ours) == 409 and live.state()["floor_z"] is None  # no map yet
+        live.on_cloud("map", cloud([[0, 0, 5.0]]))
+        assert post(good, ours) == 409  # a map without a floor
+        live.on_cloud("map", cloud(floor))
+        assert post(b'{"x": 900, "y": 90, "yaw": 1}', ours) == 400 and post(b"", ours) == 400
+        live.status_alive = lambda: False
+        assert post(good, ours) == 409 and not live.state()["set_pose"] and not calls  # localizer not running
+        live.status_alive = lambda: True
+        assert live.pose is None and post(good, ours) == 200  # no robot position needed, 127 m from the origin
+        assert calls == ["cancel", (90.0, 90.0, live.state()["floor_z"], 1.0)] and live.state()["set_pose"], calls
+        server.shutdown()
     print("self-test ok")
+
+
+def stop(*_args):
+    """End quietly on the first SIGINT or SIGTERM. Ctrl+C under ros2 launch arrives twice (from the terminal and from
+    launch), and the second one must not interrupt the cleanup."""
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    sys.exit(0)
 
 
 def main():
@@ -471,12 +631,18 @@ def main():
     parser.add_argument("--port", type=int, default=8768)
     parser.add_argument("--maps", type=pathlib.Path, default=WS / "maps" / "3d")
     parser.add_argument("--goals", action="store_true", help="a click on the live map sends a Nav2 goal")
+    parser.add_argument("--set-pose", action="store_true",
+                        help="a drag on the live map sets the robot pose for saved-map localization")
+    parser.add_argument("--base-height", type=float, default=BASE_HEIGHT_M, metavar="M",
+                        help="--set-pose: base_link above the floor while standing (default %(default)s)")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
         self_test()
         return
-    live, reason = start_live(args.goals)
+    signal.signal(signal.SIGINT, stop)
+    signal.signal(signal.SIGTERM, stop)
+    live, reason = start_live(args.goals, args.set_pose, args.base_height)
     with ThreadingHTTPServer((args.bind, args.port), partial(Handler, root=args.maps, live=live or reason)) as server:
         port = server.server_address[1]
         # With 0.0.0.0 the address changes with the Wi-Fi network, so list every current one plus the mDNS name.
@@ -488,16 +654,17 @@ def main():
         print(f"  live: ROS_DOMAIN_ID={os.environ.get('ROS_DOMAIN_ID', '0')} {LIVE_TOPICS['map']}" if live else f"  live: {reason}")
         if live and args.goals:
             print("  goals: ON - a click on the live map makes the robot walk there (Nav2 + tp_bridge, WALK)")
+        if live and args.set_pose:
+            print("  set pose: ON - anyone who opens this page can change the robot's position on the saved map")
         for host in hosts:
             print(f"  http://{host}:{port}/", flush=True)
         try:
             server.serve_forever()
-        except KeyboardInterrupt:
-            pass
         finally:
             if live:
                 import rclpy
                 rclpy.try_shutdown()
+                live.spinner.join(timeout=5)  # Python exiting under a running spin aborts with a core dump
 
 
 if __name__ == "__main__":
