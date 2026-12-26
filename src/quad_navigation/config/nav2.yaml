@@ -53,7 +53,10 @@ controller_server:
       use_rotate_to_heading: true
       rotate_to_heading_min_angle: 0.6
       rotate_to_heading_angular_vel: 0.6      # user's value, 2026-12-26; controller limit is 0.698 rad/s
-      max_angular_accel: 1.5
+      # Nav2 limits the turn command to (measured rate +/- max_angular_accel x 0.1 s). With 1.5 a turn in place started
+      # at 0.15 rad/s and took 0.9-1.8 s to reach 0.6 rad/s (robot recordings, 2026-12-26). The controller's own
+      # wz_accel (1.5 rad/s2) still limits the real acceleration. 4.0 is not checked on the robot
+      max_angular_accel: 4.0
       allow_reversing: false                  # the LiDAR does not see behind the robot
 
 planner_server:

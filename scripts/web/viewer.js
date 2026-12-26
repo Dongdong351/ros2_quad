@@ -379,7 +379,8 @@ async function pollLive() {
 }
 
 // cmd: { x, y, yaw }, null when Nav2 is not commanding, undefined when that is unknown.
-function showNavCmd(cmd) {
+// allowed: false while the safety gate stops Nav2, null when no gate runs.
+function showNavCmd(cmd, allowed) {
   clearTimeout(navCmdTimer);
   // An old command must not look current after the connection drops or while a large map downloads.
   if (cmd !== undefined) {
@@ -388,7 +389,8 @@ function showNavCmd(cmd) {
       el("shuttle").textContent = "왕복 상태 확인 불가"; // seen only if a shuttle was shown
     }, 2000);
   }
-  el("nav-cmd").classList.toggle("idle", !cmd);
+  el("nav-cmd").classList.toggle("idle", !cmd && allowed !== false);
+  el("gate-stop").hidden = allowed !== false;
   el("nav-cmd-label").textContent = cmd ? "Nav2 명령" : cmd === null ? "Nav2 명령 없음" : "Nav2 명령 확인 불가";
   el("nav-cmd-values").hidden = !cmd;
   // Already rounded by the server, so a negative value never prints as -0.00.
@@ -413,7 +415,7 @@ function showShuttle(run, z = 0) {
 function showLive(state) {
   const signal = (node, status, label) => { node.dataset.state = status; node.textContent = label; };
   signal(el("connection"), "ok", "Jetson 연결됨");
-  showNavCmd(state.nav_cmd);
+  showNavCmd(state.nav_cmd, state.gate_allowed);
   showShuttle(state.shuttle, state.pose ? state.pose.xyz[2] - LIDAR_HEIGHT : 0);
   const note = el("live-note");
   el("clear-path").hidden = !state.available;

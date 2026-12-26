@@ -99,6 +99,7 @@ select:focus-visible, input:is([type=range], [type=number]):focus-visible { outl
 .nav-cmd { color: var(--muted); font-size: 12px; line-height: 24px; white-space: nowrap; }
 .nav-cmd b { color: var(--bright); font-size: 17px; font-variant-numeric: tabular-nums; }
 .nav-cmd.idle { opacity: .6; }
+#gate-stop { color: #f5af7d; font-size: 14px; }
 .shuttle { font-weight: 650; }
 @container (max-width: 900px) { /* no room between the title and the buttons: own row below them */
   .map-panel .panel-head { flex-wrap: wrap; }

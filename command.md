@@ -64,6 +64,12 @@ ros2 launch quad_bringup bringup.launch.py
 
 `Managed nodes are active`가 나오면 준비된 것이다. 뎁스 카메라 없이 켤 때는 `./scripts/run_nav2.sh depth:=false`.
 
+- 켤 때 `safety gate: ON`이 나와야 한다. 위치 추정이 이상하면 Nav2 속도를 0으로 막는다. 실기 확인 전.
+- 막히면 지도 화면 제목 줄에 `위치 추정 이상: Nav2 정지 중`이 나온다. 조이스틱은 그대로 된다.
+- 위치 추정이 2초 동안 정상이면 **스스로 다시 걷는다**. 원하지 않으면 목표를 취소한다.
+- 위치를 잃고 멈추기까지 5초가 걸린다(0.4 m/s면 약 2 m).
+- 게이트 없이 켜기: `./scripts/run_nav2.sh safety_gate:=false`. 지도 작성 중에는 자동으로 꺼진다(`safety gate: OFF`).
+
 ## 4. 지도 화면과 목표
 
 지도 화면은 bringup(1번)이 함께 켠다. 대시보드 SLAM 페이지를 열면 된다.

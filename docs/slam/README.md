@@ -189,6 +189,7 @@ GLIM이 내는 `map→odom→base_link`를 그대로 쓰므로 **SLAM을 끄지 
 | `quad_camera` `camera.launch.py` | RealSense D435if와 압축 릴레이. 뎁스 장애물과 대시보드 카메라에 필요하다. `ros2 launch quad_camera camera.launch.py` |
 | `depth_obstacles.launch.py` (`depth:=true` 기본) | RealSense 뎁스 `/camera/depth/image_rect_raw` → `image_proc` 축소(0.25배, 160x120, 최근접) → `depth_image_proc` 점군 `/nav/depth/points` → `grid_map_node.py`가 같은 바닥 높이 구간(0.15–0.80 m)만 `/nav/depth_obstacle_points`로(최대 5 Hz). Nav2 장애물 층의 두 번째 입력(3 m까지). 3D 지도에는 넣지 않는다. 뎁스가 1초 넘게 끊기면 Nav2가 멈추므로, 카메라 없이 주행하려면 뎁스를 끈다: `./scripts/run_nav2.sh depth:=false` |
 | Nav2 | NavFn 계획 + Regulated Pure Pursuit 추종(0.40 m/s, 제자리 회전 0.6 rad/s, 후진 없음. 2026-12-26에 올림, 실기 확인 전). 설정은 `quad_navigation/config/nav2.yaml` |
+| `localization_safety_gate` (`lidar_localization_ros2` 패키지, `safety_gate:=true`) | 저장 지도 위치 추정이 이상하면 Nav2 속도를 0으로 막는다. `/quad_cmd_vel_nav_raw`(Nav2) → 게이트 → `/cmd_vel_nav`. 아래 "위치 추정 이상 시 정지" 참고 |
 | `twist_mux` (`quad_bringup` `tp_bridge.launch.py`) | `/cmd_vel_teleop`(TP 앱, 우선순위 100)과 `/cmd_vel_nav`(Nav2, 10) 중 높은 쪽을 `/cmd_vel`로. TP 앱이 보내는 동안 Nav2 명령은 무시된다. `tp_bridge`가 꺼져 있으면 Nav2는 로봇을 움직이지 못한다 |
 
 주의:
@@ -197,6 +198,13 @@ GLIM이 내는 `map→odom→base_link`를 그대로 쓰므로 **SLAM을 끄지 
 - **정지 방법**: 대시보드 STOP 바 터치(STAND로 서고 Nav2 목표 취소), [일어서기], `nav_goal.sh cancel`, `run_nav2.sh` 터미널에서 Ctrl+C. STOP 바를 왼쪽으로 밀면 소프트 정지로 주저앉습니다. Nav2가 죽으면 제어기가 0.5초 뒤 속도를 0으로 봅니다. Wi-Fi가 끊기면 대시보드의 정지는 닿지 않으므로 비상정지 버튼을 든 사람이 로봇 옆에 있어야 합니다.
 - **평평한 바닥 전용**: 계단·경사·바닥보다 낮은 곳(내리막 턱)은 구분하지 못합니다. 0.15 m보다 낮은 물체와 0.80 m보다 높은 물체(책상 상판 등)는 장애물로 보지 않습니다.
 - **뒤쪽은 보이지 않습니다**: LiDAR가 앞을 향해 있어 후진과 무시야 복구 동작(spin, backup)은 뺐습니다. 막히면 costmap을 지우고 기다립니다.
+- **위치 추정 이상 시 정지** (2026-12-26, 실기 확인 전): 저장 지도 위치 추정이 켜져 있으면 `run_nav2.sh`가 안전 게이트를 자동으로 켭니다. 켤 때 `safety gate: ON` 또는 `OFF`가 나옵니다.
+  - 멈추는 때: 지도와 맞는 스캔이 5초 동안 없을 때(0.4 m/s면 그동안 약 2 m를 걷습니다), LiDAR가 1초 끊길 때, 위치 추정기가 죽어 상태가 3초 없을 때, 스캔 처리가 멈추거나 시각이 거꾸로 갈 때.
+  - 다시 가는 때: 2초 동안 정상이면 **스스로 다시 걷습니다**. Nav2 목표는 그대로 남아 있기 때문입니다. 로봇에 다가가기 전에 목표를 취소하세요. 오래 멈추면 Nav2가 목표를 포기할 수 있습니다(15초 동안 0.3 m를 못 가면 실패로 보고 다시 시도합니다).
+  - 보는 법: 지도 화면 제목 줄에 `위치 추정 이상: Nav2 정지 중`. 이유는 `ros2 topic echo /diagnostics --field status`의 `localization_safety_gate: safety gate`.
+  - 조이스틱은 막지 않습니다. 왕복 주행은 멈춘 동안 다음 구간을 보내지 않고 끝납니다.
+  - 끄기: `./scripts/run_nav2.sh safety_gate:=false`. 지도 작성 모드(`run_mapping.sh`)에는 위치 추정기가 없어 게이트 없이 켜집니다. 모드를 바꾸면 Nav2도 다시 켜세요.
+  - 한계: 위치 추정기가 맞다고 받아들인 틀린 위치는 잡지 못합니다.
 - Nav2는 SLAM의 `/odom`이 나올 때까지 기다렸다가 시작합니다. Nav2 프로세스는 CPU 4–7에서만 실행됩니다.
 
 점검: `python3 -I src/quad_navigation/scripts/grid_map_node.py --self-test`, 저장된 지도를 격자 그림으로 보려면 `... grid_map_node.py --ply maps/3d/<이름>/map.ply out.png`.

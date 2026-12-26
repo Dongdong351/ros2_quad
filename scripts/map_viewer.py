@@ -53,7 +53,8 @@ LIVE_TOPICS = {"map": "/map_3d", "scan": "/glim_ros/aligned_points_corrected", "
 LOCALIZATION_MAP_TOPIC, LOCAL_FRAME = "/initial_map", "glim_map"
 # Shown when present: the localizer's own status line and the path Nav2 is following (map frame).
 STATUS_TOPIC, PLAN_TOPIC = "/localization_status/status", "/plan"
-NAV_CMD_TOPIC = "/cmd_vel_nav"  # what Nav2 asks for, before twist_mux lets the joystick override it
+NAV_CMD_TOPIC = "/cmd_vel_nav"  # what goes on from Nav2 (zeros while the safety gate stops it), before twist_mux
+GATE_TOPIC = "/localization_safety_gate/allowed"  # false: the gate stops Nav2 (nav2.launch.py safety_gate:=true)
 MAX_GOAL_M = 50.0  # a click farther than this from the robot is a mistake, not a goal
 MIN_SHUTTLE_M = 1.0  # B closer than this could count as reached at once: 0.30 m goal tolerance + 0.5 m LiDAR offset
 MAX_LAPS = 20  # a shuttle goes on without the page open, so this bounds an unattended run
@@ -223,6 +224,8 @@ class LiveMap:
         self.status = None  # latest label; published only when it changes
         self.status_alive = lambda: True  # False once the localizer is gone, so its last label is not shown
         self.changes_alive = lambda: True  # False once map_change_node is gone, so its last result is not shown
+        self.gate_allowed = None  # False while the safety gate stops Nav2; published only when it changes
+        self.gate_alive = lambda: True  # False once the gate is gone, so its last answer is not shown
         self.plan = None  # (received, [[x, y], ...])
         self.nav_cmd = None  # (received, {"x", "y", "yaw"}): m/s, m/s, rad/s
         self.send_goal = None  # set only when started with --goals
@@ -265,6 +268,10 @@ class LiveMap:
         with self.lock:
             self.nav_cmd = (time.monotonic(), cmd)
 
+    def on_gate(self, msg):
+        with self.lock:
+            self.gate_allowed = msg.data
+
     def on_goal_status(self, msg):
         with self.lock:
             self.nav_goal_active = any(goal.status in (1, 2, 3) for goal in msg.status_list)  # accepted to canceling
@@ -304,6 +311,8 @@ class LiveMap:
             return "로봇 위치를 모름"
         if not self.status_alive() or self.status != "Tracking":
             return "위치 추정이 추종 중이 아님"
+        if self.gate_allowed is False and self.gate_alive():
+            return "위치 추정 이상으로 Nav2 정지 중"
         if self.walking is None or now - self.walking[0] > 1.0 or not self.walking[1]:
             return "로봇이 WALK가 아님"
         return None
@@ -409,6 +418,7 @@ class LiveMap:
             plan = [[x, y, pose["xyz"][2]] for x, y in plan]  # drawn at the robot's height, not at map z = 0
             # Nav2 publishes only while it drives, so an older command is no longer in force.
             nav_cmd = self.nav_cmd[1] if self.nav_cmd and now - self.nav_cmd[0] < 1.0 else None
+            gate_allowed = self.gate_allowed if self.gate_alive() else None
             shuttle = self.shuttle and self.shuttle.report()
         sampled = path[:: max(1, len(path) // 2000)]
         if path and sampled[-1] is not path[-1]:
@@ -423,7 +433,7 @@ class LiveMap:
             "rate_hz": round((len(recent) - 1) / (recent[-1] - recent[0]), 1) if len(recent) > 1 else 0.0,
             "path": sampled, "localization": status, "plan": plan[:: max(1, len(plan) // 500)],
             "plan_m": round(sum(math.dist(a, b) for a, b in zip(plan, plan[1:])), 2),
-            "nav_cmd": nav_cmd, "shuttle": shuttle,
+            "nav_cmd": nav_cmd, "gate_allowed": gate_allowed, "shuttle": shuttle,
         }
 
 
@@ -438,7 +448,7 @@ def start_live(goals, set_pose, base_height):
         from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
         from nav_msgs.msg import Path
         from sensor_msgs.msg import PointCloud2
-        from std_msgs.msg import String
+        from std_msgs.msg import Bool, String
         from sensor_msgs_py.point_cloud2 import read_points_numpy
         from tf2_msgs.msg import TFMessage
     except ImportError as error:
@@ -458,6 +468,8 @@ def start_live(goals, set_pose, base_height):
     live.status_alive = lambda: node.count_publishers(STATUS_TOPIC) > 0
     node.create_subscription(Path, PLAN_TOPIC, live.on_plan, qos_profile_sensor_data)
     node.create_subscription(Twist, NAV_CMD_TOPIC, live.on_nav_cmd, qos_profile_sensor_data)
+    node.create_subscription(Bool, GATE_TOPIC, live.on_gate, latched)
+    live.gate_alive = lambda: node.count_publishers(GATE_TOPIC) > 0
     if goals or set_pose:
         from action_msgs.srv import CancelGoal
         cancel = node.create_client(CancelGoal, "/navigate_to_pose/_action/cancel_goal")
@@ -796,6 +808,13 @@ def self_test():
     live.nav_cmd = (live.nav_cmd[0] - 1.1, live.nav_cmd[1])  # Nav2 stopped driving
     assert live.state()["nav_cmd"] is None
 
+    assert live.state()["gate_allowed"] is None
+    for allowed in (True, False):
+        live.on_gate(SimpleNamespace(data=allowed))
+        assert live.state()["gate_allowed"] is allowed
+    live.gate_alive = lambda: False  # the gate stopped
+    assert live.state()["gate_allowed"] is None
+
     assert parse_goal(b'{"x": 1, "y": 7}', [1, 5, 0]) == (1.0, 7.0, math.pi / 2) and not live.state()["goals"]
     for bad in (b'{"x": 1}', b'{"x": "a", "y": 0}', b'{"x": 1e999, "y": 0}', b'{"x": 99, "y": 5}', b"[1, 2]", b"x"):
         try:
@@ -850,6 +869,7 @@ def self_test():
         live.on_status(SimpleNamespace(data='{"label": "Tracking"}'))
         live.on_pose(pose(1.0))
         live.on_quad_state(quad_state(4))
+        live.on_gate(SimpleNamespace(data=True))
         shuttle = Shuttle(a, b, 3, time.monotonic() - DWELL_S)
         live.start_shuttle(shuttle)
         return shuttle
@@ -870,6 +890,7 @@ def self_test():
     assert not calls  # nothing is running: no cancel that would hit someone else's goal
     for spoil, reason in (
             (lambda: live.on_status(SimpleNamespace(data='{"label": "Weak: poor match"}')), "위치 추정이 추종 중이 아님"),
+            (lambda: live.on_gate(SimpleNamespace(data=False)), "위치 추정 이상으로 Nav2 정지 중"),
             (lambda: setattr(live, "pose", None), "로봇 위치를 모름"),
             (lambda: setattr(live, "walking", None), "로봇이 WALK가 아님"),
             (lambda: live.on_goal_status(SimpleNamespace(status_list=[SimpleNamespace(status=2)])), "다른 목표가 실행 중"),
@@ -880,6 +901,11 @@ def self_test():
         assert step() is None and live.state()["shuttle"]["reason"] == reason, live.state()["shuttle"]
         live.nav_goal_active = False
         assert step() is None  # and it stays ended
+
+    start()
+    live.on_gate(SimpleNamespace(data=False))
+    live.gate_alive = lambda: False  # Nav2 runs without the gate: its last answer does not block
+    assert step() is not None
 
     floor = [[x, y, -0.41] for x in range(0, 101, 10) for y in range(0, 101, 10)]
     extent = map_extent(np.array(floor + [[0, 0, 2.0], [0, 0, -1.0]], "<f4"))

@@ -2,6 +2,8 @@
 
 Velocity goes out on /cmd_vel_nav. twist_mux (quad_bringup tp_bridge.launch.py) passes it to /cmd_vel at a lower
 priority than the TP app, so the TP app always wins. Without tp_bridge running, Nav2 cannot move the robot.
+safety_gate:=true (scripts/run_nav2.sh sets it with saved-map localization): Nav2 publishes /quad_cmd_vel_nav_raw and
+the localizer package's gate passes it to /cmd_vel_nav, or sends zero velocity while localization is unhealthy.
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
@@ -19,17 +21,26 @@ def generate_launch_description():
     # depth:=false drops the depth source from both costmaps: its expected_update_rate would keep Nav2 stopped
     params = RewrittenYaml(config("nav2.yaml"), {
         "observation_sources": IfElseSubstitution(LaunchConfiguration("depth"), "scan depth", "scan")})
+    cmd_vel = IfElseSubstitution(LaunchConfiguration("safety_gate"), "/quad_cmd_vel_nav_raw", "/cmd_vel_nav")
     nav2 = lambda package, executable, extra=None: Node(  # noqa: E731
         package=package, executable=executable, output="screen",
-        parameters=[params, sim, extra or {}], remappings=[("cmd_vel", "/cmd_vel_nav")])
+        parameters=[params, sim, extra or {}], remappings=[("cmd_vel", cmd_vel)])
     return LaunchDescription([
         DeclareLaunchArgument("use_sim_time", default_value="false"),
         DeclareLaunchArgument("depth", default_value="true", description="RealSense depth as a second obstacle source"),
         DeclareLaunchArgument("map_changes", default_value="false",
                               description="report differences from the saved map (detection only, no effect on Nav2)"),
+        DeclareLaunchArgument("safety_gate", default_value="false",
+                              description="stop Nav2's velocity while saved-map localization is unhealthy or absent"),
         IncludeLaunchDescription(
             PathJoinSubstitution([FindPackageShare("quad_navigation"), "launch", "depth_obstacles.launch.py"]),
             condition=IfCondition(LaunchConfiguration("depth"))),
+        IncludeLaunchDescription(
+            PathJoinSubstitution([FindPackageShare("lidar_localization_ros2"), "launch",
+                                  "localization_safety_gate.launch.py"]),
+            launch_arguments={"cmd_vel_in": "/quad_cmd_vel_nav_raw", "cmd_vel_out": "/cmd_vel_nav", "stamped": "false",
+                              "use_sim_time": LaunchConfiguration("use_sim_time")}.items(),
+            condition=IfCondition(LaunchConfiguration("safety_gate"))),
         Node(package="quad_navigation", executable="grid_map_node.py", output="screen", parameters=[sim]),
         Node(package="quad_navigation", executable="map_change_node.py", output="screen", parameters=[sim],
              condition=IfCondition(LaunchConfiguration("map_changes"))),
