@@ -45,6 +45,8 @@ export const useQuadRos = () => {
     connect,
     setMode: quadRos.setMode,
     setCommand: quadRos.setCommand,
+    stop: quadRos.stop,
+    cancelNavGoal: quadRos.cancelNavGoal,
     subscribe: quadRos.subscribe,
     unsubscribe: quadRos.unsubscribe,
   };

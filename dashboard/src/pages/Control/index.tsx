@@ -138,7 +138,7 @@ const CommandChip = ({
 
 const Control = () => {
   const {
-    ros: { setCommand, setMode },
+    ros: { setCommand, setMode, stop, cancelNavGoal },
   } = useOutletContext<RootLayoutContext>();
   const theme = useTheme();
   const moveCommandRef = useRef<MoveCommand>({
@@ -220,7 +220,8 @@ const Control = () => {
     void setMode(LocomotionMode.PASSIVE);
   }, [setMode]);
 
-  // STOP 바 2단계. 터치: 프로그램 종료 + 명령 0. 왼쪽으로 바 너비 절반 이상 밀기: 소프트 정지(DAMPING) 1회.
+  // STOP 바 2단계. 터치: 프로그램 종료 + 정지(명령 0, STAND 요청, Nav2 목표 취소).
+  // 왼쪽으로 바 너비 절반 이상 밀기: 소프트 정지(DAMPING) 1회 + Nav2 목표 취소.
   // DAMPING은 서 있는 52 kg 로봇을 주저앉히므로 터치만으로는 부르지 않는다
   const stopSlideRef = useRef<{ startX: number; fired: boolean } | null>(null);
 
@@ -228,11 +229,12 @@ const Control = () => {
     (e: PointerEvent<HTMLDivElement>) => {
       stopProgramRef.current?.();
       updateMoveCommand({ x: 0, y: 0, yaw: 0 });
+      stop();
       // 바 밖으로 끌어도 move 이벤트를 계속 받는다
       e.currentTarget.setPointerCapture(e.pointerId);
       stopSlideRef.current = { startX: e.clientX, fired: false };
     },
-    [updateMoveCommand],
+    [updateMoveCommand, stop],
   );
 
   const handleStopPointerMove = useCallback(
@@ -244,8 +246,9 @@ const Control = () => {
       slide.fired = true;
       enqueueSnackbar("소프트 정지", { variant: "info" });
       void setMode(LocomotionMode.DAMPING);
+      cancelNavGoal();
     },
-    [setMode],
+    [setMode, cancelNavGoal],
   );
 
   const handleStopPointerEnd = useCallback(() => {
@@ -329,7 +332,7 @@ const Control = () => {
                 bgcolor: "inherit",
               },
             }}
-            // 터치하면 명령 정지, 왼쪽으로 밀면 소프트 정지
+            // 터치하면 정지(STAND + Nav2 취소), 왼쪽으로 밀면 소프트 정지
             onPointerDown={handleStopPointerDown}
             onPointerMove={handleStopPointerMove}
             onPointerUp={handleStopPointerEnd}

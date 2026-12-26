@@ -73,7 +73,7 @@ Started by `quad_bringup/launch/tp_bridge.launch.py` (README 10.7). Config: `qua
 | URL | `ws://<Jetson IP>:9090` (rosbridge v2 JSON protocol) |
 | Publish | `/cmd_vel_teleop` only. `twist_mux` forwards it to `/cmd_vel` (timeout 0.5 s, priority 100) |
 | Subscribe | `/quad_state`, `/battery_state`, `/odom`, `/camera/color/image_raw/compressed` only. The camera topic is for the test dashboard (`dashboard/`, about 10 Hz with `throttle_rate` 100) |
-| Call service | `/set_locomotion_mode` only |
+| Call service | `/set_locomotion_mode` and `/navigate_to_pose/_action/cancel_goal` (cancel a Nav2 goal) only. Sending a goal is refused |
 | Everything else | Refused by rosbridge (`topics_pub_glob`, `topics_sub_glob`, `services_glob`, `actions_glob`). Warning in the rosbridge log. No error is sent to the app |
 | `rosapi` | Not started. No topic list, no parameters |
 
@@ -84,7 +84,11 @@ Messages the app sends (JSON):
 | Advertise (once) | `{"op":"advertise","topic":"/cmd_vel_teleop","type":"geometry_msgs/msg/Twist"}` |
 | Jog (repeat at 10-20 Hz while the stick is held) | `{"op":"publish","topic":"/cmd_vel_teleop","msg":{"linear":{"x":0.3,"y":0.0,"z":0.0},"angular":{"x":0.0,"y":0.0,"z":0.5}}}` |
 | Mode request | `{"op":"call_service","id":"m1","service":"/set_locomotion_mode","type":"quad_msgs/srv/SetLocomotionMode","args":{"mode":1}}` → `{"op":"service_response","service":"/set_locomotion_mode","id":"m1","result":true,"values":{"accepted":true,"message":"..."}}` |
+| Cancel every Nav2 goal | `{"op":"call_service","id":"c1","service":"/navigate_to_pose/_action/cancel_goal","type":"action_msgs/srv/CancelGoal","args":{}}`. If Nav2 is not running, the response has `"result":false` |
 | State | `{"op":"subscribe","id":"s1","topic":"/quad_state","type":"quad_msgs/msg/QuadState","throttle_rate":100}` (100 ms → about 10 Hz) |
 
 - Stop sending → no `/cmd_vel`. After 0.5 s the controller treats the command as 0.
-- Known gap: a client can still advertise a service server named `/set_locomotion_mode` (rosbridge 2.7.1 uses one glob for call and advertise). Do not let unknown devices join the robot's Wi-Fi.
+- Test dashboard (`dashboard/`): STOP touch = zero command + `MODE_STAND` + cancel the Nav2 goal. `MODE_STAND` is sent only in states 1-5 (`STAND_UP` to `RETURN`), so a sitting robot does not stand up. Manual motion (joystick or motion planner) also cancels the Nav2 goal each time it starts, so Nav2 does not resume after release.
+- A new goal from the map viewer after release drives the robot again. This is intended.
+- All of this needs Wi-Fi. If the link is down, no stop from the dashboard arrives. The E-stop holder stays next to the robot.
+- Known gap: a client can still advertise a service server with a name from the "Call service" row (rosbridge 2.7.1 uses one glob for call and advertise). Do not let unknown devices join the robot's Wi-Fi.

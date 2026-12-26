@@ -25,7 +25,9 @@ export const STATE_NAMES = [
   "ERROR",
   "INIT",
 ];
+export const STATE_STAND_UP = 1;
 export const STATE_STAND = 2;
+export const STATE_RETURN = 5;
 export const STATE_ERROR = 7;
 
 export interface QuadState {
@@ -82,6 +84,7 @@ export class QuadRos {
   private cmdVel: Topic | null = null;
   private modeService: Service<{ mode: number }, SetModeResponse> | null =
     null;
+  private cancelNavService: Service<object, unknown> | null = null;
   private state: QuadState | null = null;
   private command: MoveCommand = { x: 0, y: 0, yaw: 0 };
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -117,6 +120,11 @@ export class QuadRos {
           ros,
           name: "/set_locomotion_mode",
           serviceType: "quad_msgs/srv/SetLocomotionMode",
+        });
+        this.cancelNavService = new Service({
+          ros,
+          name: "/navigate_to_pose/_action/cancel_goal",
+          serviceType: "action_msgs/srv/CancelGoal",
         });
         new Topic<QuadState>({
           ros,
@@ -187,6 +195,7 @@ export class QuadRos {
     this.ros = null;
     this.cmdVel = null;
     this.modeService = null;
+    this.cancelNavService = null;
     this.state = null;
     this.command = { x: 0, y: 0, yaw: 0 };
     this.walkPending = false;
@@ -213,9 +222,40 @@ export class QuadRos {
       return response;
     });
 
-  /** 현재 속도 명령 갱신. 0이 아니면 20 Hz 송신을 시작하고, 0으로 돌아오면 0을 몇 번 보낸 뒤 멈춘다 */
+  /** Nav2 목표를 모두 취소(빈 요청). 응답을 기다리지 않고, Nav2가 없어도(서비스 없음) 조용히 넘어간다 */
+  cancelNavGoal = () => {
+    if (!this.cancelNavService || !this.isConnected) return;
+    try {
+      this.cancelNavService.callService({}, undefined, (error) =>
+        console.debug("Nav2 목표 취소 안 됨:", error),
+      );
+    } catch (error) {
+      console.debug("Nav2 목표 취소 안 됨:", error);
+    }
+  };
+
+  /**
+   * STOP: 명령 0 + STAND 요청 + Nav2 목표 취소. 조이스틱이 이미 0이어도 Nav2 주행을 세운다.
+   * STAND는 서 있거나 걷는 상태(STAND_UP~RETURN)에서만 요청한다. 앉아 있거나 앉는 중이면 로봇이 일어서기 때문.
+   * Wi-Fi가 끊기면 로봇에 닿지 않는다 → 비상정지 담당자가 로봇 옆에 있어야 한다
+   */
+  stop = () => {
+    this.setCommand({ x: 0, y: 0, yaw: 0 });
+    const state = this.state?.state ?? -1; // 상태를 모르면 STAND를 요청하지 않는다
+    if (state >= STATE_STAND_UP && state <= STATE_RETURN)
+      void this.setMode(LocomotionMode.STAND);
+    this.cancelNavGoal();
+  };
+
+  /**
+   * 현재 속도 명령 갱신. 0이 아니면 20 Hz 송신을 시작하고, 0으로 돌아오면 0을 몇 번 보낸 뒤 멈춘다.
+   * 움직이기 시작할 때마다 Nav2 목표를 취소한다 → 조이스틱을 놓아도 Nav2가 다시 움직이지 않는다
+   */
   setCommand = (command: MoveCommand) => {
-    if (isZero(this.command) && !isZero(command)) this.walkPending = true;
+    if (isZero(this.command) && !isZero(command)) {
+      this.walkPending = true;
+      this.cancelNavGoal();
+    }
     this.command = command;
     if (this.timer === undefined && this.cmdVel && !isZero(command)) {
       this.timer = setInterval(this.tick, PUBLISH_PERIOD_MS);
