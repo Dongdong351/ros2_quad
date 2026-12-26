@@ -1,0 +1,167 @@
+# 실행 명령 모음
+
+로봇(Jetson)에서 자주 쓰는 명령을 순서대로 모았다. 자세한 설명은 `README.md` 10절과 `docs/slam/README.md`에 있다.
+
+## 0. 터미널 준비
+
+터미널마다 한 번 실행한다.
+
+```bash
+cd ~/ros2_quad && source install/setup.bash
+```
+
+- 로봇 launch는 Mac이나 PC의 터미널에서 **ssh로 들어가서** 띄운다. VS Code 터미널은 쓰지 않는다(README 10.1).
+- `ulimit -r`이 95인지 확인한다.
+
+| 주소 | 내용 |
+|---|---|
+| `http://192.168.150.199:8080` | 대시보드 (조종, 카메라) |
+| `http://192.168.150.199:8768` | 지도 화면 (대시보드 SLAM 페이지와 같다) |
+
+## 1. 로봇 켜기 (터미널 1)
+
+```bash
+ros2 launch quad_bringup bringup.launch.py
+```
+
+| 덧붙이는 인자 | 뜻 |
+|---|---|
+| `camera:=false lidar:=false` | 카메라와 LiDAR 없이. SLAM을 안 쓸 때 |
+| `motors:=false` | 기동 검사만. 모터를 켜지 않는다 |
+| `can_watchdog:=false` | 감시 프로그램 없이 |
+| `dashboard:=false` | 대시보드 화면 서버 없이 |
+
+켠 뒤 로그에서 볼 것:
+
+- `감시 시작: can2 can3 can4 can5`
+- `[can2] 무장: ...` 같은 줄이 버스마다 하나씩, 모두 4줄
+- `활성화 거부`가 없을 것
+
+그다음 대시보드에서 STAND로 세운다.
+
+## 2. 저장 지도로 위치 잡기 (터미널 2)
+
+로봇을 세운 상태(STAND)에서 켠다. 켜고 몇 초는 움직이지 않는다.
+
+```bash
+./scripts/run_localization.sh ~/ros2_quad/maps/3d/office_1222
+```
+
+- 매번 지도 탐색으로 시작한다. 5~10초 걸린다. `Localized from a map search.`가 나오면 된 것이다.
+- 맞춤이 나쁘면 틀린 위치를 잡지 않고 멈춘다. 그럴 때는 로봇을 조금 옮기거나 돌려서 다시 켠다.
+- 엎드린 상태에서 켜야 하면 끝에 LiDAR 높이 `0.13`을 붙인다.
+
+## 3. Nav2 (터미널 3)
+
+위치가 잡힌 뒤에 켠다. 먼저 켜면 Nav2가 포기한다.
+
+```bash
+./scripts/run_nav2.sh
+```
+
+`Managed nodes are active`가 나오면 준비된 것이다. 뎁스 카메라 없이 켤 때는 `./scripts/run_nav2.sh depth:=false`.
+
+## 4. 지도 화면과 목표 (터미널 4)
+
+```bash
+./scripts/map_viewer.sh --bind 0.0.0.0 --goals
+```
+
+- 목표 주기: "지도 클릭으로 목표 주기" 체크 → 지도 클릭 → "보내기". 로봇이 **WALK**여야 걷는다.
+- "지나간 경로 지우기": 그려진 이동 경로와 이동 거리를 비운다.
+- `--goals`를 빼면 보기만 된다.
+
+터미널에서 목표를 줄 수도 있다. 지금 로봇 위치 기준이다.
+
+```bash
+./scripts/nav_goal.sh 1          # 앞으로 1 m
+./scripts/nav_goal.sh 1.5 -1 90  # 앞 1.5 m, 오른쪽 1 m, 왼쪽을 보게
+./scripts/nav_goal.sh cancel     # 목표 취소
+```
+
+## 5. 멈추는 방법
+
+| 방법 | 결과 |
+|---|---|
+| 대시보드 STOP 터치 | STAND로 서고 Nav2 목표를 취소한다 |
+| 대시보드 [일어서기] (STAND) | 속도가 0으로 줄고 선다. 상태가 STAND로 바뀌는지 확인한다 |
+| `./scripts/nav_goal.sh cancel` | Nav2 목표만 취소한다. 로봇은 WALK인 채 제자리걸음 |
+| 조이스틱으로 움직임 | 움직이기 시작할 때 Nav2 목표를 취소한다. 놓은 뒤 Nav2가 다시 움직이지 않는다 |
+| STOP을 왼쪽으로 밀기 (소프트 정지) | 주저앉는다. 비상용 |
+| 비상정지 버튼 | 전원이 모두 끊긴다. Jetson도 꺼진다 |
+
+- STOP 터치 뒤에는 로봇이 STAND에 있다. Nav2 목표를 다시 주려면 먼저 WALK로 바꾼다.
+- 앉아 있을 때 STOP을 터치해도 일어서지 않는다. Nav2 목표만 취소한다.
+- 카메라가 1초 넘게 끊기면 Nav2가 멈춘다. 카메라 없이 쓰려면 3번의 `depth:=false`로 켠다.
+
+터미널에서 STAND를 보내려면:
+
+```bash
+ros2 service call /set_locomotion_mode quad_msgs/srv/SetLocomotionMode "{mode: 1}"
+```
+
+모드 번호: 0 PASSIVE, 1 STAND, 2 WALK, 3 소프트 정지, 4 CLEAR(고장 해제).
+
+Wi-Fi가 끊기면 대시보드와 원격 터미널의 정지는 모두 닿지 않는다. 비상정지 버튼을 든 사람이 로봇 옆에 있어야 한다.
+
+## 6. 끄기
+
+켠 순서의 반대로 끈다.
+
+1. 터미널 4, 3, 2에서 Ctrl+C
+2. 대시보드에서 로봇을 앉힌다
+3. 터미널 1에서 Ctrl+C. 1초 뒤 다리가 풀린다
+
+서 있는 상태에서 터미널 1을 끄면 모터가 바로 꺼져 로봇이 주저앉는다.
+
+## 7. 새 지도 만들기
+
+로봇을 켠 뒤(1번), 위치 추정 대신 지도 그리기를 켠다.
+
+```bash
+./scripts/run_mapping.sh map_name:=<이름>   # 대시보드로 걸어 다니며 지도를 만든다
+./scripts/save_map.sh                       # 다른 터미널에서. 지도를 저장하고 map.ply로 내보낸다
+```
+
+지도는 `maps/3d/<이름>/`에 생긴다.
+
+## 8. 상태 확인
+
+```bash
+ros2 topic echo --once /quad_state                 # 상태, 고장 코드, 주기 초과, 정책 지연
+sudo ~/powerboard_logs/pbread --query              # 배터리 전압과 전류 (root 필요)
+ip -details -statistics link show can5             # CAN 오류 카운터 (can2~can5)
+```
+
+- `/quad_state`의 `state`: 0 PASSIVE, 1 STAND_UP, 2 STAND, 3 ALIGN_JOIN, 4 WALK, 5 RETURN, 6 SIT_DOWN, 7 ERROR, 8 INIT.
+- 배터리는 49 V 근처에서 멈추고 충전한다(2026-12-23에 정한 임시 기준. 실제 차단 전압은 TBD).
+- 대시보드의 배터리 80%와 25°C 표시는 고정 값이다. 실제 값이 아니다.
+
+## 9. 문제가 생겼을 때
+
+| 증상 | 할 일 |
+|---|---|
+| `Package 'quad_bringup' not found` | 그 터미널에서 0번 명령을 실행한다 |
+| 위치가 엉뚱한 곳에 잡힘 | 위치 추정을 끄고 로봇을 조금 옮기거나 돌려 다시 켠다 |
+| 지도 화면에 목표 버튼이 없음 | `--goals`를 붙여 다시 켠다 |
+| 고장(ERROR)으로 주저앉음 | 대시보드 CLEAR. 안 되면 터미널 1을 껐다 켠다 |
+| 제어 프로그램이 죽음 | 감시 프로그램이 댐핑을 유지해 천천히 내려앉는다. 터미널 1을 Ctrl+C로 끄고 다시 켠다 |
+| `활성화 거부`에 `can_watchdog`가 나옴 | launch 전체를 끄고 다시 켠다 |
+
+## 10. 빌드와 시험
+
+로봇이 꺼져 있을 때만 한다.
+
+```bash
+pgrep -af 'quadruped-robot|ros2_control_node'      # 아무것도 안 나와야 한다
+./scripts/build.sh --packages-up-to <패키지>
+colcon test --packages-select <패키지> && colcon test-result --verbose
+cd ~/ros2_quad/dashboard && npm ci && npm run build   # 대시보드를 고쳤을 때
+```
+
+`quad_hardware` 시험은 가상 CAN이 필요하다. 재부팅하면 사라지므로 다시 만든다.
+
+```bash
+sudo modprobe vcan
+for i in 0 1 2 3; do sudo ip link add dev vcan$i type vcan && sudo ip link set up vcan$i; done
+```
