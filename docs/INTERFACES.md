@@ -22,7 +22,7 @@ If you change something you publish: update this file in the same commit. Tell t
 
 | Name | Kind · type | Rate | From | To | Note |
 |---|---|---|---|---|---|
-| `/cmd_vel` | topic · `geometry_msgs/Twist` | per command | `twist_mux` | `quad_controller` | Uses only `linear.x`, `linear.y`, `angular.z`. No message for 500 ms → treated as 0. Used only in the Walk state. Change to `TwistStamped`: TBD |
+| `/cmd_vel` | topic · `geometry_msgs/Twist` | per command | `twist_mux` | `quad_controller`, test dashboard (display only) | Uses only `linear.x`, `linear.y`, `angular.z`. No message for 500 ms → treated as 0. Used only in the Walk state. Change to `TwistStamped`: TBD |
 | `/set_locomotion_mode` | service · `quad_msgs/SetLocomotionMode` | per request | TP app, AI layer | `quad_controller` | See "Mode requests" below |
 | `/quad_state` | topic · `quad_msgs/QuadState` | 50 Hz | `quad_controller` | TP app, AI layer, dashboard | State, fault code, last stop reason |
 | `/joint_states` | topic · `sensor_msgs/JointState` | up to 500 Hz | `joint_state_broadcaster` | AI layer, dashboard | |
@@ -73,7 +73,7 @@ Started by `quad_bringup/launch/tp_bridge.launch.py` (README 10.7). Config: `qua
 |---|---|
 | URL | `ws://<Jetson IP>:9090` (rosbridge v2 JSON protocol) |
 | Publish | `/cmd_vel_teleop` only. `twist_mux` forwards it to `/cmd_vel` (timeout 0.5 s, priority 100) |
-| Subscribe | `/quad_state`, `/battery_state`, `/odom`, `/camera/color/image_raw/compressed` only. The camera topic is for the test dashboard (`dashboard/`, about 10 Hz with `throttle_rate` 100) |
+| Subscribe | `/quad_state`, `/battery_state`, `/odom`, `/cmd_vel`, `/camera/color/image_raw/compressed` only. `/cmd_vel` is read-only: the test dashboard shows it over the map, and publishing it stays refused. The camera topic is for the test dashboard (`dashboard/`, about 10 Hz with `throttle_rate` 100) |
 | Call service | `/set_locomotion_mode` and `/navigate_to_pose/_action/cancel_goal` (cancel a Nav2 goal) only. Sending a goal is refused |
 | Everything else | Refused by rosbridge (`topics_pub_glob`, `topics_sub_glob`, `services_glob`, `actions_glob`). Warning in the rosbridge log. No error is sent to the app |
 | `rosapi` | Not started. No topic list, no parameters |
