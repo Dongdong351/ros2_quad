@@ -1,6 +1,6 @@
 import { Box, Button, Stack, Typography } from "@mui/material";
 import { useAtomValue } from "jotai";
-import { useCallback, useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useOutletContext } from "react-router-dom";
 import type { RootLayoutContext } from "../../router/RootLayout";
 import {
@@ -8,28 +8,33 @@ import {
   STATE_ERROR,
   STATE_NAMES,
 } from "../../services/ros";
-import { quadStateAtom } from "../../states";
+import { batteryAtom, quadStateAtom } from "../../states";
 
 import { WifiRounded as WifiRoundedIcon } from "@mui/icons-material";
+
+const BATTERY_STALE_MS = 5000; // 이보다 오래 새 값이 없으면 "-- V"
 
 const Header = () => {
   const {
     ros: { setMode },
   } = useOutletContext<RootLayoutContext>();
   const navigate = useNavigate();
-  const [batteryLevel] = useState(80); // 배터리 잔량 상태
+  const battery = useAtomValue(batteryAtom);
+  const [now, setNow] = useState(Date.now);
   const quadState = useAtomValue(quadStateAtom);
   const isError = quadState?.state === STATE_ERROR;
 
-  const getBatteryColor = useCallback((batteryLevel: number) => {
-    if (batteryLevel >= 50) {
-      return "#41d054";
-    } else if (batteryLevel >= 20) {
-      return "#f7941d";
-    } else {
-      return "#e22253";
-    }
+  // 새 메시지가 없어도 낡은 값을 지우도록 1초마다 다시 그린다
+  useEffect(() => {
+    const intervalId = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(intervalId);
   }, []);
+
+  const voltage =
+    battery && now - battery.receivedAt <= BATTERY_STALE_MS
+      ? battery.voltage
+      : null;
+  const hasVoltage = Number.isFinite(voltage);
 
   return (
     <Stack
@@ -49,13 +54,14 @@ const Header = () => {
         },
       }}
     >
-      {/* 배터리 잔량 표시 */}
+      {/* 배터리 전압 표시 (/battery_state). BMS 검증 전이라 %는 없다 */}
       <Stack
         sx={{
           height: "75%",
           maxHeight: "60px",
           aspectRatio: "2/1",
           justifyContent: "center",
+          alignItems: "center",
           borderRadius: 1,
           boxShadow: "0 0 0 3px white inset",
           borderWidth: {
@@ -82,51 +88,17 @@ const Header = () => {
             borderBottomRightRadius: "2px",
             bgcolor: "white",
           },
-
-          // 배터리 잔량 표시
-          "&:before": {
-            content: '""',
-            position: "absolute",
-            width: {
-              xs: `calc((100% - 10px) * ${batteryLevel / 100})`,
-              md: `calc((100% - 12px) * ${batteryLevel / 100})`,
-            },
-            height: {
-              xs: "calc(100% - 10px)",
-              md: "calc(100% - 12px)",
-            },
-            top: {
-              xs: "5px",
-              md: "6px",
-            },
-            left: {
-              xs: "5px",
-              md: "6px",
-            },
-            borderRadius: "1px",
-            bgcolor: getBatteryColor(batteryLevel),
-          },
         }}
       >
         <Typography
           variant="subtitle1"
           sx={{
-            ml: {
-              xs: "0.5em",
-              sm: "0.75em",
-              md: "1em",
-            },
             fontWeight: "bold",
-            zIndex: 1,
-            textShadow: `
-                0.5px 0.5px 2px black,
-                0.5px -0.5px 2px black,
-                -0.5px 0.5px 2px black,
-                -0.5px -0.5px 2px black
-            `,
+            whiteSpace: "nowrap",
+            color: hasVoltage ? "white" : "#9e9e9e",
           }}
         >
-          {batteryLevel}%
+          {hasVoltage ? voltage?.toFixed(1) : "--"} V
         </Typography>
       </Stack>
 

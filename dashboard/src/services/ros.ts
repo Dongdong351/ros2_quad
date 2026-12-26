@@ -37,6 +37,11 @@ export interface QuadState {
   velocity_command: number[];
 }
 
+export interface Battery {
+  voltage: number | null; // V. rosbridge는 NaN을 null로 보낸다
+  receivedAt: number; // Date.now(), 이 브라우저의 시각
+}
+
 export interface SetModeResponse {
   accepted: boolean;
   message: string;
@@ -71,6 +76,7 @@ export const toTwist = (c: MoveCommand) => ({
 
 export class QuadRos {
   onState?: (state: QuadState) => void;
+  onBattery?: (battery: Battery) => void;
   onClose?: () => void;
   /** 모드 요청이 거부되거나 실패했을 때 (자동 WALK 요청 포함) */
   onModeRejected?: (mode: number, message: string) => void;
@@ -136,6 +142,14 @@ export class QuadRos {
           this.state = state;
           this.onState?.(state);
         });
+        new Topic<{ voltage: number | null }>({
+          ros,
+          name: "/battery_state",
+          messageType: "sensor_msgs/msg/BatteryState",
+          queue_length: 1,
+        }).subscribe(({ voltage }) =>
+          this.onBattery?.({ voltage, receivedAt: Date.now() }),
+        );
         for (const name of this.subscriptions.keys()) this.attach(name);
         resolve();
       });

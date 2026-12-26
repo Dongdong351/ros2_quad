@@ -3,6 +3,7 @@ import { enqueueSnackbar } from "notistack";
 import { useCallback, useEffect } from "react";
 import { MODE_NAMES, QuadRos } from "../services/ros";
 import {
+  batteryAtom,
   ipAtom,
   isConnectedAtom,
   quadStateAtom,
@@ -17,19 +18,22 @@ export const useQuadRos = () => {
   const port = useAtomValue(rosbridgePortAtom);
   const setIsConnected = useSetAtom(isConnectedAtom);
   const setQuadState = useSetAtom(quadStateAtom);
+  const setBattery = useSetAtom(batteryAtom);
 
   useEffect(() => {
     quadRos.onState = setQuadState;
+    quadRos.onBattery = setBattery;
     quadRos.onClose = () => {
       setIsConnected(false);
       setQuadState(null);
+      setBattery(null);
     };
     quadRos.onModeRejected = (mode, message) => {
       enqueueSnackbar(`${MODE_NAMES[mode]} 요청 거부: ${message}`, {
         variant: "warning",
       });
     };
-  }, [setIsConnected, setQuadState]);
+  }, [setIsConnected, setQuadState, setBattery]);
 
   const connect = useCallback(async () => {
     const host = ip.trim();
