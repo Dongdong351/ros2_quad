@@ -70,7 +70,8 @@ cd "$tmp"
 # refused), and a start needs two agreeing answers (2 of the last 5). The gate, not this count, keeps a wrong place out.
 # That was with the automatic grid; the walls grid below should need far fewer.
 # Walls grid (2026-12-26, offline on one bag; not checked on the robot): make_search_grid.py marks only cells with map
-# points 1.5-3.5 m above the floor, and --global-z-min/-max take the same band from the scan (relative to base_link).
+# points from 1.5 m above the floor up to 3.5 m, or up to 0.5 m below a lower ceiling, and --global-z-min/-max take the
+# same band from the scan (relative to base_link). It refuses a map where that band is mostly occupied.
 # The package's automatic grid measures heights from each cell's lowest point, so roof-only cells became obstacles: 73%
 # of its occupied cells here had no point below 3.5 m, and nearly every place fitted. Same 16 scans, automatic grid with
 # 64 candidates -> walls grid with 16: right place among the candidates 9 -> 16, right answer after NDT 9 -> 16, 2.3 -> 0.7 s
