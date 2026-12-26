@@ -12,7 +12,7 @@ import { batteryAtom, quadStateAtom } from "../../states";
 
 import { WifiRounded as WifiRoundedIcon } from "@mui/icons-material";
 
-const BATTERY_STALE_MS = 5000; // 이보다 오래 새 값이 없으면 "-- V"
+const BATTERY_STALE_MS = 15000; // 5초마다 오는 값을 세 번 놓치면 "-- V"
 
 const Header = () => {
   const {
