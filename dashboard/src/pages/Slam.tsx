@@ -18,8 +18,9 @@ const Slam = () => {
           3D SLAM · 자율주행
         </Typography>
         <Typography variant="body2" sx={{ flex: 1, minWidth: 0, opacity: 0.8 }}>
-          뷰어를 ./scripts/map_viewer.sh --bind 0.0.0.0 --goals 로 켜고 "지도 클릭으로 목표 주기" 체크 → 지도 클릭 →
-          "보내기". 제어 화면 조이스틱이 항상 우선한다
+          뷰어는 bringup과 함께 켜진다. 목표: "지도 클릭으로 목표 주기" 체크 → 지도 클릭 → "보내기". 위치: 자동 탐색이
+          끝난 뒤 "내 위치 지정" → 로봇 위치를 누른 채 바라보는 방향으로 드래그 → "이 위치로 지정". 제어 화면의 STOP이
+          Nav2를 멈춘다
         </Typography>
         <Button variant="contained" sx={{ borderRadius: "50px" }} onClick={() => navigate("/control")}>
           제어 화면으로

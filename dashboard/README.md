@@ -42,14 +42,14 @@ python3 -m http.server 8080 --directory ~/ros2_quad/dashboard/dist   # bringup.l
 | 위치 추정 또는 지도 작성(SLAM) | docs/slam/README.md |
 | Nav2 | `./scripts/run_nav2.sh` |
 | TP 브리지(twist_mux) | `ros2 launch quad_bringup tp_bridge.launch.py` |
-| 지도 뷰어(목표 허용) | `./scripts/map_viewer.sh --bind 0.0.0.0 --goals` |
+| 지도 뷰어(목표, 위치 지정 허용) | `bringup.launch.py`가 켠다. `viewer:=false`면 `./scripts/map_viewer.sh --bind 0.0.0.0 --goals --set-pose` |
 | 제어기 | WALK 상태 |
 
 - 뷰어에서 "지도 클릭으로 목표 주기"를 체크 → 지도 클릭 → "보내기". "목표 취소 (정지)"로 멈춘다.
 - 제어 화면 조이스틱이 항상 Nav2보다 우선한다. 조이스틱이나 모션 플래너로 움직이기 시작하면 Nav2 목표를 취소하므로, 놓아도 Nav2가 다시 움직이지 않는다. 그 뒤 뷰어에서 새 목표를 보내면 다시 걷는다(의도한 동작).
 - STOP 바 터치: 명령 0 + STAND 요청 + Nav2 목표 취소. 앉아 있거나 앉는 중, ERROR, INIT이면 STAND는 요청하지 않는다. 왼쪽으로 밀기: 소프트 정지(주저앉음) + Nav2 목표 취소.
 - Wi-Fi가 끊기면 대시보드의 정지는 로봇에 닿지 않는다. 비상정지 담당자가 로봇 옆에 있어야 한다.
-- `--goals`면 뷰어 페이지를 여는 누구나 로봇을 움직일 수 있다. 시험할 때만 켠다.
+- 로그인이 없어 뷰어 페이지를 여는 누구나 로봇을 움직이고 로봇 위치를 바꿀 수 있다. 시연 때는 전용 Wi-Fi를 쓰거나 `viewer:=false`로 끈다.
 
 ## 조이스틱 최대 속도
 
