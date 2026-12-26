@@ -5,7 +5,7 @@ voltage, dashboard, browser map viewer.
   ros2 launch quad_bringup bringup.launch.py motors:=false  # start-up checks only, motors stay off
 
 Parts can be left out: tp:=false camera:=false lidar:=false power:=false dashboard:=false viewer:=false. Arguments of
-robot.launch.py (bus_fl:=..., imu_device:=...) pass through. SLAM and Nav2 are not started here: scripts/run_mapping.sh
+robot.launch.py (policy:=..., bus_fl:=...) pass through. SLAM and Nav2 are not started here: scripts/run_mapping.sh
 or scripts/run_localization.sh, then scripts/run_nav2.sh (docs/slam/README.md). Same rules as robot.launch.py
 (README 10.1): ssh terminal, foreground.
 """

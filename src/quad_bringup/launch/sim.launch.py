@@ -1,6 +1,7 @@
 """quad robot in MuJoCo (mujoco_ros2_control), starting from keyframe `ready`. Source <repo>/wsl_env.sh first on WSL.
 
-ros2 launch quad_bringup sim.launch.py [headless:=true] [policy_package:=<policy package directory, "" for none>]
+ros2 launch quad_bringup sim.launch.py [headless:=true] [policy:=<folder name in models/, default s119d_74300>]
+    [policy_package:=<policy package directory, default models/<policy>, "" for none>]
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
@@ -26,8 +27,9 @@ def spawner(context):
         # The spawner splits these arguments at whitespace.
         if any(c.isspace() for c in package):
             raise ValueError(f"policy_package must not contain whitespace: {package!r}")
+        policy = LaunchConfiguration("policy").perform(context)
         spec = PathJoinSubstitution(
-            [FindPackageShare("quad_bringup"), "config", "policy", "moe_s119d_74300.yaml"]).perform(context)
+            [FindPackageShare("quad_bringup"), "config", "policy", f"moe_{policy}.yaml"]).perform(context)
         args.append(f"--controller-ros-args=-p policy.spec_file:={spec} -p policy.package_dir:={package}")
     # One spawner activates the controllers one by one in this order: mit_sim before quad_controller, which
     # writes mit_sim's references.
@@ -47,9 +49,11 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument("headless", default_value="false", description="Run MuJoCo without its window"),
+        DeclareLaunchArgument("policy", default_value="s119d_74300",
+                              description="Walking policy: folder name in models/"),
         DeclareLaunchArgument("policy_package",
                               default_value=PathJoinSubstitution(
-                                  [FindPackageShare("quad_bringup"), "models", "s119d_74300"]),
+                                  [FindPackageShare("quad_bringup"), "models", LaunchConfiguration("policy")]),
                               description="Policy package directory (policy.onnx); empty runs without a policy"),
         Node(
             package="robot_state_publisher",

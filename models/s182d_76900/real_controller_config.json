@@ -1,0 +1,353 @@
+{
+  "purpose": "Real controller integration reference; not an executable hardware configuration or CAN mapping",
+  "model": "s182d/model_76900",
+  "policy_file": "policy.pt",
+  "policy_format": "TorchScript",
+  "input_shape": [
+    "batch",
+    450
+  ],
+  "output_shape": [
+    "batch",
+    12
+  ],
+  "dtype": "float32",
+  "joint_names": [
+    "FL_hip_roll",
+    "FL_hip_pitch",
+    "FL_knee_pitch",
+    "FR_hip_roll",
+    "FR_hip_pitch",
+    "FR_knee_pitch",
+    "RL_hip_roll",
+    "RL_hip_pitch",
+    "RL_knee_pitch",
+    "RR_hip_roll",
+    "RR_hip_pitch",
+    "RR_knee_pitch"
+  ],
+  "policy_hz": 50,
+  "pd_hz": 200,
+  "observation": {
+    "history_frames": 10,
+    "layout": "term-major, oldest-to-newest",
+    "terms": [
+      "base_ang_vel",
+      "projected_gravity",
+      "velocity_commands",
+      "joint_pos",
+      "joint_vel",
+      "last_action"
+    ],
+    "frame_term_sizes": [
+      3,
+      3,
+      3,
+      12,
+      12,
+      12
+    ],
+    "scales": [
+      0.25,
+      1.0,
+      1.0,
+      1.0,
+      0.05,
+      1.0
+    ],
+    "raw_clip_abs_before_scaling": 100.0,
+    "joint_position": "q_measured - observation_reference_pos_rad (S74: identical to action reference 0/-+0.6/+-0.3)",
+    "angular_velocity_frame": "body",
+    "projected_gravity": "world [0,0,-1] rotated into body",
+    "last_action": "Previous normalized action after clip100, before action_scale and target position limits. Do not reconstruct from clipped target positions.",
+    "history_term_ranges": {
+      "base_ang_vel": [
+        0,
+        30
+      ],
+      "projected_gravity": [
+        30,
+        60
+      ],
+      "velocity_commands": [
+        60,
+        90
+      ],
+      "joint_pos": [
+        90,
+        210
+      ],
+      "joint_vel": [
+        210,
+        330
+      ],
+      "last_action": [
+        330,
+        450
+      ]
+    }
+  },
+  "command_deadzone": {
+    "profile": "radial_xy_deadzone_015_v1",
+    "threshold_m_s": 0.15,
+    "metric": "l2",
+    "inclusive": true,
+    "preserve_yaw": true
+  },
+  "default_joint_pos_rad": [
+    0.0,
+    -0.6,
+    0.3,
+    0.0,
+    0.6,
+    -0.3,
+    0.0,
+    -0.6,
+    0.3,
+    0.0,
+    0.6,
+    -0.3
+  ],
+  "initial_joint_pos_rad": [
+    0.0,
+    -0.6,
+    0.3,
+    0.0,
+    0.6,
+    -0.3,
+    0.0,
+    -0.6,
+    0.3,
+    0.0,
+    0.6,
+    -0.3
+  ],
+  "action_scale": 0.25,
+  "action_clip_abs": 100.0,
+  "target_position": "clip(action_reference_pos_rad + action_scale * clip(policy_output,-action_clip_abs,action_clip_abs),joint_lower_rad,joint_upper_rad)",
+  "joint_lower_rad": [
+    -0.38,
+    -1.8,
+    0.05,
+    -0.46,
+    -1.2,
+    -1.57,
+    -0.46,
+    -1.8,
+    0.05,
+    -0.38,
+    -1.2,
+    -1.57
+  ],
+  "joint_upper_rad": [
+    0.46,
+    1.2,
+    1.57,
+    0.38,
+    1.8,
+    -0.05,
+    0.38,
+    1.2,
+    1.57,
+    0.46,
+    1.8,
+    -0.05
+  ],
+  "kp_nm_per_rad": [
+    60.0,
+    85.0,
+    70.0,
+    60.0,
+    85.0,
+    70.0,
+    60.0,
+    85.0,
+    70.0,
+    60.0,
+    85.0,
+    70.0
+  ],
+  "kd_nm_s_per_rad": [
+    3.5,
+    3.0,
+    3.0,
+    3.5,
+    3.0,
+    3.0,
+    3.5,
+    3.0,
+    3.0,
+    3.5,
+    3.0,
+    3.0
+  ],
+  "pd_torque": "kp*(target-q) - kd*dq; desired velocity and feedforward torque are zero",
+  "motor_profile": {
+    "profile": "c18_legacy_dc_knee70_pd_v1",
+    "base_profile": "legacy_dc_motor_v1",
+    "kp_nm_rad": [
+      60.0,
+      85.0,
+      70.0
+    ],
+    "kd_nm_s_rad": [
+      3.5,
+      3.0,
+      3.0
+    ]
+  },
+  "applied_torque_cap_nm": [
+    30.0,
+    60.0,
+    60.0,
+    30.0,
+    60.0,
+    60.0,
+    30.0,
+    60.0,
+    60.0,
+    30.0,
+    60.0,
+    60.0
+  ],
+  "dc_curve_saturation_nm": [
+    60.0,
+    115.0,
+    115.0,
+    60.0,
+    115.0,
+    115.0,
+    60.0,
+    115.0,
+    115.0,
+    60.0,
+    115.0,
+    115.0
+  ],
+  "dc_curve_velocity_limit_rad_s": [
+    10.0,
+    20.0,
+    20.0,
+    10.0,
+    20.0,
+    20.0,
+    10.0,
+    20.0,
+    20.0,
+    10.0,
+    20.0,
+    20.0
+  ],
+  "torque_envelope": "v=clip(dq,-vlim*(1+cap/sat),vlim*(1+cap/sat)); lo=max(sat*(-1-v/vlim),-cap); hi=min(sat*(1-v/vlim),cap); tau=clip(pd_torque,lo,hi)",
+  "torque_limit_application": "The motor arrays describe the unchanged simulated legacy DC torque-speed envelope; no added20/40/40Nm hard clamp. This package does not change existing hardware driver limits or add a torque limit to a controller.",
+  "loading_controller": null,
+  "hardware_mapping": "Use the existing verified hardware calibration for joint order/signs/offsets/gearing/CAN IDs; this package does not assign hardware IDs or modify a hardware controller.",
+  "training_command_limits": [
+    1.0,
+    0.5,
+    1.0
+  ],
+  "training_command_mode_probabilities": {
+    "longitudinal": 0.15,
+    "lateral": 0.15,
+    "yaw": 0.15,
+    "standing": 0.1,
+    "random": 0.45
+  },
+  "training_task_profile": "flat_trot_s74_fork_s73m54364_v1",
+  "added_rated_torque_cap": false,
+  "solver_effort_limit_nm": [
+    60.0,
+    115.0,
+    115.0,
+    60.0,
+    115.0,
+    115.0,
+    60.0,
+    115.0,
+    115.0,
+    60.0,
+    115.0,
+    115.0
+  ],
+  "body_height_training_objective": {
+    "profile": "c24_body_height0435_v1",
+    "target_height_m": 0.415,
+    "weight": -360.0,
+    "feet_regulation_height_scale_m": 0.406,
+    "spawn_root_height_m": 0.46
+  },
+  "initial_root_height_m": 0.46,
+  "action_reference_pos_rad": [
+    0.0,
+    -0.6,
+    0.3,
+    0.0,
+    0.6,
+    -0.3,
+    0.0,
+    -0.6,
+    0.3,
+    0.0,
+    0.6,
+    -0.3
+  ],
+  "observation_reference_pos_rad": [
+    0.0,
+    -0.6,
+    0.3,
+    0.0,
+    0.6,
+    -0.3,
+    0.0,
+    -0.6,
+    0.3,
+    0.0,
+    0.6,
+    -0.3
+  ],
+  "separate_action_and_observation_reference": true,
+  "default_joint_pos_semantics": "Compatibility alias for action_reference_pos_rad only; do not use for observation subtraction.",
+  "conditional_hip_roll_lock": false,
+  "training_stop_transition_sampling": {
+    "profile": "c21_move_then_stop_cohort_v1",
+    "cohort_stride": 4,
+    "short_movement_probability": 0.5,
+    "short_movement_s": [
+      0.3,
+      1.5
+    ],
+    "long_movement_s": [
+      1.5,
+      5.0
+    ],
+    "stop_s": [
+      2.0,
+      4.0
+    ],
+    "motion_modes": "existing_mode_mix_conditioned_on_nonzero",
+    "ordinary_cohort": "unchanged_five_second_C20_mix",
+    "transition": "instant_zero_command_without_state_or_history_reset"
+  },
+  "torque_regularization_rated_nm": [
+    20.0,
+    40.0,
+    40.0,
+    20.0,
+    40.0,
+    40.0,
+    20.0,
+    40.0,
+    40.0,
+    20.0,
+    40.0,
+    40.0
+  ],
+  "torque_regularization_rated_nm_semantics": "Training reward normalization only; not a deployment torque clamp.",
+  "onnx": {
+    "file": "policy.onnx",
+    "input": "obs float32 [batch,450]",
+    "output": "actions float32 [batch,12]",
+    "opset": 17
+  }
+}

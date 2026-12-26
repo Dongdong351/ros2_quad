@@ -1,0 +1,16 @@
+{
+  "package": "s145d_model_76800_20261226",
+  "created_at": "2026-12-26T09:24:39.048604+09:00",
+  "model": "s145d",
+  "iteration": 76800,
+  "source_export": "automation/runs/flat_sessions/20261219_094147__s145d_latency/export_run_sh_model76800",
+  "source_checkpoint": "automation/runs/flat_sessions/20261219_094147__s145d_latency/training/model_76800.pt",
+  "checkpoint_sha256": "f71c173e6fe3d5c4abcb0b8f432d413a277e43c9e3d76b33ff798ff69944ceb1",
+  "policy_sha256": "7d1dab44e8e38a7013fd0a0c1e59d6ce1601c92f1017938892a0dd46b0b94e8d",
+  "onnx_sha256": "2dfa4b0aea45447d096e5e540ea699eab4e1b140276245ea30d5386bbfc54da1",
+  "policy_contract_sha256": "b8558bc3579e4a70645a577c8d176810a7426be9260613170dab3e24fddb755c",
+  "variant_sha256": "5ff90d170312c7effe75987c70808c84ce2d03801e668a7985eeb623f405610b",
+  "training_elapsed_s": 3601.927018085029,
+  "contents": "Inference-only TorchScript + ONNX Student, export contracts, real-controller reference, S74 comparison, variant, inference reference, checksums, licenses.",
+  "real_hardware_test_performed": false
+}

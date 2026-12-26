@@ -4,15 +4,18 @@
    ros2 launch quad_bringup robot.launch.py
    Turn them on:  ros2 control set_hardware_component_state quad active
    Turn them off: ros2 control set_hardware_component_state quad inactive
-2. Motors on and the controller (imu_sensor_broadcaster, quad_controller with the s119d policy):
+2. Motors on and the controller (imu_sensor_broadcaster, quad_controller with the policy of policy:=):
    ros2 launch quad_bringup robot.launch.py hardware_state:=active controller:=true
 
 With hardware_state:=active, can_watchdog (quad_hardware, DESIGN 14.8) also runs: if the control process stops
 commanding the motors for 100 ms, it resends that process's last damping commands, so the robot sinks slowly
 instead of going limp. can_watchdog:=false leaves it out.
 
-Other arguments: bus_fl:=can2 bus_fr:=can3 bus_rl:=can4 bus_rr:=can5 imu_device:=/dev/iahrs can_watchdog:=true
+Other arguments: policy:=s119d_74300 (a folder in models/ with its config/policy/moe_<policy>.yaml)
+                 bus_fl:=can2 bus_fr:=can3 bus_rl:=can4 bus_rr:=can5 imu_device:=/dev/iahrs can_watchdog:=true
 """
+from pathlib import Path
+
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction
 from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution
@@ -58,8 +61,13 @@ def control_node(context):
     if controller == "true":
         share = FindPackageShare("quad_bringup").perform(context)
         quad_core = f"{share}/config/quad_core.yaml"
-        spec = f"{share}/config/policy/moe_s119d_74300.yaml"
-        package = f"{share}/models/s119d_74300"
+        policy = LaunchConfiguration("policy").perform(context)
+        specs = [path.stem.removeprefix("moe_") for path in Path(share, "config/policy").glob("moe_*.yaml")]
+        available = sorted(name for name in specs if Path(share, "models", name).is_dir())
+        if policy not in available:
+            raise ValueError(f"policy must be one of {', '.join(available)}: {policy!r}")
+        spec = f"{share}/config/policy/moe_{policy}.yaml"
+        package = f"{share}/models/{policy}"
         # The spawner splits these arguments at whitespace.
         if any(c.isspace() for c in share):
             raise ValueError(f"quad_bringup share path must not contain whitespace: {share!r}")
@@ -111,6 +119,8 @@ def generate_launch_description():
                               description="inactive: start-up checks only, motors off. active: enable the motors"),
         DeclareLaunchArgument("controller", default_value="false",
                               description="true: also imu_sensor_broadcaster and quad_controller (needs hardware_state:=active)"),
+        DeclareLaunchArgument("policy", default_value="s119d_74300",
+                              description="Walking policy: folder name in models/ (used with controller:=true)"),
         DeclareLaunchArgument("can_watchdog", default_value="true",
                               description="true: with hardware_state:=active, keep the motors damped if the control "
                                           "process stops (DESIGN 14.8)"),
