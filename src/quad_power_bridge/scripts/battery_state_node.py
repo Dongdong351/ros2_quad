@@ -2,8 +2,8 @@
 """Battery voltage from the power board (can6) -> /battery_state. Receive-only: this program never transmits.
 
 The board answers only when queried, and this node does not query. It publishes one message per status reply, so
-/battery_state exists only while the root tool runs: sudo ~/powerboard_logs/pbread --query --cycles 10000 (1 Hz).
-Frame format and checks are the same as decode() of that tool (~/powerboard_logs/poller-build/src/lib.rs).
+/battery_state follows the root tool pbread, which power_query_loop.sh runs every 5 s.
+Frame format and checks are the same as decode() of pbread (~/powerboard_logs/poller-build/src/lib.rs).
 
   battery_state_node.py --self-test   # decoding only: no CAN, no ROS
 """

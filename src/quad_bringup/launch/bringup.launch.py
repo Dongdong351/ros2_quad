@@ -28,7 +28,7 @@ def generate_launch_description():
         DeclareLaunchArgument("camera", default_value="true", description="RealSense and its compressed relay"),
         DeclareLaunchArgument("lidar", default_value="true", description="Livox driver (/livox/lidar, /livox/imu)"),
         DeclareLaunchArgument("power", default_value="true",
-                              description="Battery voltage on /battery_state (listens on can6, never transmits)"),
+                              description="Battery voltage on /battery_state (reads the power board on can6 every 5 s)"),
         DeclareLaunchArgument("dashboard", default_value="true",
                               description="Serve the test dashboard on port 8080 (it talks to rosbridge: needs tp)"),
         # dashboard/ is not a ROS package, so it is found by path. Build it first: dashboard/README.md.

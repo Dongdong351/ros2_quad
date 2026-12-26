@@ -30,7 +30,7 @@ If you change something you publish: update this file in the same commit. Tell t
 | `/imu/data` | topic · `sensor_msgs/Imu` | 250 Hz | `imu_sensor_broadcaster` | AI layer | iAHRS IMU |
 | `/diagnostics` | topic · `diagnostic_msgs/DiagnosticArray` | 1 Hz | control layer, `quad_power_bridge` | dashboard | Motor overheat warning is here too |
 | `/quad_debug` | topic · `quad_msgs/QuadDebug` | 50 Hz | `quad_controller` | dashboard | For development |
-| `/battery_state` | topic · `sensor_msgs/BatteryState` | 1 Hz, only while the board is queried | `quad_power_bridge` | TP app, test dashboard | `voltage` only, from the power board status replies on `can6`. The node only listens. Something else must query the board (today the root tool `pbread --query`). No query → no message. `percentage` is NaN (BMS not validated). Other unmeasured values are NaN too |
+| `/battery_state` | topic · `sensor_msgs/BatteryState` | about every 5 s | `quad_power_bridge` | TP app, test dashboard | `voltage` only, from the power board status replies on `can6`. The node only listens. `power_bridge.launch.py` (part of bringup) runs the root tool `pbread --query` every 5 s. This needs a password-free sudo rule (`command.md` section 8). No rule, or a failed query → no message. `percentage` is NaN (BMS not validated). Other unmeasured values are NaN too |
 | `/power_status` | topic · `quad_msgs/PowerStatus` | 1 Hz | `quad_power_bridge` | dashboard, AI layer | |
 | `/robot_description`, `/tf` (joints) | — | — | `robot_state_publisher` | all | Leg links under `base_link` |
 

@@ -29,7 +29,7 @@ ros2 launch quad_bringup bringup.launch.py
 | `camera:=false lidar:=false` | 카메라와 LiDAR 없이. SLAM을 안 쓸 때 |
 | `motors:=false` | 기동 검사만. 모터를 켜지 않는다 |
 | `can_watchdog:=false` | 감시 프로그램 없이 |
-| `power:=false` | 배터리 전압 수신 노드 없이 |
+| `power:=false` | 배터리 전압 조회와 수신 없이 |
 | `dashboard:=false` | 대시보드 화면 서버 없이 |
 
 켠 뒤 로그에서 볼 것:
@@ -136,8 +136,27 @@ ip -details -statistics link show can5             # CAN 오류 카운터 (can2~
 
 - `/quad_state`의 `state`: 0 PASSIVE, 1 STAND_UP, 2 STAND, 3 ALIGN_JOIN, 4 WALK, 5 RETURN, 6 SIT_DOWN, 7 ERROR, 8 INIT.
 - 배터리는 49 V 근처에서 멈추고 충전한다(2026-12-23에 정한 임시 기준. 실제 차단 전압은 TBD).
-- 대시보드의 배터리 전압은 `sudo ~/powerboard_logs/pbread --query --cycles 10000`이 도는 동안에만 나온다(1초에 한 번 조회, 약 2시간 47분). 꺼져 있으면 `-- V`로 나온다.
 - 대시보드의 25°C 표시는 고정 값이다. 실제 값이 아니다.
+
+### 배터리 전압
+
+bringup이 5초마다 전원 보드를 조회해 대시보드에 전압을 보여 준다. 처음 한 번만 비밀번호 없는 sudo 규칙을 추가한다.
+
+```bash
+echo 'yuilsw ALL=(root) NOPASSWD: /home/yuilsw/powerboard_logs/pbread --query --cycles 1' | sudo tee /etc/sudoers.d/quad-powerboard
+sudo chmod 440 /etc/sudoers.d/quad-powerboard
+sudo visudo -cf /etc/sudoers.d/quad-powerboard
+sudo -k -n /home/yuilsw/powerboard_logs/pbread --query --cycles 1   # 확인: 비밀번호를 묻지 않고 값이 나와야 한다
+```
+
+- 주의: `pbread` 파일은 이 사용자가 고칠 수 있다. 그래서 이 규칙이 있으면 이 사용자로 도는 프로그램은 파일을 바꿔 root가 될 수 있다(Rust 제어기의 기존 규칙도 같다).
+- 한 번만 읽을 때는 `sudo ~/powerboard_logs/pbread --query`를 그대로 쓸 수 있다.
+- 조회 없이 듣기만 하려면 `ros2 launch quad_power_bridge power_bridge.launch.py query:=false`. bringup에서 모두 빼려면 `power:=false`.
+
+`-- V`가 계속 나오면:
+
+- launch 로그에서 `power_query` 줄을 본다. 조회가 한 번 실패하면 다시 시도하지 않는다.
+- `sudo systemctl restart robstride-can@can6.service`를 실행하고 launch를 다시 켠다(로봇을 앉힌 뒤에 끈다).
 
 ## 9. 문제가 생겼을 때
 
