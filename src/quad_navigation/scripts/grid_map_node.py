@@ -6,6 +6,7 @@
   /nav/depth/points (RealSense 뎁스, depth_obstacles.launch.py) → /nav/depth_obstacle_points (같은 높이 구간)
 
 바닥 위 BAND 높이 구간에 점이 있는 칸은 장애물, 바닥 점만 있는 칸은 빈 공간, 나머지는 미확인이다.
+바닥은 로봇이 지도 작성을 시작한 면이고(base_floor), 그보다 0.3 m 넘게 낮은 바닥(무대 아래)과 그 둘레 4 m의 미확인 칸은 장애물이다.
 바닥 높이는 1 m 타일마다 따로 잡는다(지도가 멀리서 5~15 cm 기울어 전역 상수 하나로는 먼 바닥이 장애물로 찍힌다).
 
 저장 지도 위치 추정(scripts/run_localization.sh) 중에는 /map_3d 대신 위치 추정기가 불러온 /initial_map을 쓰고,
@@ -22,12 +23,21 @@ import time
 from pathlib import Path
 
 import numpy as np
+from scipy.ndimage import distance_transform_edt, label
 
 RES = 0.10           # m, 격자 한 칸. GLIM 지도 점 간격(0.2 m)보다 잘게 나눠도 얻는 것이 없다
 TILE = 1.0           # m, 바닥 높이를 따로 잡는 타일
 BAND = (0.15, 0.80)  # m, 바닥 위 이 구간의 점이 장애물. 로봇 키(약 0.5 m)보다 높은 것은 지나갈 수 있다
 FLOOR_TOL = 0.08     # m, 바닥 점으로 보는 두께
 MIN_TILE_POINTS = 20
+START_FLOOR = (-0.50, -0.03)  # m, 로봇이 출발한 바닥의 높이 구간. 지도 원점이 출발 때의 LiDAR(바닥에서 서면 0.40, 엎드리면 0.13~0.17)다
+START_RADIUS = 3.0   # m, 출발한 바닥은 지도 원점에서 이 안의 점으로만 찾는다. 멀리 있는 탁자 상판은 무대보다 넓을 수 있다
+START_TOL = 0.06     # m, 찾은 높이의 이 안에서 지도 전체의 가장 촘촘한 층을 쓴다(출발한 곳의 바닥이 2 cm 낮은 지도가 있다)
+MIN_FLOOR_POINTS = 100  # 2 cm 층에 점이 이만큼은 있어야 바닥으로 본다. 더 적으면 책상 상판 같은 것일 수 있다
+DROP = 0.3           # m, 바닥보다 이만큼 넘게 낮은 점은 다른 층의 바닥(무대 아래)이다. 타일 바닥을 잡는 범위(±0.3 m)와 같다
+MIN_DROP_POINTS = 3  # 칸에 낮은 점이 이만큼 있어야 낮은 곳으로 본다. 바닥 반사로 생긴 점 하나둘은 뺀다
+MIN_DROP_CELLS = 10  # 낮은 칸이 이만큼 붙어 있어야 아래층 바닥이다. 더 작은 무리는 반사 잡음으로 보고 무시한다
+DROP_CLOSE = 4.0     # m, 아래층 바닥에서 이 안의 미확인 칸은 막는다
 MIN_PERIOD = 0.2     # s, 입력마다 초당 5번까지만 처리. Nav2 지역 costmap이 5 Hz로 갱신하며 최신 관측만 쓴다(nav2.yaml)
 CHANGE_VOXEL = 0.2   # m, map_change_node.py의 VOXEL과 같아야 한다 (self-test가 확인한다)
 CHANGE_FLOOR = 0.2   # m, map_change_node.py의 FLOOR_H와 같아야 한다. 감지는 이 높이까지를 바닥으로 보아 없어졌다고 알리지 않는다
@@ -44,10 +54,23 @@ def due(next_due, now):
     return max(next_due + MIN_PERIOD, now)
 
 
+def base_floor(p):
+    """(바닥 z, 지도 전체에서 가장 촘촘한 층의 z). 바닥은 출발한 곳 둘레에서 찾은 층이고(높이는 지도
+    전체로 다듬는다), 없으면 전체에서 가장 촘촘한 층이다. 무대에서는 아래 홀 바닥과 탁자 상판이 더 넓다.
+    map_change_node.py, scripts/의 map_viewer.py, export_map.py, map_preview.py에 같은 함수가 있다: 함께 고친다."""
+    edges = np.arange(-3, 1, 0.02)
+    hist, z = np.histogram(p[:, 2], bins=edges)[0], edges[:-1] + 0.01
+    near = np.histogram(p[np.hypot(p[:, 0], p[:, 1]) <= START_RADIUS, 2], bins=edges)[0]
+    near[(edges[:-1] < START_FLOOR[0] - 0.001) | (edges[1:] > START_FLOOR[1])] = 0
+    densest = best = hist.argmax()
+    if near.max() >= MIN_FLOOR_POINTS:
+        best = np.where(np.abs(z - z[near.argmax()]) < START_TOL + 0.001, hist, 0).argmax()
+    return z[best], z[densest]
+
+
 def fit_floor(p):
-    """(전역 바닥 z, 정렬된 타일 키, 타일별 바닥 z). 전역 값은 map_preview.py와 같은 방식이다."""
-    hist, edges = np.histogram(p[:, 2], bins=np.arange(-3, 1, 0.02))
-    base = edges[hist.argmax()] + 0.01  # 가장 촘촘한 낮은 수평층
+    """(전역 바닥 z, 정렬된 타일 키, 타일별 바닥 z, 전체에서 가장 촘촘한 층의 z)."""
+    base, densest = base_floor(p)
     low = p[np.abs(p[:, 2] - base) < 0.3]
     key = _tile_key(low[:, :2])
     order = np.lexsort((low[:, 2], key))
@@ -55,7 +78,15 @@ def fit_floor(p):
     tiles, start, count = np.unique(key, return_index=True, return_counts=True)
     ok = count >= MIN_TILE_POINTS
     # 20 백분위: 타일에 섞인 벽 아랫부분과 낮은 물체가 바닥 값을 끌어올리지 않게 한다
-    return base, tiles[ok], z[start[ok] + (count[ok] * 0.2).astype(int)]
+    return base, tiles[ok], z[start[ok] + (count[ok] * 0.2).astype(int)], densest
+
+
+def floor_text(floor):
+    """로그용 바닥 높이. 가장 촘촘한 층을 바닥으로 쓰지 않았으면 그 높이도 알린다."""
+    text = f"floor z {floor[0]:.2f} m"
+    if floor[0] != floor[3]:
+        text += f" (where the robot started; the densest layer of the map, z {floor[3]:.2f} m, is NOT used)"
+    return text
 
 
 def _tile_key(xy):
@@ -65,7 +96,7 @@ def _tile_key(xy):
 
 def _height(p, floor):
     """점마다 바닥 위 높이."""
-    base, tiles, tile_z = floor
+    base, tiles, tile_z, _ = floor
     z0 = np.full(len(p), base)
     if len(tiles):
         key = _tile_key(p[:, :2])
@@ -93,12 +124,30 @@ def to_grid(p, floor):
     for mask, value in ((ground, 0), (obstacle, 100)):  # 장애물을 나중에 써서 바닥을 덮는다
         cell = _flat_cell(p[mask, :2], lo, shape)
         grid.ravel()[cell[cell >= 0]] = value
+    # 무대 끝 너머로 보이는 아래층 바닥은 장애물이다. 미확인으로 두면 계획기가 지나갈 수 있다(allow_unknown)
+    low, near_low = _lower_ground(p, floor, lo, shape)
+    grid[low] = 100
     occupied = grid == 100
     # 홀로 떨어진 장애물 칸(지도 작성 중 지나간 사람, 반사 잡음)은 지운다. 실제 장애물은 실시간 스캔 층이 다시 찍는다
     grid[occupied & (_count3x3(occupied) < 2)] = 0
     # 지도 점 간격(0.2 m)이 칸보다 넓어 바닥에 구멍이 난다: 바닥 칸 옆의 미확인 칸은 빈 공간으로 메운다
     _fill_floor_holes(grid)
+    # 무대 끝 바로 뒤는 아래층 바닥이 LiDAR에 가려(0.6 m 무대, 0.4 m 높이 LiDAR면 끝까지 거리의 1.5배) 미확인으로 남고,
+    # 미확인 칸은 실시간 장애물 층의 광선이 빈 공간으로 바꾼다. 장애물 칸은 그대로 남으므로 막아 둔다
+    grid[(grid == -1) & near_low] = 100
     return grid, lo
+
+
+def _lower_ground(p, floor, lo, shape):
+    """(아래층 바닥 칸, 거기서 DROP_CLOSE 안의 칸). 바닥이나 장애물 점이 있는 칸은 아래층 바닥이 아니다."""
+    below = p[_height(p, floor) < -DROP, :2]
+    if len(below) < MIN_DROP_POINTS * MIN_DROP_CELLS:
+        return np.zeros((2, *shape), dtype=bool)
+    obstacle, ground = classify(p, floor)
+    count = lambda xy: np.bincount(1 + _flat_cell(xy, lo, shape), minlength=1 + shape[0] * shape[1])[1:].reshape(shape)  # noqa: E731
+    group, _ = label((count(below) >= MIN_DROP_POINTS) & (count(p[obstacle | ground, :2]) == 0), np.ones((3, 3)))
+    low = (np.bincount(group.ravel()) >= MIN_DROP_CELLS)[group] & (group > 0)
+    return low, (distance_transform_edt(~low) * RES <= DROP_CLOSE) & low.any()
 
 
 def _fill_floor_holes(grid):
@@ -144,16 +193,20 @@ class ChangeLayer:
         used = judged | (used & ~has_judged.ravel()[cell])
         # 같은 칸, 같은 복셀의 점은 하나면 된다
         self.key, self.cell = np.unique(np.c_[_voxel_key(p[used]), cell[used]], axis=0).T
+        _, self.near_low = _lower_ground(p, floor, self.lo, shape)
+        self.drop = self.reference == 100  # 장애물 점 없이 막힌 칸은 아래층 바닥과 그 둘레다. 치워질 물건이 아니므로 늘 막아 둔다
+        self.drop.ravel()[self.cell] = False
 
     def apply(self, removed, added):
         """기준 지도 - removed 복셀 안의 장애물 점 + added 복셀. 둘 다 복셀 중심 (n, 3)."""
         shape = self.reference.shape
         # self.cell의 점이 하나라도 남은 칸은 장애물이다. 이웃이 치워져 홀로 남아도 지우지 않는다(가는 다리일 수 있다)
-        occupied = np.zeros(shape, dtype=bool)
+        occupied = self.drop.copy()
         occupied.ravel()[self.cell[~np.isin(self.key, _voxel_key(removed))]] = True
         # 치운 자리도 바닥이 보였던 칸과 그 옆 칸만 빈 공간이 되고, 나머지는 미확인이다
         grid = np.where(occupied, 100, np.where(self.free, 0, -1)).astype(np.int8)
         _fill_floor_holes(grid)
+        grid[(grid == -1) & self.near_low] = 100  # to_grid와 같다: 물건을 치운 자리가 무대 끝을 열지 않게 한다
         in_band, _ = classify(added, self.floor)
         # 복셀이 걸치는 칸을 모두 칠한다. 세 점의 간격이 칸보다 좁아 빠지는 칸이 없다
         side = np.array([-1, 0, 1]) * (CHANGE_VOXEL / 2 - 0.001)
@@ -203,8 +256,81 @@ def self_test():
         assert done[0] == 0 and abs(hz - min(rate, 5)) <= 0.3 and hz <= 5.5, (rate, hz)
         assert rate not in (10, 15) or abs(len(done) - 50) <= 1, (rate, len(done))
         print(f"{rate} Hz input: {len(done)} of {n} processed in 10 s")
+    stage_self_test()
     change_self_test(rng)
     print("self-test ok")
+
+
+def stage_self_test():
+    """8x4 m 무대에서 출발해 0.6 m 아래의 20x26 m 홀까지 본 지도. 무대 끝에서 1 m는 가려서 보이지 않는다."""
+    rng = np.random.default_rng(1)
+
+    def level(half, z, n):
+        return np.c_[rng.uniform([-half[0], -half[1]], half, (n, 2)), z + rng.normal(0, 0.003, n)]
+
+    def beyond(xy, half):
+        return (np.abs(xy) > half).any(axis=1)
+
+    def at_tables(xy, margin=0.0):
+        return ((np.abs(np.abs(xy) - (7.0, 7.5)) < np.array([1.5, 3.0]) + margin)).all(axis=1)
+
+    # 홀 바닥은 실제 지도처럼 칸마다 점이 2개쯤이라 3개 이상인 칸은 셋 중 하나다
+    stage, hall = level((4, 2), -0.41, 50000), level((10, 13), -1.01, 110000)
+    hall = hall[beyond(hall[:, :2], (5, 3)) & ~at_tables(hall[:, :2])]
+    tables = level((8.5, 10.5), -0.27, 600000)  # 탁자 상판: 무대보다 0.14 m 높고, 모두 합치면 무대보다 점이 많다
+    tables = tables[at_tables(tables[:, :2])][:60000]
+    walls = np.concatenate([np.c_[np.full(5000, x), rng.uniform(-13, 13, 5000), rng.uniform(-1.0, 2.0, 5000)]
+                            for x in (-10.0, 10.0)]
+                           + [np.c_[rng.uniform(-10, 10, 5000), np.full(5000, y), rng.uniform(-1.0, 2.0, 5000)]
+                              for y in (-13.0, 13.0)])
+    rail = rng.uniform([4.4, -0.5, -0.1], [4.6, 0.5, 0.3], (2000, 3))  # 가려진 띠 위에 보이는 물건
+    p = np.concatenate([stage, hall, tables, walls, rail])
+    assert len(tables) > len(stage)
+    floor = fit_floor(p)
+    assert abs(floor[0] + 0.41) < 0.011 and abs(floor[3] + 1.01) < 0.011 and "NOT used" in floor_text(floor), floor
+    grid, lo = to_grid(p, floor)
+    y, x = np.indices(grid.shape)
+    centers = np.c_[x.ravel(), y.ravel()] * RES + lo + RES / 2
+    on_stage = ~beyond(centers, (3.8, 1.8)).reshape(grid.shape)
+    strip = (beyond(centers, (4.2, 2.2)) & ~beyond(centers, (4.9, 2.9))).reshape(grid.shape)
+    in_hall = (beyond(centers, (5.2, 3.2)) & ~beyond(centers, (9.8, 12.8)) & ~at_tables(centers, 0.3)).reshape(grid.shape)
+    share = lambda area, value: (grid[area] == value).mean()  # noqa: E731
+    print(f"stage: {floor_text(floor)}; stage free {share(on_stage, 0):.0%}, occupied {share(on_stage, 100):.0%}; "
+          f"hidden strip occupied {share(strip, 100):.0%}; hall floor occupied {share(in_hall, 100):.0%}")
+    assert share(on_stage, 0) == 1 and share(strip, 100) == 1 and share(in_hall, 100) > 0.99
+    obstacle, _ = classify(np.array([[0, 0, -0.41], [0, 0, 0.0]]), floor)
+    assert obstacle.tolist() == [False, True], "live points: the stage floor is no obstacle, a box on it is"
+    none = np.empty((0, 3))
+    layer = ChangeLayer(p, floor)
+    assert np.array_equal(layer.apply(none, none), grid), "blocked cells stay blocked in the change layer"
+    gone = layer.apply(np.floor(np.concatenate([hall, rail]) / CHANGE_VOXEL) * CHANGE_VOXEL + 0.1, none)
+    assert (gone[strip] == 100).all(), "the place of a removed object in the strip must not open it"
+
+    many = np.resize(p, (1_200_000, 3))
+    start = time.perf_counter()
+    to_grid(many, floor)
+    print(f"to_grid, {len(many)} points with lower ground: {time.perf_counter() - start:.2f} s")
+
+    flat = np.concatenate([level((10, 13), -0.41, 500000), walls])
+    flat = flat[(np.abs(flat[:, :2] - 6) > 1).any(axis=1)]  # 바닥이 보이지 않는 2x2 m
+    floor = fit_floor(flat)
+    assert floor[0] == floor[3] and abs(floor[0] + 0.41) < 0.011 and "NOT used" not in floor_text(floor), floor
+    before, lo = to_grid(flat, floor)
+    corner = np.floor((np.array([6, 6]) - lo) / RES)
+    for side, same in ((3, True), (4, False)):  # 붙어 있는 낮은 칸 9개는 반사 잡음, 16개는 아래층 바닥
+        cells = np.indices((side, side)).reshape(2, -1).T + corner
+        low = np.repeat(np.c_[(cells + 0.5) * RES + lo, np.full(len(cells), -1.2)], MIN_DROP_POINTS, axis=0)
+        after, _ = to_grid(np.concatenate([flat, low]), floor)
+        changed = after != before
+        assert (not changed.any() if same else changed.any()), side
+        assert (before[changed] == -1).all() and (after[changed] == 100).all(), "only unknown cells are closed"
+
+    tilted = level((10, 13), -0.41, 200000)  # 출발한 곳의 바닥만 2 cm 낮다 (2026-12-26 실제 지도)
+    tilted[np.hypot(tilted[:, 0], tilted[:, 1]) <= START_RADIUS, 2] -= 0.02
+    assert np.allclose(base_floor(tilted), -0.41, atol=0.001), base_floor(tilted)
+    thin = np.concatenate([stage[:MIN_FLOOR_POINTS - 1], hall])  # 출발 높이에 바닥이라 할 층이 없다
+    base, densest = base_floor(thin)
+    assert base == densest and abs(base + 1.01) < 0.011, (base, densest)
 
 
 def change_self_test(rng):
@@ -434,7 +560,7 @@ def run_node():
             out.data = grid.ravel().tolist()
             self.map_pub.publish(out)
             self.get_logger().info(
-                f"/map from {source}: {grid.shape[1]}x{grid.shape[0]} cells, floor z {floor[0]:.2f} m, "
+                f"/map from {source}: {grid.shape[1]}x{grid.shape[0]} cells, {floor_text(floor)}, "
                 f"occupied {(grid == 100).sum()}, free {(grid == 0).sum()}")
 
     rclpy.init()
@@ -455,7 +581,7 @@ def main():
         gray = np.select([grid == 100, grid == 0], [0, 255], 128).astype(np.uint8)
         Image.fromarray(np.flipud(gray)).resize((grid.shape[1] * 4, grid.shape[0] * 4), Image.NEAREST).save(sys.argv[3])
         print(f"{sys.argv[3]}: {grid.shape[1]}x{grid.shape[0]} cells at {RES} m, origin {lo.round(2)}, "
-              f"floor z {floor[0]:.2f} m ({len(floor[1])} tiles), occupied {(grid == 100).sum()}, free {(grid == 0).sum()}")
+              f"{floor_text(floor)} ({len(floor[1])} tiles), occupied {(grid == 100).sum()}, free {(grid == 0).sum()}")
     else:
         run_node()
 

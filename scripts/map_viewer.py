@@ -63,6 +63,9 @@ DWELL_S = 2.0  # shuttle: pause before each leg. Before the first one it lets th
 # -0.032 (2026-12-23) in two localized standing runs, floor z -0.41 (2026-12-23). Measure it, then change it here.
 BASE_HEIGHT_M = 0.36
 MAP_MARGIN_M = 1.0  # a hand-set pose may be this far outside the map points
+# The floor the robot started on (same values as in grid_map_node.py). The map origin is the LiDAR at the start: 0.40 m
+# above the floor standing, 0.13-0.17 m lying. Found within START_RADIUS, then refined +-START_TOL on the whole map.
+START_FLOOR, START_RADIUS, START_TOL, MIN_FLOOR_POINTS = (-0.50, -0.03), 3.0, 0.06, 100  # m, m, m, points
 XYZ_HEADER = ["property float x", "property float y", "property float z", "end_header"]
 
 
@@ -174,13 +177,24 @@ class Shuttle:
                 "state": self.state, "reason": self.reason, "a": self.ends["A"], "b": self.ends["B"]}
 
 
+def base_floor(p):
+    """(floor z, z of the densest layer of the whole map). Same rule as base_floor in grid_map_node.py."""
+    edges = np.arange(-3, 1, 0.02)
+    hist, z = np.histogram(p[:, 2], bins=edges)[0], edges[:-1] + 0.01
+    near = np.histogram(p[np.hypot(p[:, 0], p[:, 1]) <= START_RADIUS, 2], bins=edges)[0]
+    near[(edges[:-1] < START_FLOOR[0] - 0.001) | (edges[1:] > START_FLOOR[1])] = 0
+    densest = best = hist.argmax()
+    if near.max() >= MIN_FLOOR_POINTS:
+        best = np.where(np.abs(z - z[near.argmax()]) < START_TOL + 0.001, hist, 0).argmax()
+    return z[best], z[densest]
+
+
 def map_extent(xyz):
-    """(low xy, high xy, floor z) of a map cloud, or None when it has no floor. The floor is the densest low
-    horizontal layer, as fit_floor in grid_map_node.py (/map itself exists only while Nav2 runs)."""
-    hist, edges = np.histogram(xyz[:, 2], bins=np.arange(-3, 1, 0.02))
-    if not hist.any():
+    """(low xy, high xy, floor z) of a map cloud, or None when it has no floor. The floor is the one the
+    robot started on, as in grid_map_node.py (/map itself exists only while Nav2 runs)."""
+    if not ((xyz[:, 2] >= -3) & (xyz[:, 2] < 0.98)).any():  # the range base_floor looks at
         return None
-    return xyz[:, :2].min(axis=0).tolist(), xyz[:, :2].max(axis=0).tolist(), float(edges[hist.argmax()] + 0.01)
+    return xyz[:, :2].min(axis=0).tolist(), xyz[:, :2].max(axis=0).tolist(), float(base_floor(xyz)[0])
 
 
 def parse_pose(body, extent):
@@ -911,6 +925,9 @@ def self_test():
     extent = map_extent(np.array(floor + [[0, 0, 2.0], [0, 0, -1.0]], "<f4"))
     assert extent[:2] == ([0, 0], [100, 100]) and abs(extent[2] + 0.41) < 0.011, extent
     assert map_extent(np.array([[0, 0, 5.0]])) is None
+    for stage_points, expected in ((200, -0.41), (99, -1.01)):  # a stage above a larger hall floor; too few points for one
+        layers = np.repeat([[0, 0, -0.41], [5, 0, -0.27], [5, 0, -1.01]], [stage_points, 1000, 2000], axis=0)  # table tops
+        assert abs(map_extent(layers.astype("<f4"))[2] - expected) < 0.021, stage_points
     assert parse_pose(b'{"x": 100.5, "y": 0, "yaw": -3}', extent) == (100.5, 0.0, -3.0)
     for bad in (b'{"x": 1, "y": 1}', b'{"x": 1e999, "y": 0, "yaw": 0}', b'{"x": NaN, "y": 0, "yaw": 0}',
                 b'{"x": 1, "y": 1, "yaw": NaN}', b'{"x": 102, "y": 0, "yaw": 0}', b'{"x": 0, "y": -2, "yaw": 0}',

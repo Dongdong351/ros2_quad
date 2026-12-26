@@ -12,6 +12,9 @@ import numpy as np
 from PIL import Image
 
 RES = 0.03  # m per pixel
+# The floor the robot started on (same values as in grid_map_node.py). The map origin is the LiDAR at the start: 0.40 m
+# above the floor standing, 0.13-0.17 m lying. Found within START_RADIUS, then refined +-START_TOL on the whole map.
+START_FLOOR, START_RADIUS, START_TOL, MIN_FLOOR_POINTS = (-0.50, -0.03), 3.0, 0.06, 100  # m, m, m, points
 
 
 def read_ply(path):
@@ -58,11 +61,24 @@ def raster(a, b, lo, shape):
     return 255 - (255 * np.clip(np.log1p(img) / np.log1p(ref), 0, 1)).astype(np.uint8)
 
 
+def base_floor(p):
+    """(floor z, z of the densest layer of the whole map). Same rule as base_floor in grid_map_node.py."""
+    edges = np.arange(-3, 1, 0.02)
+    hist, z = np.histogram(p[:, 2], bins=edges)[0], edges[:-1] + 0.01
+    near = np.histogram(p[np.hypot(p[:, 0], p[:, 1]) <= START_RADIUS, 2], bins=edges)[0]
+    near[(edges[:-1] < START_FLOOR[0] - 0.001) | (edges[1:] > START_FLOOR[1])] = 0
+    densest = best = hist.argmax()
+    if near.max() >= MIN_FLOOR_POINTS:
+        best = np.where(np.abs(z - z[near.argmax()]) < START_TOL + 0.001, hist, 0).argmax()
+    return z[best], z[densest]
+
+
 def render(p, traj, out_dir):
     near = (np.linalg.norm(p[:, :2], axis=1) < 30) & (np.abs(p[:, 2]) < 5)  # drop far reflections
     p = p[near]
-    hist, edges = np.histogram(p[:, 2], bins=np.arange(-3, 1, 0.02))
-    floor = edges[hist.argmax()] + 0.01  # densest low horizontal layer
+    floor, densest = base_floor(p)
+    if floor != densest:
+        print(f"floor z {floor:.2f} m (where the robot started); the densest layer of the map, z {densest:.2f} m, is NOT used")
     views = {
         "map_top.png": (p[:, 0], p[:, 1], (p[:, 2] > floor + 0.2) & (p[:, 2] < floor + 1.8), (0, 1)),
         "map_side.png": (p[:, 0], p[:, 2], np.ones(len(p), bool), (0, 2)),

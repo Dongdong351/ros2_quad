@@ -20,6 +20,9 @@ from scipy.spatial import cKDTree
 
 BODY_RADIUS = 0.30  # m, horizontal radius of the space the robot body swept
 BODY_MARGIN = 0.10  # m, the swept band starts this far above the floor and ends this far above the LiDAR
+# The floor the robot started on (same values as in grid_map_node.py). The map origin is the LiDAR at the start: 0.40 m
+# above the floor standing, 0.13-0.17 m lying. Found within START_RADIUS, then refined +-START_TOL on the whole map.
+START_FLOOR, START_RADIUS, START_TOL, MIN_FLOOR_POINTS = (-0.50, -0.03), 3.0, 0.06, 100  # m, m, m, points
 
 
 def read_T_world_origin(data_txt):
@@ -28,10 +31,23 @@ def read_T_world_origin(data_txt):
     return np.array([[float(v) for v in lines[i + 1 + r].split()] for r in range(4)])
 
 
+def base_floor(p):
+    """(floor z, z of the densest layer of the whole map). Same rule as base_floor in grid_map_node.py."""
+    edges = np.arange(-3, 1, 0.02)
+    hist, z = np.histogram(p[:, 2], bins=edges)[0], edges[:-1] + 0.01
+    near = np.histogram(p[np.hypot(p[:, 0], p[:, 1]) <= START_RADIUS, 2], bins=edges)[0]
+    near[(edges[:-1] < START_FLOOR[0] - 0.001) | (edges[1:] > START_FLOOR[1])] = 0
+    densest = best = hist.argmax()
+    if near.max() >= MIN_FLOOR_POINTS:
+        best = np.where(np.abs(z - z[near.argmax()]) < START_TOL + 0.001, hist, 0).argmax()
+    return z[best], z[densest]
+
+
 def remove_body_space(xyz, traj):
     """Drop points inside the space the robot walked through. traj: N x 3 LiDAR positions."""
-    hist, edges = np.histogram(xyz[:, 2], bins=np.arange(-3, 1, 0.02))
-    floor_z = edges[hist.argmax()] + 0.01  # densest low horizontal layer, as fit_floor in grid_map_node.py
+    floor_z, densest = base_floor(xyz)
+    if floor_z != densest:
+        print(f"floor z {floor_z:.2f} m (where the robot started); the densest layer of the map, z {densest:.2f} m, is NOT used")
     # shortcut: one LiDAR height for the whole run (robot standing); while it lies down floor points
     # within BODY_RADIUS are removed too. Upgrade: take the LiDAR height per pose.
     h = np.median(traj[:, 2]) - floor_z

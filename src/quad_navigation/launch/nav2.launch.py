@@ -20,7 +20,8 @@ def generate_launch_description():
     sim = {"use_sim_time": ParameterValue(LaunchConfiguration("use_sim_time"), value_type=bool)}
     # depth:=false drops the depth source from both costmaps: its expected_update_rate would keep Nav2 stopped
     params = RewrittenYaml(config("nav2.yaml"), {
-        "observation_sources": IfElseSubstitution(LaunchConfiguration("depth"), "scan depth", "scan")})
+        "observation_sources": IfElseSubstitution(LaunchConfiguration("depth"), "scan depth", "scan"),
+        "allow_unknown": LaunchConfiguration("allow_unknown")})  # only the planner has this key; becomes a YAML boolean
     cmd_vel = IfElseSubstitution(LaunchConfiguration("safety_gate"), "/quad_cmd_vel_nav_raw", "/cmd_vel_nav")
     nav2 = lambda package, executable, extra=None: Node(  # noqa: E731
         package=package, executable=executable, output="screen",
@@ -28,6 +29,8 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("use_sim_time", default_value="false"),
         DeclareLaunchArgument("depth", default_value="true", description="RealSense depth as a second obstacle source"),
+        DeclareLaunchArgument("allow_unknown", default_value="true",
+                              description="the planner may cross unknown cells; false on a stage"),
         DeclareLaunchArgument("map_changes", default_value="false",
                               description="report differences from the saved map (detection only, no effect on Nav2)"),
         DeclareLaunchArgument("apply_map_changes", default_value="false",

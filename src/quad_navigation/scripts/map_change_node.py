@@ -37,6 +37,9 @@ MIN_PERIOD = 1.0       # s, 스캔을 초당 하나만 처리
 PUBLISH_PERIOD = 5.0   # s
 MIN_INLIER = 0.9       # 위치 추정기의 inlier_ratio. 맞는 위치에서는 0.948 이상, 0.63 m 틀렸을 때 0.42였다(2026-12-26 실기)
 TRUST_HOLD = 5.0       # s, 이만큼 내내 좋아야 위치를 믿는다. 시작 직후와 위치를 다시 잡은 직후를 뺀다
+START_FLOOR = (-0.50, -0.03)  # m, 로봇이 출발한 바닥의 높이 구간. grid_map_node.py와 같다
+START_RADIUS, START_TOL = 3.0, 0.06  # m, grid_map_node.py와 같다
+MIN_FLOOR_POINTS = 100        # 2 cm 층에 점이 이만큼은 있어야 바닥. grid_map_node.py와 같다
 STATUS_MAX_AGE = 1.0   # s, 상태가 이보다 오래 끊기면 믿지 않는다. 평소 간격 0.1 s, 실기에서 가장 길 때 0.73 s
 
 
@@ -71,16 +74,27 @@ def _tile_key(xy):
     return t[:, 0] * 1_000_003 + t[:, 1]
 
 
+def base_floor(p):
+    """grid_map_node.py의 base_floor()와 같다: (출발한 바닥 z, 지도 전체에서 가장 촘촘한 층의 z)."""
+    edges = np.arange(-3, 1, 0.02)
+    hist, z = np.histogram(p[:, 2], bins=edges)[0], edges[:-1] + 0.01
+    near = np.histogram(p[np.hypot(p[:, 0], p[:, 1]) <= START_RADIUS, 2], bins=edges)[0]
+    near[(edges[:-1] < START_FLOOR[0] - 0.001) | (edges[1:] > START_FLOOR[1])] = 0
+    densest = best = hist.argmax()
+    if near.max() >= MIN_FLOOR_POINTS:
+        best = np.where(np.abs(z - z[near.argmax()]) < START_TOL + 0.001, hist, 0).argmax()
+    return z[best], z[densest]
+
+
 def fit_floor(p):
-    """grid_map_node.py의 fit_floor()와 같은 방식: (전역 바닥 z, 정렬된 타일 키, 타일별 바닥 z)."""
-    hist, edges = np.histogram(p[:, 2], bins=np.arange(-3, 1, 0.02))
-    base = edges[hist.argmax()] + 0.01
+    """grid_map_node.py의 fit_floor()와 같은 방식: (전역 바닥 z, 정렬된 타일 키, 타일별 바닥 z, 가장 촘촘한 층의 z)."""
+    base, densest = base_floor(p)
     low = p[np.abs(p[:, 2] - base) < 0.3]
     key = _tile_key(low[:, :2])
     order = np.lexsort((low[:, 2], key))
     tiles, start, count = np.unique(key[order], return_index=True, return_counts=True)
     ok = count >= 20
-    return base, tiles[ok], low[order, 2][start[ok] + (count[ok] * 0.2).astype(int)]
+    return base, tiles[ok], low[order, 2][start[ok] + (count[ok] * 0.2).astype(int)], densest
 
 
 def _directions(p, origin):
@@ -151,7 +165,7 @@ class ChangeTracker:
         self.map_match = float("nan")  # 알림용. 위치가 맞아도 지도에 없는 구조물이 많으면 낮다(실측 0.43)
 
     def _height(self, p):
-        base, tiles, tile_z = self.floor
+        base, tiles, tile_z, _ = self.floor
         z0 = np.full(len(p), base)
         if len(tiles):
             key = _tile_key(p[:, :2])
@@ -231,6 +245,13 @@ def _cast(rng, origin, n, room, boxes):
 
 def self_test():
     rng = np.random.default_rng(0)
+    level = lambda z, n, x=0: np.c_[np.full(n, x), np.zeros(n), z + rng.normal(0, 0.003, n)]  # noqa: E731
+    for heights, floor, densest in (([level(-0.41, 5000)], -0.41, -0.41),  # 평평한 바닥
+                                    ([level(-0.43, 5000), level(-0.41, 50000, 5)], -0.41, -0.41),  # 출발한 곳만 2 cm 낮음
+                                    ([level(-0.41, 5000), level(-0.27, 9000, 5), level(-1.01, 50000, 5)],
+                                     -0.41, -1.01),  # 무대, 홀의 탁자 상판, 홀 바닥
+                                    ([level(-0.41, 99), level(-1.01, 50000)], -1.01, -1.01)):  # 출발 높이에 바닥이 없음
+        assert np.allclose(base_floor(np.concatenate(heights)), (floor, densest), atol=0.011), (floor, densest)
     room = np.array([[-6.0, -4, -0.4], [6, 4, 2.8]])
     box_a = ([1.0, 1.0, -0.4], [2.0, 2.0, 0.8])
     box_b = ([-2.5, -2.0, -0.4], [-1.9, -1.4, 0.7])
@@ -367,7 +388,11 @@ def run_node():
                 return
             first = self.tracker is None
             self.tracker = ChangeTracker(p)  # 지도가 새로 오면 변경 층도 처음부터 시작한다
-            self.get_logger().info(f"reference map: {len(p)} points, {len(self.tracker.voxels)} voxels above the floor")
+            floor, densest = self.tracker.floor[0], self.tracker.floor[3]
+            self.get_logger().info(
+                f"reference map: {len(p)} points, {len(self.tracker.voxels)} voxels above the floor, floor z {floor:.2f} m"
+                + (f" (where the robot started; the densest layer of the map, z {densest:.2f} m, is NOT used)"
+                   if floor != densest else ""))
             if first:  # 저장 지도가 없는 지도 작성 모드에서는 스캔과 TF를 받는 비용도 내지 않는다
                 self.tf = Buffer()
                 self.tf_listener = TransformListener(self.tf, self)
