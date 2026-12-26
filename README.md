@@ -43,7 +43,7 @@ cd ~/ros2_quad
 
 - GitHub SSH 키가 없으면 `https://github.com/Yuil-Robotics/ros2_quad.git`로 받는다.
 - 이 README가 아직 `main`에 없으면(PR이 합쳐지기 전) `git checkout feat/cmd-vel-walk`를 한 번 더 한다.
-- 정책 모델은 저장소의 `models/s92d_65206`에 들어 있다. 따로 받을 것은 없다.
+- 정책 모델은 저장소의 `models/`에 들어 있다. 지금 쓰는 모델은 `models/s119d_74300`(S119d)이다. 따로 받을 것은 없다. 다음 모델 후보와 시험 방법은 10.10에 있다.
 
 ## 2. WSL에서 알아 둘 것 (WSL이 아니면 건너뛴다)
 
@@ -347,3 +347,40 @@ ros2 launch quad_bringup bringup.launch.py motors:=false  # 검사만 한다. �
 - `robot.launch.py`의 인자(`bus_fl:=can2`, `imu_device:=...`, `can_watchdog:=false`)는 그대로 줄 수 있다. `can_watchdog`는 기본 `true`다(10.4).
 - Ctrl+C 한 번으로 전부 꺼진다. 모터도 꺼진다. 로봇을 앉힌 뒤에 누른다(10.4).
 - 그 뒤에 필요한 것만 따로 켠다: `scripts/run_mapping.sh` 또는 `scripts/run_localization.sh <지도>`, 이어서 `scripts/run_nav2.sh`.
+
+### 10.10 보행 모델 후보 시험
+
+지금 쓰는 모델은 S119d다. 아래 후보 4개를 실기에서 하나씩 걸려 보고, 기록을 비교해서 다음 모델을 고른다. **고르기 전까지 기본값은 S119d 그대로다.**
+
+| `policy:=` 값 | 모델 | 상태 | 만든 쪽 설명(시뮬 기준) |
+|---|---|---|---|
+| `s119d_74300` | S119d | 지금 쓰는 모델(기본값) | 비교 기준 |
+| `s145d_76800` | S145d | 후보, 실기 미검증 | 후보 1순위(종합). 방향 흔들림이 S119d의 절반 이하, 착지가 더 부드러움 |
+| `s175d_77100` | S175d | 후보, 실기 미검증 | 후보 2순위(균형형). 보행 리듬이 고름. 좌우 이동 중 흔들림은 큼 |
+| `s182d_76900` | S182d | 후보, 실기 미검증 | 후보 3순위(흔들림 최소). 착지 충격은 후보 중 가장 큼 |
+| `s173d_77731` | S173d | 후보, 실기 미검증 | 후보 4순위(착지 충격 최소). 좌우 흔들림(roll)이 큼 |
+| `s92d_65206` | S92d | 이전 모델 | 필요하면 비교용 |
+
+- 후보는 모두 S119d와 입출력, 기준 자세, 게인이 같다. 모델 파일만 다르다. 자세한 설명은 `models/<값>/README.md`에 있다.
+- 만든 쪽이 적은 주의: 후보는 S119d보다 5~8 % 느리다. 0.8 m/s 이상 전진은 무릎 모터 속도 한계(15 rad/s)에 가깝다.
+
+시험 순서(모델마다 같은 순서, 같은 바닥, 같은 명령으로 한다):
+
+```bash
+# 터미널 1: 모델을 골라 켠다. bringup.launch.py에도 같은 인자를 줄 수 있다
+ros2 launch quad_bringup robot.launch.py hardware_state:=active controller:=true policy:=s145d_76800
+
+# 터미널 2: 기록한다. 모델 이름은 제어기에서 읽어 폴더 이름에 넣는다. 끝낼 때 Ctrl+C
+scripts/record_walk_test.sh            # bags/walk_test/s145d_76800_<날짜_시각>
+scripts/record_walk_test.sh tile       # 끝에 메모를 붙인다: ..._tile
+
+# 다 끝난 뒤(로봇을 끄고): 기록마다 한 줄씩 표로 뽑는다
+source scripts/env.sh && python3 scripts/walk_test_report.py > walk_test.md
+```
+
+- 모델을 바꾸려면 로봇을 앉히고 터미널 1을 끈 뒤(10.4) 다른 `policy:=` 값으로 다시 켠다.
+- 속도 명령은 6.3처럼 고정값으로 주고 몇 초 이상 유지한다. 표는 명령이 바뀐 뒤 1초를 버리고, 직진(vx만)과 제자리 회전(wz만) 구간만 센다. 조이스틱처럼 값이 계속 바뀌면 그 칸은 `-`가 된다. 기록 자체는 그대로 남는다.
+- 실제 속도(`vx actual/cmd`)는 SLAM이 떠 있어 `/odom`이 나올 때만 나온다(10.8). 없으면 그 칸은 `-`다.
+- 표의 숫자는 실기 기록끼리 비교하는 값이다. 모델 README의 시뮬 표와는 계산 방법이 달라 바로 견줄 수 없다. 정의는 `scripts/walk_test_report.py` 맨 위에 있다.
+- 기록(`bags/`)은 커밋하지 않는다.
+- 시뮬레이션(5절)도 `policy:=` 인자를 받는다.
