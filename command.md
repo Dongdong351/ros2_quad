@@ -49,7 +49,7 @@ ros2 launch quad_bringup bringup.launch.py
 ./scripts/run_localization.sh ~/ros2_quad/maps/3d/office_1222
 ```
 
-- 매번 지도 탐색으로 시작한다. 보통 5~10초, 길면 약 30초 걸린다. `Localized from a map search.`가 나올 때까지 로봇을 움직이지 않는다.
+- 매번 지도 탐색으로 시작한다. 보통 5~10초, 길면 약 35초 걸린다. `Localized from a map search.`가 나올 때까지 로봇을 움직이지 않는다.
 - 맞춤이 나쁘면 틀린 위치를 잡지 않고 멈춘다. 그럴 때는 로봇을 조금 옮기거나 돌려서 다시 켠다.
 - 엎드린 상태에서 켜야 하면 끝에 LiDAR 높이 `0.13`을 붙인다.
 
