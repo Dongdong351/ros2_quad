@@ -43,9 +43,17 @@ sleep 8
 
 cd "$tmp"
 # The --global-* options are the package's settings for a LiDAR mounted near obstacle height.
+# Score gate: a search candidate scores 1 - fitness/gate and must reach 0.6 at start, 0.15 in later recovery. The
+# default gate 6.0 lets nearly anything pass; 0.2 rejects fitness above 0.08 at start and 0.17 in recovery.
+# Map office_1222, 2026-12-22..23: correct matches had fitness 0.009-0.03; a look-alike place 16 m away had 0.27-0.6
+# and was accepted (12-23 21:39, two queries in a row agreed on it).
+# shortcut: 0.2 comes from five starts on one map, re-check on a new site.
+# No saved pose: its check has its own threshold (6.0) that quickstart.py does not expose, and that wrong pose was
+# restored three times in a row. So every start is a global search.
 taskset -c "$SLAM_CPUS" ros2 run lidar_localization_ros2 quickstart.py --map "$map" \
     --profile mid360 --no-rviz --cloud-topic /livox/lidar --imu-topic /livox/imu \
     --lidar-frame livox_frame --imu-frame livox_imu --base-frame base_link --odom-frame glim_map \
     --odom-tf-prediction --no-publish-lidar-tf --sensor-height "$height" \
     --occupancy-inflate-radius-m 0.2 --global-z-min 0.0 --global-max-scan-points 1024 \
-    --global-max-candidates 16 --refine-global-candidates
+    --global-max-candidates 16 --refine-global-candidates \
+    --global-registration-score-gate 0.2 --no-restore-saved-pose

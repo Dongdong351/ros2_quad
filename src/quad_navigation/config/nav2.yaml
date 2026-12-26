@@ -116,10 +116,16 @@ local_costmap:
           max_obstacle_height: 10.0
           obstacle_max_range: 3.0
           raytrace_max_range: 3.5
+          # No cloud for this many seconds: costmap not current, Nav2 stops (camera lost). Measured 5.3 Hz under full
+          # load, 2026-12-23. nav2.launch.py drops this source with depth:=false
+          expected_update_rate: 1.0
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
-        cost_scaling_factor: 4.0
-        inflation_radius: 0.55
+        # Turning in place needs 0.64 m (footprint corner). With 0.55 / 4.0 the paths passed close to obstacles and the
+        # controller stopped 9 times with "collision ahead" (robot, 2026-12-23). Starting values, tune on the robot:
+        # a narrow door may no longer be passable
+        cost_scaling_factor: 2.5
+        inflation_radius: 0.70
       always_send_full_costmap: true
 
 global_costmap:
@@ -162,10 +168,12 @@ global_costmap:
           max_obstacle_height: 10.0
           obstacle_max_range: 3.0
           raytrace_max_range: 3.5
+          expected_update_rate: 1.0
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
-        cost_scaling_factor: 4.0
-        inflation_radius: 0.55
+        # same as the local costmap
+        cost_scaling_factor: 2.5
+        inflation_radius: 0.70
       always_send_full_costmap: true
 
 lifecycle_manager_navigation:

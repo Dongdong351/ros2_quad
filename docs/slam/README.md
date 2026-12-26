@@ -81,7 +81,7 @@ Wi-Fi가 바뀌면 IP도 바뀝니다. `--bind 0.0.0.0`으로 실행하면 IP와
 - **저장된 지도**: `maps/3d/*/map.ply`와 `glim_dump/traj_lidar.txt` 이동 경로(빨간 선). `?map=<map_name>` 주소로 특정 지도를 바로 엽니다.
 - **실시간 SLAM**: `/map_3d` 전역 지도, `/glim_ros/aligned_points_corrected` 현재 스캔(흰색), `/glim_ros/lidar_pose_corrected` 로봇 위치(주황)와 이동 경로. 0.5초마다 갱신하고 `?live` 주소로 바로 엽니다. 전역 지도는 로봇이 움직여 첫 서브맵이 완성된 뒤 나타나며, 그 전에는 현재 스캔만 보입니다. SLAM을 다시 시작하면(자세 출력이 5초 이상 끊기면) 경로와 이전 지도를 지웁니다. "지나간 경로 지우기" 버튼은 그려진 경로와 이동 거리만 지우고 그 자리부터 다시 그립니다(`--goals` 없이도 동작, 로봇에는 아무것도 보내지 않음).
 - **클릭으로 목표 주기**: `./scripts/map_viewer.sh --bind 0.0.0.0 --goals`로 켜면 실시간 화면에 "지도 클릭으로 목표 주기"와 "목표 취소 (정지)"가 나타납니다. 체크한 뒤 지도를 클릭하고 지도 위에 뜨는 "보내기"를 누르면 Nav2 목표로 보냅니다. 테스트 대시보드(`dashboard/`) 2페이지에서도 같은 화면을 씁니다(`tp_bridge.launch.py`가 켜져 있고 제어기가 WALK면 로봇이 걷습니다). 이 옵션을 켜면 페이지에 접속할 수 있는 누구나 로봇을 움직일 수 있으므로 필요할 때만 씁니다.
-- **저장 지도 위치 추정**: `./scripts/run_localization.sh <지도>`를 켜면 같은 실시간 화면에 저장 지도(`/initial_map`)가 뜨고, 로봇 위치·경로·현재 스캔이 그 지도 좌표로 그려집니다. 위치를 찾기 전에는 로봇과 스캔이 나타나지 않습니다.
+- **저장 지도 위치 추정**: `./scripts/run_localization.sh <지도>`를 켜면 같은 실시간 화면에 저장 지도(`/initial_map`)가 뜨고, 로봇 위치·경로·현재 스캔이 그 지도 좌표로 그려집니다. 위치를 찾기 전에는 로봇과 스캔이 나타나지 않습니다. 켤 때마다 지도 전체에서 위치를 새로 찾고(5–10초), 잘 맞지 않으면 틀린 자리를 잡는 대신 거부합니다. 위치를 못 잡으면 로봇을 조금 움직이거나 돌린 뒤 다시 켭니다.
 - 드래그로 회전, 오른쪽 또는 Shift 드래그로 이동, 휠로 확대합니다. 높이별로 색을 칠합니다. 천장 자르기와 원거리 이상점 숨기기(0.5–99.5 백분위 밖 1 m 이상)는 화면에서만 적용되며 지도 파일은 바뀌지 않습니다.
 - 실시간 보기가 비어 있으면 대시보드의 ROS 도메인이 SLAM과 같은지 확인합니다 (`SLAM_ROS_DOMAIN_ID`).
 
@@ -124,7 +124,7 @@ Fixed frame은 `map`이고 `/map_3d`, `/glim_ros/aligned_points_corrected`, `/od
 
 ## 8. Nav2 (실행 중인 SLAM 위에서)
 
-GLIM이 내는 `map→odom→base_link`를 그대로 쓰므로 **SLAM을 끄지 않은 채** Nav2를 올립니다. 저장한 지도를 다시 불러와 위치를 맞추는 기능은 아직 없습니다 (GLIM에 재위치 추정이 없음). 지도 작성과 주행을 한 세션에서 합니다.
+GLIM이 내는 `map→odom→base_link`를 그대로 쓰므로 **SLAM을 끄지 않은 채** Nav2를 올립니다. 이 방법은 지도 작성과 주행을 한 세션에서 합니다. 저장한 지도로 위치를 맞춰 주행하려면 아래의 `run_localization.sh`를 씁니다.
 
 ```bash
 ./scripts/run_mapping.sh map_name:=<이름>   # 터미널 1: SLAM. TP로 걸어 다니며 지도를 만든다
@@ -141,7 +141,7 @@ GLIM이 내는 `map→odom→base_link`를 그대로 쓰므로 **SLAM을 끄지 
 ./scripts/run_nav2.sh                                                        # 터미널 2: "Localized ..." 가 나온 뒤
 ```
 
-위치 추정기가 `map→glim_map`을, GLIM(오도메트리만)이 `glim_map→odom→base_link`를 냅니다. `/map`은 저장 지도에서 만들어집니다. 엎드린 상태에서는 지도 전체 검색이 잘 안 되지만, 직전에 추적하던 자리에서 다시 켜면 저장된 위치로 바로 잡습니다.
+위치 추정기가 `map→glim_map`을, GLIM(오도메트리만)이 `glim_map→odom→base_link`를 냅니다. `/map`은 저장 지도에서 만들어집니다. 엎드린 상태에서는 지도 전체 검색이 잘 안 되므로 세운 뒤에 켭니다. 직전에 저장된 위치는 쓰지 않습니다.
 
 외부 PC의 RViz2에서는 `2D Goal Pose`로 목표를 주고 `/map`, `/plan`, `/global_costmap/costmap`, `/local_costmap/costmap`을 봅니다.
 
@@ -149,14 +149,14 @@ GLIM이 내는 `map→odom→base_link`를 그대로 쓰므로 **SLAM을 끄지 
 |---|---|
 | `grid_map_node.py` | `/map_3d` → `/map`(2D 격자, 0.1 m). 바닥 위 0.15–0.80 m의 점이 장애물. 현재 스캔에서 같은 높이 구간만 뽑아 `/nav/obstacle_points`로 낸다. 전역 지도가 나오기 전(로봇이 움직이기 전)에는 현재 스캔만으로 지도를 만든다 |
 | `quad_camera` `camera.launch.py` | RealSense D435if와 압축 릴레이. 뎁스 장애물과 대시보드 카메라에 필요하다. `ros2 launch quad_camera camera.launch.py` |
-| `depth_obstacles.launch.py` (`depth:=true` 기본) | RealSense 뎁스 `/camera/depth/image_rect_raw` → `image_proc` 축소(0.25배, 160x120, 최근접) → `depth_image_proc` 점군 `/nav/depth/points` → `grid_map_node.py`가 같은 바닥 높이 구간(0.15–0.80 m)만 `/nav/depth_obstacle_points`로. Nav2 장애물 층의 두 번째 입력(3 m까지). 3D 지도에는 넣지 않는다. 카메라가 없으면 아무것도 하지 않는다. 끄기: `./scripts/run_nav2.sh depth:=false` |
+| `depth_obstacles.launch.py` (`depth:=true` 기본) | RealSense 뎁스 `/camera/depth/image_rect_raw` → `image_proc` 축소(0.25배, 160x120, 최근접) → `depth_image_proc` 점군 `/nav/depth/points` → `grid_map_node.py`가 같은 바닥 높이 구간(0.15–0.80 m)만 `/nav/depth_obstacle_points`로. Nav2 장애물 층의 두 번째 입력(3 m까지). 3D 지도에는 넣지 않는다. 뎁스가 1초 넘게 끊기면 Nav2가 멈추므로, 카메라 없이 주행하려면 뎁스를 끈다: `./scripts/run_nav2.sh depth:=false` |
 | Nav2 | NavFn 계획 + Regulated Pure Pursuit 추종(0.25 m/s, 제자리 회전 0.4 rad/s, 후진 없음). 설정은 `quad_navigation/config/nav2.yaml` |
 | `twist_mux` (`quad_bringup` `tp_bridge.launch.py`) | `/cmd_vel_teleop`(TP 앱, 우선순위 100)과 `/cmd_vel_nav`(Nav2, 10) 중 높은 쪽을 `/cmd_vel`로. TP 앱이 보내는 동안 Nav2 명령은 무시된다. `tp_bridge`가 꺼져 있으면 Nav2는 로봇을 움직이지 못한다 |
 
 주의:
 
-- **TP 앱을 켜 둔 채 주행합니다**: TP 조이스틱을 움직이면 즉시 TP가 우선하고 Nav2 명령은 무시됩니다. 조이스틱을 놓으면 0.5초 뒤 Nav2 명령이 다시 적용됩니다. 계속 세워 두려면 목표를 취소하거나 [엎드리기]·STOP 바를 씁니다.
-- **정지 방법**: TP 조이스틱(일시 정지), `nav_goal.sh cancel`, `run_nav2.sh` 터미널에서 Ctrl+C, TP의 [엎드리기]나 STOP 바. Nav2가 죽으면 제어기가 0.5초 뒤 속도를 0으로 봅니다.
+- **대시보드를 켜 둔 채 주행합니다**: 조이스틱을 움직이면 즉시 조이스틱이 우선하고 Nav2 명령은 무시됩니다. 대시보드(`dashboard/`)는 움직이기 시작할 때 Nav2 목표도 취소하므로, 조이스틱을 놓아도 Nav2가 다시 움직이지 않습니다(2026-12-26). 따로 있는 TP 앱은 고치지 않았습니다. TP 앱에서는 조이스틱을 놓으면 0.5초 뒤 Nav2 명령이 다시 적용됩니다.
+- **정지 방법**: 대시보드 STOP 바 터치(STAND로 서고 Nav2 목표 취소), [일어서기], `nav_goal.sh cancel`, `run_nav2.sh` 터미널에서 Ctrl+C. STOP 바를 왼쪽으로 밀면 소프트 정지로 주저앉습니다. Nav2가 죽으면 제어기가 0.5초 뒤 속도를 0으로 봅니다. Wi-Fi가 끊기면 대시보드의 정지는 닿지 않으므로 비상정지 버튼을 든 사람이 로봇 옆에 있어야 합니다.
 - **평평한 바닥 전용**: 계단·경사·바닥보다 낮은 곳(내리막 턱)은 구분하지 못합니다. 0.15 m보다 낮은 물체와 0.80 m보다 높은 물체(책상 상판 등)는 장애물로 보지 않습니다.
 - **뒤쪽은 보이지 않습니다**: LiDAR가 앞을 향해 있어 후진과 무시야 복구 동작(spin, backup)은 뺐습니다. 막히면 costmap을 지우고 기다립니다.
 - Nav2는 SLAM의 `/odom`이 나올 때까지 기다렸다가 시작합니다. Nav2 프로세스도 CPU 5–7에서만 실행됩니다.

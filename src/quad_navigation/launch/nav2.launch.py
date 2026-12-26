@@ -6,18 +6,22 @@ priority than the TP app, so the TP app always wins. Without tp_bridge running, 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch.substitutions import IfElseSubstitution, LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
+from nav2_common.launch import RewrittenYaml
 
 
 def generate_launch_description():
     config = lambda name: PathJoinSubstitution([FindPackageShare("quad_navigation"), "config", name])  # noqa: E731
     sim = {"use_sim_time": ParameterValue(LaunchConfiguration("use_sim_time"), value_type=bool)}
+    # depth:=false drops the depth source from both costmaps: its expected_update_rate would keep Nav2 stopped
+    params = RewrittenYaml(config("nav2.yaml"), {
+        "observation_sources": IfElseSubstitution(LaunchConfiguration("depth"), "scan depth", "scan")})
     nav2 = lambda package, executable, extra=None: Node(  # noqa: E731
         package=package, executable=executable, output="screen",
-        parameters=[config("nav2.yaml"), sim, extra or {}], remappings=[("cmd_vel", "/cmd_vel_nav")])
+        parameters=[params, sim, extra or {}], remappings=[("cmd_vel", "/cmd_vel_nav")])
     return LaunchDescription([
         DeclareLaunchArgument("use_sim_time", default_value="false"),
         DeclareLaunchArgument("depth", default_value="true", description="RealSense depth as a second obstacle source"),

@@ -9,7 +9,7 @@
 바닥 높이는 1 m 타일마다 따로 잡는다(지도가 멀리서 5~15 cm 기울어 전역 상수 하나로는 먼 바닥이 장애물로 찍힌다).
 
 저장 지도 위치 추정(scripts/run_localization.sh) 중에는 /map_3d 대신 위치 추정기가 불러온 /initial_map을 쓰고,
-GLIM 자체 좌표(glim_map)로 나오는 스캔을 TF로 map 좌표로 옮긴 뒤 같은 처리를 한다.
+GLIM 오도메트리 좌표(odom)로 나오는 스캔을 TF로 map 좌표로 옮긴 뒤 같은 처리를 한다.
 
   grid_map_node.py                      ROS 노드로 실행
   grid_map_node.py --ply map.ply out.png   저장된 지도를 격자 그림으로 (ROS 없이)
@@ -167,6 +167,8 @@ def run_node():
             return msg.header, p[np.isfinite(p).all(axis=1)]
 
         def on_scan(self, msg):
+            # GLIM은 map이라고 표시하지만 점은 odom 좌표다. 루프 닫힘 보정은 TF(map→odom)에만 있다
+            msg.header.frame_id = "odom"
             header, p = self.in_map(msg)
             if p is None or len(p) < 100:
                 return
