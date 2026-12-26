@@ -10,13 +10,16 @@
 
 저장 지도 위치 추정(scripts/run_localization.sh) 중에는 /map_3d 대신 위치 추정기가 불러온 /initial_map을 쓰고,
 GLIM 오도메트리 좌표(odom)로 나오는 스캔을 TF로 map 좌표로 옮긴 뒤 같은 처리를 한다.
+apply_map_changes:=true면 map_change_node.py가 알린 변화(/quad_map_changes/removed, added)를 /map에 반영한다.
 
   grid_map_node.py                      ROS 노드로 실행
   grid_map_node.py --ply map.ply out.png   저장된 지도를 격자 그림으로 (ROS 없이)
   grid_map_node.py --self-test
 """
+import runpy
 import sys
 import time
+from pathlib import Path
 
 import numpy as np
 
@@ -26,6 +29,9 @@ BAND = (0.15, 0.80)  # m, 바닥 위 이 구간의 점이 장애물. 로봇 키(
 FLOOR_TOL = 0.08     # m, 바닥 점으로 보는 두께
 MIN_TILE_POINTS = 20
 MIN_PERIOD = 0.2     # s, 입력마다 초당 5번까지만 처리. Nav2 지역 costmap이 5 Hz로 갱신하며 최신 관측만 쓴다(nav2.yaml)
+CHANGE_VOXEL = 0.2   # m, map_change_node.py의 VOXEL과 같아야 한다 (self-test가 확인한다)
+CHANGE_FLOOR = 0.2   # m, map_change_node.py의 FLOOR_H와 같아야 한다. 감지는 이 높이까지를 바닥으로 보아 없어졌다고 알리지 않는다
+CHANGE_PERIOD = 5.0  # s, 변화를 반영한 /map은 이보다 자주 내지 않는다
 
 
 def due(next_due, now):
@@ -57,8 +63,8 @@ def _tile_key(xy):
     return t[:, 0] * 1_000_003 + t[:, 1]
 
 
-def classify(p, floor):
-    """점마다 (장애물 여부, 바닥 여부)."""
+def _height(p, floor):
+    """점마다 바닥 위 높이."""
     base, tiles, tile_z = floor
     z0 = np.full(len(p), base)
     if len(tiles):
@@ -66,7 +72,12 @@ def classify(p, floor):
         i = np.clip(np.searchsorted(tiles, key), 0, len(tiles) - 1)
         hit = tiles[i] == key
         z0[hit] = tile_z[i[hit]]
-    h = p[:, 2] - z0
+    return p[:, 2] - z0
+
+
+def classify(p, floor):
+    """점마다 (장애물 여부, 바닥 여부)."""
+    h = _height(p, floor)
     return (h > BAND[0]) & (h < BAND[1]), np.abs(h) <= FLOOR_TOL
 
 
@@ -80,15 +91,25 @@ def to_grid(p, floor):
     shape = tuple(np.ceil((hi - lo) / RES).astype(int)[::-1] + 1)
     grid = np.full(shape, -1, dtype=np.int8)
     for mask, value in ((ground, 0), (obstacle, 100)):  # 장애물을 나중에 써서 바닥을 덮는다
-        cell = np.floor((p[mask, :2] - lo) / RES).astype(int)
-        cell = cell[((cell >= 0) & (cell < shape[::-1])).all(axis=1)]
-        grid[cell[:, 1], cell[:, 0]] = value
+        cell = _flat_cell(p[mask, :2], lo, shape)
+        grid.ravel()[cell[cell >= 0]] = value
     occupied = grid == 100
     # 홀로 떨어진 장애물 칸(지도 작성 중 지나간 사람, 반사 잡음)은 지운다. 실제 장애물은 실시간 스캔 층이 다시 찍는다
     grid[occupied & (_count3x3(occupied) < 2)] = 0
     # 지도 점 간격(0.2 m)이 칸보다 넓어 바닥에 구멍이 난다: 바닥 칸 옆의 미확인 칸은 빈 공간으로 메운다
-    grid[(grid == -1) & (_count3x3(grid == 0) >= 2)] = 0
+    _fill_floor_holes(grid)
     return grid, lo
+
+
+def _fill_floor_holes(grid):
+    grid[(grid == -1) & (_count3x3(grid == 0) >= 2)] = 0
+
+
+def _flat_cell(xy, lo, shape):
+    """점마다 격자를 한 줄로 폈을 때의 칸 번호. 격자 밖은 -1."""
+    cell = np.floor((xy - lo) / RES).astype(int)
+    inside = ((cell >= 0) & (cell < shape[::-1])).all(axis=1)
+    return np.where(inside, cell[:, 1] * shape[1] + cell[:, 0], -1)
 
 
 def _count3x3(mask):
@@ -96,6 +117,50 @@ def _count3x3(mask):
     padded = np.pad(mask.astype(np.int16), 1)
     h, w = mask.shape
     return sum(padded[dy:dy + h, dx:dx + w] for dy in range(3) for dx in range(3))
+
+
+def _voxel_key(p):
+    v = np.floor(p / CHANGE_VOXEL).astype(np.int64)
+    return (v[:, 0] * (1 << 21) + v[:, 1]) * (1 << 21) + v[:, 2]
+
+
+class ChangeLayer:
+    """고정된 기준 지도 위에 변화를 얹은 격자. 기준 지도는 읽기만 하고, 격자의 크기와 원점은 늘 기준 격자와 같다."""
+
+    def __init__(self, p, floor):
+        self.floor = floor
+        self.reference, self.lo = to_grid(p, floor)
+        shape = self.reference.shape
+        obstacle, ground = classify(p, floor)
+        cell = _flat_cell(p[:, :2], self.lo, shape)
+        kept = self.reference.ravel()[cell] == 100
+        self.free = np.zeros(shape, dtype=bool)  # 물건이 없으면 빈 공간인 칸: 바닥이 보였거나 홀로 떨어져 지운 칸
+        self.free.ravel()[cell[(cell >= 0) & (ground | (obstacle & ~kept))]] = True
+        used = obstacle & kept & (cell >= 0)
+        # 0.15~0.20 m 점은 감지가 판단하지 못한다: 같은 칸에 더 높은 점이 있으면 그 점만 보고, 없으면 자기 복셀을 따른다
+        judged = used & (_height(p, floor) > CHANGE_FLOOR)
+        has_judged = np.zeros(shape, dtype=bool)
+        has_judged.ravel()[cell[judged]] = True
+        used = judged | (used & ~has_judged.ravel()[cell])
+        # 같은 칸, 같은 복셀의 점은 하나면 된다
+        self.key, self.cell = np.unique(np.c_[_voxel_key(p[used]), cell[used]], axis=0).T
+
+    def apply(self, removed, added):
+        """기준 지도 - removed 복셀 안의 장애물 점 + added 복셀. 둘 다 복셀 중심 (n, 3)."""
+        shape = self.reference.shape
+        # self.cell의 점이 하나라도 남은 칸은 장애물이다. 이웃이 치워져 홀로 남아도 지우지 않는다(가는 다리일 수 있다)
+        occupied = np.zeros(shape, dtype=bool)
+        occupied.ravel()[self.cell[~np.isin(self.key, _voxel_key(removed))]] = True
+        # 치운 자리도 바닥이 보였던 칸과 그 옆 칸만 빈 공간이 되고, 나머지는 미확인이다
+        grid = np.where(occupied, 100, np.where(self.free, 0, -1)).astype(np.int8)
+        _fill_floor_holes(grid)
+        in_band, _ = classify(added, self.floor)
+        # 복셀이 걸치는 칸을 모두 칠한다. 세 점의 간격이 칸보다 좁아 빠지는 칸이 없다
+        side = np.array([-1, 0, 1]) * (CHANGE_VOXEL / 2 - 0.001)
+        spread = np.array([(dx, dy) for dx in side for dy in side])
+        cell = _flat_cell((added[in_band, None, :2] + spread).reshape(-1, 2), self.lo, shape)
+        grid.ravel()[cell[cell >= 0]] = 100
+        return grid
 
 
 def read_ply(path):
@@ -138,7 +203,94 @@ def self_test():
         assert done[0] == 0 and abs(hz - min(rate, 5)) <= 0.3 and hz <= 5.5, (rate, hz)
         assert rate not in (10, 15) or abs(len(done) - 50) <= 1, (rate, len(done))
         print(f"{rate} Hz input: {len(done)} of {n} processed in 10 s")
+    change_self_test(rng)
     print("self-test ok")
+
+
+def change_self_test(rng):
+    detector = runpy.run_path(str(Path(__file__).with_name("map_change_node.py")))
+    assert (CHANGE_VOXEL, CHANGE_FLOOR) == (detector["VOXEL"], detector["FLOOR_H"])
+    z0 = -0.41
+    box_a, box_b = ((-3.5, -1.5), (-2.5, -0.5)), ((2.5, 1.5), (3.5, 2.5))  # 1 m 상자, 높이 0.9 m
+
+    def inside(xy, box, margin=0.0):
+        return ((xy > np.array(box[0]) - margin) & (xy < np.array(box[1]) + margin)).all(axis=1)
+
+    def solid(box, n, height, bottom=0.1):
+        return rng.uniform([*box[0], z0 + bottom], [*box[1], z0 + height], (n, 3))
+
+    ground = np.c_[rng.uniform([-8, -5], [8, 5], (100000, 2)), z0 + rng.normal(0, 0.01, 100000)]
+    ground = ground[~inside(ground, (box_a[0] + (-9,), box_a[1] + (9,)))
+                    & ~inside(ground, (box_b[0] + (-9,), box_b[1] + (9,)))]  # 상자 밑의 바닥은 본 적이 없다
+    walls = np.concatenate([solid(((x, -5.0), (x + 0.05, 5.0)), 8000, 2.0) for x in (-8.0, 8.0)])
+    in_a, in_b = solid(box_a, 4000, 0.9), solid(box_b, 4000, 0.9)
+    box_g, box_h = ((-3.5, 1.5), (-2.5, 2.5)), ((3.6, 1.5), (4.6, 2.5))  # h: 상자 B 바로 옆의 낮은 턱
+    g_low, g_high = solid(box_g, 1000, 0.185, 0.16), solid(box_g, 4000, 0.9, 0.22)
+    sill = solid(box_h, 1000, 0.18, 0.16)
+    box_i, box_rim = ((-0.5, -3.5), (0.5, -2.5)), ((-0.6, -3.5), (-0.5, -2.5))  # 테두리는 상자와 같은 복셀, 다른 칸
+    in_i = np.concatenate([solid(box_i, 2000, 0.208, 0.205), solid(box_i, 4000, 0.9, 0.22)])
+    rim = solid(box_rim, 1000, 0.19, 0.16)
+    p = np.concatenate([ground, walls, in_a, in_b, g_low, g_high, sill, in_i, rim])
+    before, floor, none = p.copy(), fit_floor(p), np.empty((0, 3))
+    layer = ChangeLayer(p, floor)
+    reference, lo = to_grid(p, floor)
+    y, x = np.indices(reference.shape)
+    centers = np.c_[x.ravel(), y.ravel()] * RES + lo + RES / 2
+
+    def area(box, margin):
+        return inside(centers, box, margin).reshape(reference.shape)
+
+    def voxels(q):
+        return (np.unique(np.floor(q / CHANGE_VOXEL), axis=0) + 0.5) * CHANGE_VOXEL
+
+    same = layer.apply(none, none)  # (a)
+    assert np.array_equal(same, reference) and np.array_equal(layer.lo, lo) and same.dtype == reference.dtype
+    assert (reference[area(box_a, -0.1)] == 100).all() and (reference[area(box_b, -0.1)] == 100).all()
+
+    gone = layer.apply(voxels(in_a), none)  # (b)
+    around = area(box_a, 0.2)
+    assert gone.shape == reference.shape and np.array_equal(gone[~around], reference[~around])
+    assert not (gone[around] == 100).any()
+    assert (gone[area(box_a, -0.2)] == -1).all(), "a floor that was never seen must stay unknown"
+
+    top = voxels(in_a[in_a[:, 2] > 0.0])  # (c) 바닥 위 0.41 m보다 높은 곳만 치움
+    assert (layer.apply(top, none)[area(box_a, -0.1)] == 100).all()
+
+    box_c = np.array([[x, y, z] for x in (-0.3, -0.1) for y in (0.1, 0.3) for z in (-0.3, -0.1)])  # (d)
+    new = layer.apply(none, box_c)
+    around = area(((-0.4, 0.0), (0.0, 0.4)), 0.1)
+    assert (new[area(((-0.4, 0.0), (0.0, 0.4)), 0.0)] == 100).all() and np.array_equal(new[~around], same[~around])
+    assert (layer.apply(none, box_c[-1:]) == 100).sum() >= (same == 100).sum() + 4, "one voxel must not vanish"
+    assert np.array_equal(layer.apply(none, np.array([[-0.3, 0.1, 3.0], [500.0, 0.1, -0.1]])), same)
+
+    assert not np.isin(_voxel_key(g_low), _voxel_key(g_high)).any()  # (g) 낮은 점의 복셀은 없어졌다고 알려지지 않는다
+    around = area(box_g, 0.2)
+    assert (reference[area(box_g, -0.1)] == 100).all() and not (layer.apply(voxels(g_high), none)[around] == 100).any()
+    without_b = layer.apply(voxels(in_b), none)  # (h) 옆 물건만 치우면 낮은 턱은 남는다
+    assert (without_b[area(box_h, 0.0)] == 100).all() and not (without_b[area(box_b, -0.1)] == 100).any()
+
+    cell_i, cell_rim = (_flat_cell(q[:, :2], lo, reference.shape) for q in (in_i, rim))  # (i)
+    rim_only = np.setdiff1d(cell_rim, cell_i)
+    assert len(rim_only) >= 5 and (reference.ravel()[rim_only] == 100).all()
+    assert not (layer.apply(voxels(in_i), none)[area(box_i, 0.3)] == 100).any(), "the rim goes with its box"
+
+    assert np.array_equal(layer.apply(none, none), reference) and np.array_equal(p, before)  # (e)
+
+    big = np.concatenate([np.c_[rng.uniform([-20, -15], [20, 15], (800000, 2)), z0 + rng.normal(0, 0.01, 800000)],
+                          *(solid((c, c + 1.0), 10000, 1.0) for c in rng.uniform([-19, -14], [18, 13], (40, 2)))])
+    floor = fit_floor(big)  # (f)
+    start = time.perf_counter()
+    layer = ChangeLayer(big, floor)
+    print(f"change layer: {len(big)} map points, set up once in {time.perf_counter() - start:.2f} s")
+    removed = rng.permutation(voxels(big[classify(big, floor)[0]]))[:300]
+    added = np.floor(rng.uniform([-19, -14, z0 + 0.3], [19, 14, 0.2], (50, 3)) / 0.2) * 0.2 + 0.1
+    took = []
+    for _ in range(5):
+        start = time.perf_counter()
+        layer.apply(removed, added)
+        took.append((time.perf_counter() - start) * 1000)
+    print(f"one update, {layer.reference.shape[1]}x{layer.reference.shape[0]} cells, {len(removed)} removed and "
+          f"{len(added)} added voxels: median {np.median(took):.0f} ms, max {max(took):.0f} ms")
 
 
 def run_node():
@@ -168,17 +320,64 @@ def run_node():
             self.tf = Buffer()
             self.tf_listener = TransformListener(self.tf, self)
             self.create_subscription(PointCloud2, "/map_3d", self.on_map, latched)
-            self.create_subscription(PointCloud2, "/initial_map", self.on_map, latched)
+            self.create_subscription(PointCloud2, "/initial_map", self.on_saved_map, latched)
             self.create_subscription(PointCloud2, "/glim_ros/aligned_points_corrected", self.on_scan,
                                      qos_profile_sensor_data)
             self.create_subscription(PointCloud2, "/nav/depth/points", self.on_depth, qos_profile_sensor_data)
+            self.apply_changes = self.declare_parameter("apply_map_changes", False).value
+            self.layer = None  # 저장 지도와 변화를 합친 격자 (ChangeLayer)
+            if self.apply_changes:
+                self.changes = {"removed": np.empty((0, 3)), "added": np.empty((0, 3))}
+                self.changed = False  # 아직 /map에 반영하지 않은 메시지가 있다
+                for name in self.changes:
+                    self.create_subscription(PointCloud2, f"/quad_map_changes/{name}",
+                                             lambda msg, name=name: self.on_change(name, msg), latched)
+                self.change_timer = self.create_timer(CHANGE_PERIOD, self.update_map)
 
         def on_map(self, msg):
             p = xyz(msg)
             p = p[np.isfinite(p).all(axis=1)]
             if len(p) >= 1000:
                 self.floor = fit_floor(p)
-                self.publish_map(p, self.floor, msg.header, "global map")
+                self.layer = None
+                self.publish_map(*to_grid(p, self.floor), self.floor, msg.header, "global map")
+
+        def on_saved_map(self, msg):
+            if not self.apply_changes:
+                self.on_map(msg)
+                return
+            p = xyz(msg)
+            p = p[np.isfinite(p).all(axis=1)]
+            if len(p) < 1000:
+                return
+            if self.layer is not None:  # 지도가 새로 오면 옛 지도에 대한 변화는 버린다
+                self.changes = {name: np.empty((0, 3)) for name in self.changes}
+            self.floor = fit_floor(p)
+            self.layer = ChangeLayer(p, self.floor)
+            self.map_header, self.last_grid = msg.header, None
+            self.changed = True
+            self.update_map()  # 지도보다 먼저 온 변화도 여기서 반영된다
+            self.change_timer.reset()
+
+        def on_change(self, name, msg):
+            p = xyz(msg)
+            self.changes[name] = p[np.isfinite(p).all(axis=1)]
+            self.changed = True
+
+        def update_map(self):
+            """변화를 반영한 격자가 마지막으로 낸 것과 다를 때만 /map을 낸다. 변화 토픽이 끊기면 마지막 상태로 둔다."""
+            if self.layer is None or not self.changed:
+                return
+            self.changed = False
+            grid = self.layer.apply(self.changes["removed"], self.changes["added"])
+            if self.last_grid is not None and np.array_equal(grid, self.last_grid):
+                return
+            before = (self.layer.reference if self.last_grid is None else self.last_grid) == 100
+            self.last_grid = grid
+            self.map_header.stamp = self.get_clock().now().to_msg()
+            self.publish_map(grid, self.layer.lo, self.floor, self.map_header,
+                             f"saved map with changes ({(before & (grid != 100)).sum()} cells no longer occupied, "
+                             f"{(~before & (grid == 100)).sum()} newly occupied)")
 
         def in_map(self, msg):
             """(map 좌표 헤더, 유한한 점). 바닥 높이는 map 좌표로 잡혀 있다. 위치를 아직 못 찾았으면 (None, None)."""
@@ -207,7 +406,7 @@ def run_node():
                 # 바닥과 지도를 잡아, 서 있는 상태에서도 Nav2가 계획을 세울 수 있게 한다 (2초마다 갱신).
                 floor = fit_floor(p)
                 if self.scans % 10 == 0:
-                    self.publish_map(p, floor, header, "current scan only")
+                    self.publish_map(*to_grid(p, floor), floor, header, "current scan only")
                 self.scans += 1
             self.scan_floor = floor
             obstacle, _ = classify(p, floor)
@@ -224,8 +423,7 @@ def run_node():
             obstacle, _ = classify(p, self.scan_floor)
             self.depth_pub.publish(point_cloud2.create_cloud_xyz32(header, p[obstacle].astype(np.float32)))
 
-        def publish_map(self, p, floor, header, source):
-            grid, lo = to_grid(p, floor)
+        def publish_map(self, grid, lo, floor, header, source):
             out = OccupancyGrid()
             out.header = header
             out.info.resolution = RES

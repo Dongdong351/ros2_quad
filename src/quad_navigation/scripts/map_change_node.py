@@ -6,7 +6,7 @@
     → /quad_map_changes/added   (지도에 없는데 한자리에 오래 있는 칸)
 
 위치 추정기가 /alignment_status로 위치가 맞다고 한 동안의 스캔만 쓴다. 틀린 위치로는 변경을 만들지 않는다.
-저장 지도, 위치 추정, Nav2에는 아무 영향도 주지 않는다. 지도 작성 모드에는 /initial_map이 없어 아무것도 하지 않는다.
+이 노드는 저장 지도, 위치 추정, Nav2를 바꾸지 않는다(apply_map_changes:=true면 grid_map_node.py가 /map에 반영한다). 지도 작성 모드에는 /initial_map이 없어 아무것도 하지 않는다.
 바닥은 양쪽 모두에서 뺀다: 바닥은 치워지지 않고, 바닥 점을 가까운 물체로 치면 치운 물건의 아랫부분이 남는다.
 
   map_change_node.py              ROS 노드로 실행

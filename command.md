@@ -68,6 +68,7 @@ ros2 launch quad_bringup bringup.launch.py
 - 막히면 지도 화면 제목 줄에 `위치 추정 이상: Nav2 정지 중`이 나온다. 조이스틱은 그대로 된다.
 - 위치 추정이 2초 동안 정상이면 **스스로 다시 걷는다**. 원하지 않으면 목표를 취소한다.
 - 위치를 잃고 멈추기까지 5초가 걸린다(0.4 m/s면 약 2 m).
+- 저장 지도와 달라진 곳을 주행 지도(`/map`)에도 반영: `./scripts/run_nav2.sh map_changes:=true apply_map_changes:=true`. 되돌리려면 옵션 없이 다시 켠다. 실기 확인 전.
 - 게이트 없이 켜기: `./scripts/run_nav2.sh safety_gate:=false`. 지도 작성 중에는 자동으로 꺼진다(`safety gate: OFF`).
 
 ## 4. 지도 화면과 목표

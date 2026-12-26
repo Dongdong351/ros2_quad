@@ -30,6 +30,8 @@ def generate_launch_description():
         DeclareLaunchArgument("depth", default_value="true", description="RealSense depth as a second obstacle source"),
         DeclareLaunchArgument("map_changes", default_value="false",
                               description="report differences from the saved map (detection only, no effect on Nav2)"),
+        DeclareLaunchArgument("apply_map_changes", default_value="false",
+                              description="put the reported differences into /map; needs map_changes:=true"),
         DeclareLaunchArgument("safety_gate", default_value="false",
                               description="stop Nav2's velocity while saved-map localization is unhealthy or absent"),
         IncludeLaunchDescription(
@@ -41,7 +43,8 @@ def generate_launch_description():
             launch_arguments={"cmd_vel_in": "/quad_cmd_vel_nav_raw", "cmd_vel_out": "/cmd_vel_nav", "stamped": "false",
                               "use_sim_time": LaunchConfiguration("use_sim_time")}.items(),
             condition=IfCondition(LaunchConfiguration("safety_gate"))),
-        Node(package="quad_navigation", executable="grid_map_node.py", output="screen", parameters=[sim]),
+        Node(package="quad_navigation", executable="grid_map_node.py", output="screen", parameters=[
+            sim, {"apply_map_changes": ParameterValue(LaunchConfiguration("apply_map_changes"), value_type=bool)}]),
         Node(package="quad_navigation", executable="map_change_node.py", output="screen", parameters=[sim],
              condition=IfCondition(LaunchConfiguration("map_changes"))),
         nav2("nav2_controller", "controller_server"),
