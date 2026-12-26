@@ -43,7 +43,9 @@ ASSETS = {
     "/viewer.js": ("viewer.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
 }
-LIVE_TOPICS = {"map": "/map_3d", "scan": "/glim_ros/aligned_points_corrected", "pose": "/glim_ros/lidar_pose_corrected"}
+LIVE_TOPICS = {"map": "/map_3d", "scan": "/glim_ros/aligned_points_corrected", "pose": "/glim_ros/lidar_pose_corrected",
+               # Differences from the saved map (map_change_node.py, only with map_changes:=true), map frame.
+               "removed": "/quad_map_changes/removed", "added": "/quad_map_changes/added"}
 # Localizing on a saved map (scripts/run_localization.sh): the localizer publishes the map it loaded and
 # where GLIM's own frame sits in it, so GLIM's pose and scan are moved into the map frame before drawing.
 LOCALIZATION_MAP_TOPIC, LOCAL_FRAME = "/initial_map", "glim_map"
@@ -162,6 +164,7 @@ class LiveMap:
         self.local = None  # (received, R, t): LOCAL_FRAME in the map frame, from the localizer
         self.status = None  # latest label; published only when it changes
         self.status_alive = lambda: True  # False once the localizer is gone, so its last label is not shown
+        self.changes_alive = lambda: True  # False once map_change_node is gone, so its last result is not shown
         self.plan = None  # (received, [[x, y], ...])
         self.nav_cmd = None  # (received, {"x", "y", "yaw"}): m/s, m/s, rad/s
         self.send_goal = None  # set only when started with --goals
@@ -276,6 +279,7 @@ class LiveMap:
     def state(self):
         can_set_pose = self.set_pose is not None and self.status_alive()
         extent = self.map_extent() if can_set_pose else None
+        changes_alive = self.changes_alive()
         now = time.monotonic()
         with self.lock:
             clouds = {
@@ -301,6 +305,8 @@ class LiveMap:
             "floor_z": extent and extent[2], "domain": os.environ.get("ROS_DOMAIN_ID", "0"),
             "topics": dict(LIVE_TOPICS, map=LOCALIZATION_MAP_TOPIC) if localizing else LIVE_TOPICS,
             "map": clouds.get("map"), "scan": clouds.get("scan"), "pose": pose, "path_m": round(path_m, 2),
+            "removed": clouds.get("removed") if changes_alive else None,
+            "added": clouds.get("added") if changes_alive else None,
             "rate_hz": round((len(recent) - 1) / (recent[-1] - recent[0]), 1) if len(recent) > 1 else 0.0,
             "path": sampled, "localization": status, "plan": plan[:: max(1, len(plan) // 500)],
             "plan_m": round(sum(math.dist(a, b) for a, b in zip(plan, plan[1:])), 2),
@@ -331,6 +337,9 @@ def start_live(goals, set_pose, base_height):
     latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
     node.create_subscription(PointCloud2, LIVE_TOPICS["map"], partial(live.on_cloud, "map"), latched)
     node.create_subscription(PointCloud2, LOCALIZATION_MAP_TOPIC, partial(live.on_cloud, "map", saved=True), latched)
+    for name in ("removed", "added"):
+        node.create_subscription(PointCloud2, LIVE_TOPICS[name], partial(live.on_cloud, name), latched)
+    live.changes_alive = lambda: node.count_publishers(LIVE_TOPICS["removed"]) > 0
     node.create_subscription(TFMessage, "/tf", live.on_tf, qos_profile_sensor_data)
     node.create_subscription(String, STATUS_TOPIC, live.on_status, latched)
     live.status_alive = lambda: node.count_publishers(STATUS_TOPIC) > 0
@@ -429,7 +438,7 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == "/api/live":
                 live = self.live
                 self.json_response(live.state() if isinstance(live, LiveMap) else {"available": False, "reason": live})
-            elif kind == "live" and name in ("map", "scan") and isinstance(self.live, LiveMap):
+            elif kind == "live" and name in ("map", "scan", "removed", "added") and isinstance(self.live, LiveMap):
                 xyz = self.live.points(name)
                 if xyz is None:
                     self.send_error(404)
@@ -546,11 +555,25 @@ def self_test():
     assert state["path"] == [[5, 0, 0]] and state["path_m"] == 0, state
     live.on_pose(pose(6.0))
     assert live.state()["path_m"] == 1.0
+    # Differences from the saved map: in the map frame, so drawn although the localizer has not found the robot.
+    assert state["removed"] is None and state["added"] is None and live.points("removed") is None, state
+    live.on_cloud("removed", cloud([[1, 1, 6], [1, 2, 6]]))
+    live.on_cloud("added", cloud([]))  # no changes: a normal message
+    state = live.state()
+    assert state["removed"]["points"] == 2 and state["added"]["points"] == 0, state
+    assert live.points("removed").tolist() == [[1, 1, 6], [1, 2, 6]] and live.points("added").shape == (0, 3)
+    old_version = state["removed"]["version"]
+    live.on_cloud("removed", cloud([[3, 3, 6]]))
+    changes = live.state()["removed"]
+    assert changes["version"] > old_version and changes["points"] == 1 and live.points("removed").tolist() == [[3, 3, 6]]
     live.pose = (live.pose[0] - 6.0, live.pose[1])  # pretend GLIM restarted after a 6 s gap
     live.clouds["map"] = (live.pose[0] - 1.0, *live.clouds["map"][1:])
     live.on_pose(pose(9.0))
     state = live.state()
     assert state["path"] == [[9, 0, 0]] and state["path_m"] == 0 and state["map"] is None, state
+    assert state["removed"]["version"] == changes["version"] and state["added"], state  # a gap does not drop these
+    live.changes_alive = lambda: False  # map_change_node stopped
+    assert live.state()["removed"] is None and live.state()["added"] is None
 
     # Localizing: GLIM's frame is turned 90 degrees left and shifted 1 m along x in the saved map.
     live.on_pose(pose(5.0, LOCAL_FRAME))
@@ -639,6 +662,20 @@ def self_test():
             status = connection.getresponse().status
             connection.close()
             return status
+
+        def get(path):
+            connection = HTTPConnection(*server.server_address, timeout=5)
+            connection.request("GET", path)
+            reply = connection.getresponse()
+            answer = reply.status, reply.read()
+            connection.close()
+            return answer
+
+        assert get("/api/live/removed")[0] == 404
+        live.on_cloud("removed", cloud([]))
+        live.on_cloud("added", cloud([[1, 2, 3]]))
+        assert get("/api/live/removed") == (200, b"")
+        assert get("/api/live/added") == (200, np.array([1, 2, 3], "<f4").tobytes())
 
         good, ours = b'{"x": 90, "y": 90, "yaw": 1}', {"X-Map-Viewer": "1"}
         assert post(good, ours) == 403 and not live.state()["set_pose"]  # started without --set-pose

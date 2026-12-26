@@ -5,6 +5,7 @@ let mode = "saved";
 let maps = [];
 let cloud = null; // map points: { key, count, zLow, zHigh, zTop, boxLow, boxHigh, center, span }
 let scan = null; // live scan: { count, stats }
+let changes = {}; // live: differences from the saved map, removed and added: { version, count }
 let path = null; // { key, count }
 let robot = null; // live [x, y, z]
 let plan = 0; // live: number of points in the path Nav2 is following
@@ -54,8 +55,8 @@ const program = (() => {
 const uniform = (name) => gl.getUniformLocation(program, name);
 const position = gl.getAttribLocation(program, "position");
 gl.enableVertexAttribArray(position);
-const buffers = { cloud: gl.createBuffer(), scan: gl.createBuffer(), path: gl.createBuffer(), robot: gl.createBuffer(), plan: gl.createBuffer(), aim: gl.createBuffer(), pose: gl.createBuffer() };
-const COLORS = { path: [1, 0.42, 0.42], scan: [0.93, 0.95, 0.97], robot: [0.96, 0.69, 0.49], plan: [0.35, 0.9, 0.5], aim: [1, 0.85, 0.3], pose: [1, 0.36, 0.78] };
+const buffers = { cloud: gl.createBuffer(), scan: gl.createBuffer(), removed: gl.createBuffer(), added: gl.createBuffer(), path: gl.createBuffer(), robot: gl.createBuffer(), plan: gl.createBuffer(), aim: gl.createBuffer(), pose: gl.createBuffer() };
+const COLORS = { path: [1, 0.42, 0.42], scan: [0.93, 0.95, 0.97], removed: [1, 0.12, 0.12], added: [0.1, 0.85, 0.2], robot: [0.96, 0.69, 0.49], plan: [0.35, 0.9, 0.5], aim: [1, 0.85, 0.3], pose: [1, 0.36, 0.78] };
 
 function multiply(a, b) {
   const out = new Float32Array(16);
@@ -140,6 +141,13 @@ function draw() {
   if (cloud) drawBuffer("cloud", gl.POINTS, cloud.count);
   if (mode === "live" && scan && el("show-scan").checked) {
     drawBuffer("scan", gl.POINTS, scan.count, { color: COLORS.scan, size: pointSize });
+  }
+  if (mode === "live" && el("show-changes").checked) {
+    // About the 0.2 m of a voxel at the view centre, but never smaller than a readable dot.
+    const size = Math.max(6 * ratio, 0.2 * height / (2 * FOV_TAN * camera.distance));
+    gl.disable(gl.DEPTH_TEST); // removed voxels lie inside the map points of the old object: keep those from hiding them
+    for (const [name, { count }] of Object.entries(changes)) if (count) drawBuffer(name, gl.POINTS, count, { color: COLORS[name], size });
+    gl.enable(gl.DEPTH_TEST);
   }
   if (path?.count > 1 && el("show-path").checked) {
     drawBuffer("path", gl.LINE_STRIP, path.count, { color: COLORS.path, clipped: false });
@@ -326,6 +334,15 @@ async function pollLive() {
       gl.bufferData(gl.ARRAY_BUFFER, xyz, gl.DYNAMIC_DRAW);
       scan = xyz.length ? { count: xyz.length / 3, stats: scan?.stats || describe(xyz) } : null;
     }
+    for (const name of ["removed", "added"]) {
+      if (!state[name]) delete changes[name]; // map_change_node is not running
+      else if (el("show-changes").checked && state[name].version !== changes[name]?.version) {
+        const xyz = new Float32Array(await (await fetch(`/api/live/${name}`)).arrayBuffer());
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffers[name]);
+        gl.bufferData(gl.ARRAY_BUFFER, xyz, gl.DYNAMIC_DRAW);
+        changes[name] = { version: state[name].version, count: xyz.length / 3 };
+      }
+    }
     setPath("live", state.path);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffers.plan);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(state.plan.flat()), gl.DYNAMIC_DRAW);
@@ -396,6 +413,9 @@ function showLive(state) {
   el("live-points").textContent = state.map ? state.map.points.toLocaleString() : "—";
   el("live-map-age").textContent = state.map ? `${state.map.age.toFixed(0)} s 전` : "—";
   el("live-path").textContent = `${state.path_m.toFixed(2)} m`;
+  const cells = (layer) => `${(layer?.points ?? 0).toLocaleString()}칸`;
+  el("live-changes").textContent = state.removed || state.added
+    ? `없어짐 ${cells(state.removed)} · 새로 생김 ${cells(state.added)}` : "감지 꺼짐";
   el("live-localization").textContent = state.localization || "—";
   document.querySelectorAll("[data-goal]").forEach((node) => { node.hidden = !state.goals; });
   el("live-plan").textContent = state.plan.length > 1 ? `목표까지 ${state.plan_m.toFixed(2)} m` : "목표 없음";
@@ -407,6 +427,7 @@ function select(next) {
   mode = next;
   pending?.abort();
   cloud = scan = path = robot = null;
+  changes = {};
   plan = 0;
   live = { mapVersion: 0, scanVersion: 0, framed: false, fitMap: false, timer: live.timer, busy: false };
   for (const key of ["saved", "live"]) {
@@ -457,7 +478,7 @@ el("max-points").addEventListener("change", () => {
   if (mode === "saved") loadSaved();
   else live.mapVersion = 0; // refetch the live map at the new size on the next poll
 });
-for (const id of ["clip", "point-size", "show-path", "hide-outliers", "show-scan", "follow"]) {
+for (const id of ["clip", "point-size", "show-path", "hide-outliers", "show-scan", "show-changes", "follow"]) {
   el(id).addEventListener("input", updateLabels);
 }
 el("fit").addEventListener("click", () => fit());

@@ -58,6 +58,8 @@
           <span>드래그 회전 · 오른쪽 또는 Shift 드래그 이동 · 휠 확대</span>
           <span><i class="track"></i>이동 경로</span>
           <span data-mode="live" hidden><i class="scan"></i>현재 스캔</span>
+          <span data-mode="live" hidden><i class="removed"></i>없어짐</span>
+          <span data-mode="live" hidden><i class="added"></i>새로 생김</span>
           <span data-mode="live" hidden><i class="robot"></i>로봇</span>
           <span data-goal hidden><i class="aim"></i>보낼 목표</span>
           <span class="height-legend"><span id="z-low">—</span><i></i><span id="z-high">—</span></span>
@@ -80,6 +82,7 @@
             <button id="clear-path" data-mode="live" hidden>지나간 경로 지우기</button>
             <label class="check"><input id="hide-outliers" type="checkbox" checked>원거리 이상점 숨기기</label>
             <label class="check" data-mode="live" hidden><input id="show-scan" type="checkbox" checked>현재 스캔 표시</label>
+            <label class="check" data-mode="live" hidden><input id="show-changes" type="checkbox" checked>달라진 곳 표시</label>
             <label class="check" data-mode="live" hidden><input id="follow" type="checkbox">로봇 따라가기</label>
             <label class="check" data-goal hidden><input id="goal-mode" type="checkbox">지도 클릭으로 목표 주기</label>
             <button id="goal-cancel" data-goal hidden>목표 취소 (정지)</button>
@@ -104,6 +107,7 @@
             <div><dt>자세 출력</dt><dd id="live-rate">—</dd></div>
             <div><dt>전역 지도 점</dt><dd id="live-points">—</dd></div>
             <div><dt>지도 갱신</dt><dd id="live-map-age">—</dd></div>
+            <div><dt>달라진 곳</dt><dd id="live-changes">—</dd></div>
             <div><dt>이동 거리</dt><dd id="live-path">—</dd></div>
             <div><dt>저장 지도 위치 추정</dt><dd id="live-localization">—</dd></div>
             <div><dt>Nav2 경로 (초록)</dt><dd id="live-plan">—</dd></div>
