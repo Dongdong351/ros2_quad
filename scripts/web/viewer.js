@@ -17,6 +17,7 @@ let posing = false; // live: "내 위치 지정" is on
 let poseDrag = null; // the drag that is choosing a pose: { id, x, y, at: [x, y, z] }
 let pose = null; // live: a chosen pose waiting for "이 위치로 지정", { x, y, yaw }
 let floorZ = null; // live: floor height of the saved map, from the server
+let navCmdTimer = null; // live: marks the shown Nav2 command as unknown when polls stop
 let queued = false;
 
 const program = (() => {
@@ -355,9 +356,22 @@ async function pollLive() {
   }
 }
 
+// cmd: { x, y, yaw }, null when Nav2 is not commanding, undefined when that is unknown.
+function showNavCmd(cmd) {
+  clearTimeout(navCmdTimer);
+  // An old command must not look current after the connection drops or while a large map downloads.
+  if (cmd !== undefined) navCmdTimer = setTimeout(showNavCmd, 2000);
+  el("nav-cmd").classList.toggle("idle", !cmd);
+  el("nav-cmd-label").textContent = cmd ? "Nav2 명령" : cmd === null ? "Nav2 명령 없음" : "Nav2 명령 확인 불가";
+  el("nav-cmd-values").hidden = !cmd;
+  // Already rounded by the server, so a negative value never prints as -0.00.
+  if (cmd) for (const [key, v] of Object.entries(cmd)) el(`nav-cmd-${key}`).textContent = `${v < 0 ? "" : "+"}${v.toFixed(2)}`;
+}
+
 function showLive(state) {
   const signal = (node, status, label) => { node.dataset.state = status; node.textContent = label; };
   signal(el("connection"), "ok", "Jetson 연결됨");
+  showNavCmd(state.nav_cmd);
   const note = el("live-note");
   el("clear-path").hidden = !state.available;
   el("pose-mode").hidden = !state.set_pose; // only with --set-pose, and only while the localizer runs

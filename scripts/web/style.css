@@ -92,3 +92,12 @@ select:focus-visible, input[type=range]:focus-visible { outline: 2px solid var(-
 #pose-mode { border-color: #ff5cc8; color: #ff9bdd; }
 #pose-mode[aria-pressed=true], #pose-send { background: #ff5cc8; border-color: #ff5cc8; color: #33071f; font-weight: 700; }
 .viewport.posing canvas { cursor: crosshair; }
+.map-panel { container-type: inline-size; }
+.nav-cmd, #nav-cmd-values { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+.nav-cmd { color: var(--muted); font-size: 12px; line-height: 24px; white-space: nowrap; }
+.nav-cmd b { color: var(--bright); font-size: 17px; font-variant-numeric: tabular-nums; }
+.nav-cmd.idle { opacity: .6; }
+@container (max-width: 900px) { /* no room between the title and the buttons: own row below them */
+  .map-panel .panel-head { flex-wrap: wrap; }
+  .nav-cmd { order: 1; flex-basis: 100%; }
+}

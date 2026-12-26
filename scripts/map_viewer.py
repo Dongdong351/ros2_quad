@@ -49,6 +49,7 @@ LIVE_TOPICS = {"map": "/map_3d", "scan": "/glim_ros/aligned_points_corrected", "
 LOCALIZATION_MAP_TOPIC, LOCAL_FRAME = "/initial_map", "glim_map"
 # Shown when present: the localizer's own status line and the path Nav2 is following (map frame).
 STATUS_TOPIC, PLAN_TOPIC = "/localization_status/status", "/plan"
+NAV_CMD_TOPIC = "/cmd_vel_nav"  # what Nav2 asks for, before twist_mux lets the joystick override it
 MAX_GOAL_M = 50.0  # a click farther than this from the robot is a mistake, not a goal
 # base_link above the floor while standing. shortcut: from logs, not a ruler: base_link z was -0.058 (2026-12-26) and
 # -0.032 (2026-12-23) in two localized standing runs, floor z -0.41 (2026-12-23). Measure it, then change it here.
@@ -162,6 +163,7 @@ class LiveMap:
         self.status = None  # latest label; published only when it changes
         self.status_alive = lambda: True  # False once the localizer is gone, so its last label is not shown
         self.plan = None  # (received, [[x, y], ...])
+        self.nav_cmd = None  # (received, {"x", "y", "yaw"}): m/s, m/s, rad/s
         self.send_goal = None  # set only when started with --goals
         self.set_pose = None  # set only when started with --set-pose
         self.cancel_goal = None  # set with either of them
@@ -192,6 +194,11 @@ class LiveMap:
         points = [[round(p.pose.position.x, 2), round(p.pose.position.y, 2)] for p in msg.poses]
         with self.lock:
             self.plan = (time.monotonic(), points)
+
+    def on_nav_cmd(self, msg):
+        cmd = {"x": round(msg.linear.x, 2), "y": round(msg.linear.y, 2), "yaw": round(msg.angular.z, 2)}
+        with self.lock:
+            self.nav_cmd = (time.monotonic(), cmd)
 
     def placement(self, msg, now):
         """(R, t) that moves a message into the map frame: (None, None) when it is already there, and None
@@ -284,6 +291,8 @@ class LiveMap:
             # Nav2 replans about once a second while it drives; an older plan belongs to a finished goal.
             plan = self.plan[1] if self.plan and pose and now - self.plan[0] < 3.0 else []
             plan = [[x, y, pose["xyz"][2]] for x, y in plan]  # drawn at the robot's height, not at map z = 0
+            # Nav2 publishes only while it drives, so an older command is no longer in force.
+            nav_cmd = self.nav_cmd[1] if self.nav_cmd and now - self.nav_cmd[0] < 1.0 else None
         sampled = path[:: max(1, len(path) // 2000)]
         if path and sampled[-1] is not path[-1]:
             sampled.append(path[-1])  # always end the drawn path at the robot
@@ -295,6 +304,7 @@ class LiveMap:
             "rate_hz": round((len(recent) - 1) / (recent[-1] - recent[0]), 1) if len(recent) > 1 else 0.0,
             "path": sampled, "localization": status, "plan": plan[:: max(1, len(plan) // 500)],
             "plan_m": round(sum(math.dist(a, b) for a, b in zip(plan, plan[1:])), 2),
+            "nav_cmd": nav_cmd,
         }
 
 
@@ -306,7 +316,7 @@ def start_live(goals, set_pose, base_height):
         from rclpy.executors import ExternalShutdownException
         from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
         from rclpy.signals import SignalHandlerOptions
-        from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped
+        from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
         from nav_msgs.msg import Path
         from sensor_msgs.msg import PointCloud2
         from std_msgs.msg import String
@@ -325,6 +335,7 @@ def start_live(goals, set_pose, base_height):
     node.create_subscription(String, STATUS_TOPIC, live.on_status, latched)
     live.status_alive = lambda: node.count_publishers(STATUS_TOPIC) > 0
     node.create_subscription(Path, PLAN_TOPIC, live.on_plan, qos_profile_sensor_data)
+    node.create_subscription(Twist, NAV_CMD_TOPIC, live.on_nav_cmd, qos_profile_sensor_data)
     if goals or set_pose:
         from action_msgs.srv import CancelGoal
         cancel = node.create_client(CancelGoal, "/navigate_to_pose/_action/cancel_goal")
@@ -586,6 +597,12 @@ def self_test():
     assert state["plan"] == [[1, 5, 0], [4, 9, 0]] and state["plan_m"] == 5 and state["localization"] == "Tracking", state
     live.plan = (live.plan[0] - 4.0, live.plan[1])  # the goal finished: Nav2 stopped publishing plans
     assert live.state()["plan"] == [] and live.state()["plan_m"] == 0
+
+    assert live.state()["nav_cmd"] is None
+    live.on_nav_cmd(SimpleNamespace(linear=SimpleNamespace(x=0.4049, y=-0.126), angular=SimpleNamespace(z=0.3)))
+    assert live.state()["nav_cmd"] == {"x": 0.4, "y": -0.13, "yaw": 0.3}, live.state()["nav_cmd"]
+    live.nav_cmd = (live.nav_cmd[0] - 1.1, live.nav_cmd[1])  # Nav2 stopped driving
+    assert live.state()["nav_cmd"] is None
 
     assert parse_goal(b'{"x": 1, "y": 7}', [1, 5, 0]) == (1.0, 7.0, math.pi / 2) and not live.state()["goals"]
     for bad in (b'{"x": 1}', b'{"x": "a", "y": 0}', b'{"x": 1e999, "y": 0}', b'{"x": 99, "y": 5}', b"[1, 2]", b"x"):

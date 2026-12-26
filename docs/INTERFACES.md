@@ -54,7 +54,7 @@ Chungmin and Tuan fill this in. For now it only has what is in `docs/ARCHITECTUR
 | `map → odom` | TF | TBD | SLAM, localization | Nav2 | |
 | `/initialpose` | topic · `geometry_msgs/PoseWithCovarianceStamped`, frame `map` | per command | Map viewer (`scripts/map_viewer.py`), only when started with `--set-pose` (`bringup.launch.py` does this by default; `viewer:=false` turns it off). Also the localizer's own start and recovery nodes | Saved-map localizer (`scripts/run_localization.sh`) | Robot pose set by hand. It is the `base_link` pose: z = floor height of the map + 0.36 m (`--base-height`; from logs, not measured). The viewer cancels the Nav2 goal first. No login: with `--set-pose` anyone on the network can send it. Use a dedicated Wi-Fi at a demo |
 | `/cmd_vel_teleop` | topic · `geometry_msgs/Twist` | per command | TP app (rosbridge) | `twist_mux` | |
-| `/cmd_vel_nav` | topic · `geometry_msgs/Twist` | per command | Nav2 (`quad_navigation`) | `twist_mux` | Priority 10. Nav2 never publishes `/cmd_vel` itself |
+| `/cmd_vel_nav` | topic · `geometry_msgs/Twist` | per command | Nav2 (`quad_navigation`) | `twist_mux`, map viewer (`scripts/map_viewer.py`, display only) | Priority 10. Nav2 never publishes `/cmd_vel` itself |
 | Person following velocity output | topic · TBD | TBD | Following Server | `twist_mux` | Name TBD |
 | Gesture stop lock | topic · TBD | TBD | gesture recognition | `twist_mux` | Name and type TBD (ARCHITECTURE section 8, item 8) |
 | VLN goal | action or topic · TBD | per request | VLN | Nav2 | |

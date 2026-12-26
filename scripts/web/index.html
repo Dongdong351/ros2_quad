@@ -26,6 +26,14 @@
       <article class="panel map-panel">
         <header class="panel-head">
           <h2 id="map-title">점군 지도</h2>
+          <div id="nav-cmd" class="nav-cmd idle" data-mode="live" hidden>
+            <span id="nav-cmd-label">Nav2 명령 확인 불가</span>
+            <span id="nav-cmd-values" hidden>
+              <span>전진 <b id="nav-cmd-x"></b> m/s ·</span>
+              <span>좌우 <b id="nav-cmd-y"></b> m/s ·</span>
+              <span>회전 <b id="nav-cmd-yaw"></b> rad/s</span>
+            </span>
+          </div>
           <div class="controls" aria-label="3D 보기 제어">
             <button id="pose-mode" aria-pressed="false" hidden>내 위치 지정</button>
             <button id="top-view">위에서 보기</button>
