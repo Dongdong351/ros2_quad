@@ -156,6 +156,8 @@ class LiveMap:
         self.read_points = read_points
         self.lock = Lock()
         self.clouds = {}  # name -> (received, version, PointCloud2, placement in the map frame)
+        self.version = 0  # never reused, or a new map after a dropped one could be taken for the cached old one
+        self.map_saved = False  # the map came from LOCALIZATION_MAP_TOPIC, which is published only once
         self.local = None  # (received, R, t): LOCAL_FRAME in the map frame, from the localizer
         self.status = None  # latest label; published only when it changes
         self.status_alive = lambda: True  # False once the localizer is gone, so its last label is not shown
@@ -199,14 +201,16 @@ class LiveMap:
             return None, None
         return self.local[1:] if self.local and now - self.local[0] < 2.0 else None
 
-    def on_cloud(self, name, msg):
+    def on_cloud(self, name, msg, saved=False):
         now = time.monotonic()
         with self.lock:
             placed = self.placement(msg, now)
             if placed is None:
                 return
-            version = self.clouds[name][1] + 1 if name in self.clouds else 1
-            self.clouds[name] = (now, version, msg, placed)
+            self.version += 1
+            self.clouds[name] = (now, self.version, msg, placed)
+            if name == "map":
+                self.map_saved = saved
 
     def on_pose(self, msg):
         now, p = time.monotonic(), msg.pose.position
@@ -219,10 +223,11 @@ class LiveMap:
                 xyz = placed[0] @ xyz + placed[1]
             xyz = [round(float(v), 3) for v in xyz]
             if self.pose and now - self.pose[0] > 5.0:
-                # GLIM publishes a pose every scan, so a long gap means a new SLAM session.
+                # GLIM publishes a pose every scan, so a long gap means a new SLAM session, or that the localizer
+                # lost the robot: then the pose jumps, so the path starts again, but the saved map stays.
                 self.path.clear()
                 self.path_m = 0.0
-                if "map" in self.clouds and self.clouds["map"][0] <= self.pose[0]:
+                if "map" in self.clouds and not self.map_saved and self.clouds["map"][0] <= self.pose[0]:
                     del self.clouds["map"]
             self.pose = (now, xyz)
             self.pose_times.append(now)
@@ -315,7 +320,7 @@ def start_live(goals, set_pose, base_height):
     live = LiveMap(read_points_numpy)
     latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
     node.create_subscription(PointCloud2, LIVE_TOPICS["map"], partial(live.on_cloud, "map"), latched)
-    node.create_subscription(PointCloud2, LOCALIZATION_MAP_TOPIC, partial(live.on_cloud, "map"), latched)
+    node.create_subscription(PointCloud2, LOCALIZATION_MAP_TOPIC, partial(live.on_cloud, "map", saved=True), latched)
     node.create_subscription(TFMessage, "/tf", live.on_tf, qos_profile_sensor_data)
     node.create_subscription(String, STATUS_TOPIC, live.on_status, latched)
     live.status_alive = lambda: node.count_publishers(STATUS_TOPIC) > 0
@@ -549,6 +554,26 @@ def self_test():
     state = live.state()
     assert state["pose"]["xyz"] == [1, 5, 0] and state["topics"]["map"] == LOCALIZATION_MAP_TOPIC, state
     assert np.allclose(live.points("scan"), [[1, 1, 0]], atol=1e-6), live.points("scan")
+    # The localizer loses the robot for 6 s: the path starts again, the saved map (published once) stays.
+    live.set_pose = lambda *_: None
+    live.on_cloud("map", cloud([[0, 0, -0.41], [2, 2, -0.41]]), saved=True)
+    saved_version, floor_z = live.state()["map"]["version"], live.state()["floor_z"]
+    assert live.points("map").shape == (2, 3) and abs(floor_z + 0.41) < 0.011, floor_z  # not the dropped map's points
+    live.pose = (live.pose[0] - 6.0, live.pose[1])
+    live.clouds["map"] = (live.pose[0] - 1.0, *live.clouds["map"][1:])
+    live.on_pose(pose(5.0, LOCAL_FRAME))
+    state = live.state()
+    assert state["path"] == [[1, 5, 0]] and state["map"]["version"] == saved_version, state
+    assert state["floor_z"] == floor_z and live.map_extent()[:2] == ([0, 0], [2, 2]), state
+    live.on_cloud("map", cloud([[3, 3, 3]]), saved=True)  # localizer restarted on another map
+    assert live.points("map").tolist() == [[3, 3, 3]]
+    live.on_cloud("map", cloud([[4, 4, 4]]))  # mapping again: this map is dropped after a gap, as before
+    live.pose = (live.pose[0] - 6.0, live.pose[1])
+    live.clouds["map"] = (live.pose[0] - 1.0, *live.clouds["map"][1:])
+    live.on_pose(pose(5.0, LOCAL_FRAME))
+    assert live.state()["map"] is None and live.points("map") is None
+    live.on_cloud("map", cloud([[5, 5, 5]]))
+    assert live.points("map").tolist() == [[5, 5, 5]]  # a new session's first map, not a cached one
     live.local = (live.local[0] - 3.0, *live.local[1:])  # the localizer stopped
     live.on_pose(pose(6.0, LOCAL_FRAME))
     assert live.state()["pose"]["xyz"] == [1, 5, 0] and live.state()["topics"] is LIVE_TOPICS
