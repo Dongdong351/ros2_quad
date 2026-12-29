@@ -253,6 +253,8 @@ class LiveMap:
         self.extent = (None, None)  # (map xyz, its map_extent)
         self.converted = {}  # name -> (version, xyz)
         self.pose = None  # (received, [x, y, z])
+        self.mount = None  # rotation base_link <- livox_frame, from /tf_static
+        self.axes = None  # base_link x, y, z directions in the map frame
         self.pose_times = deque(maxlen=50)
         self.path = deque(maxlen=20000)
         self.path_m = 0.0
@@ -263,6 +265,9 @@ class LiveMap:
                 t = tf.transform.translation
                 with self.lock:
                     self.local = (time.monotonic(), rotation(tf.transform.rotation), np.array([t.x, t.y, t.z]))
+            elif tf.header.frame_id == "base_link" and tf.child_frame_id == "livox_frame":
+                with self.lock:
+                    self.mount = rotation(tf.transform.rotation)
 
     def on_status(self, msg):
         try:
@@ -366,6 +371,9 @@ class LiveMap:
                 return
             if placed[0] is not None:
                 xyz = placed[0] @ xyz + placed[1]
+            if self.mount is not None:  # the pose is the pitched LiDAR's: undo its mounting to get the body
+                body = rotation(msg.pose.orientation) @ self.mount.T
+                self.axes = (body if placed[0] is None else placed[0] @ body).T.round(3).tolist()
             xyz = [round(float(v), 3) for v in xyz]
             if self.pose and now - self.pose[0] > 5.0:
                 # GLIM publishes a pose every scan, so a long gap means a new SLAM session, or that the localizer
@@ -423,7 +431,7 @@ class LiveMap:
             }
             recent = [t for t in self.pose_times if now - t < 2.0]
             path = list(self.path)
-            pose = None if self.pose is None else {"xyz": self.pose[1], "age": round(now - self.pose[0], 1)}
+            pose = None if self.pose is None else {"xyz": self.pose[1], "axes": self.axes, "age": round(now - self.pose[0], 1)}
             path_m = self.path_m
             localizing = self.local is not None and now - self.local[0] < 2.0
             status = self.status if self.status_alive() else None
@@ -478,6 +486,8 @@ def start_live(goals, set_pose, base_height):
         node.create_subscription(PointCloud2, LIVE_TOPICS[name], partial(live.on_cloud, name), latched)
     live.changes_alive = lambda: node.count_publishers(LIVE_TOPICS["removed"]) > 0
     node.create_subscription(TFMessage, "/tf", live.on_tf, qos_profile_sensor_data)
+    node.create_subscription(TFMessage, "/tf_static", live.on_tf, QoSProfile(  # several publishers: keep more than 1
+        depth=100, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE))
     node.create_subscription(String, STATUS_TOPIC, live.on_status, latched)
     live.status_alive = lambda: node.count_publishers(STATUS_TOPIC) > 0
     node.create_subscription(Path, PLAN_TOPIC, live.on_plan, qos_profile_sensor_data)
@@ -783,6 +793,16 @@ def self_test():
     state = live.state()
     assert state["pose"]["xyz"] == [1, 5, 0] and state["topics"]["map"] == LOCALIZATION_MAP_TOPIC, state
     assert np.allclose(live.points("scan"), [[1, 1, 0]], atol=1e-6), live.points("scan")
+    # Body axes: a LiDAR pitched 90 degrees on a level robot, in the frame that is turned 90 degrees left.
+    assert state["pose"]["axes"] is None, state  # mounting not known yet
+    pitched = SimpleNamespace(x=0.0, y=half, z=0.0, w=half)
+    live.on_tf(SimpleNamespace(transforms=[SimpleNamespace(
+        header=header("base_link"), child_frame_id="livox_frame", transform=SimpleNamespace(rotation=pitched))]))
+    turned = pose(5.0, LOCAL_FRAME)
+    turned.pose.orientation = pitched
+    live.on_pose(turned)
+    assert np.allclose(live.state()["pose"]["axes"], [[0, 1, 0], [-1, 0, 0], [0, 0, 1]]), live.state()["pose"]
+    live.mount = None
     # The localizer loses the robot for 6 s: the path starts again, the saved map (published once) stays.
     live.set_pose = lambda *_: None
     live.on_cloud("map", cloud([[0, 0, -0.41], [2, 2, -0.41]]), saved=True)

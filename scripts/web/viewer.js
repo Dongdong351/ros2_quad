@@ -8,6 +8,7 @@ let scan = null; // live scan: { count, stats }
 let changes = {}; // live: differences from the saved map, removed and added: { version, count }
 let path = null; // { key, count }
 let robot = null; // live [x, y, z]
+let axes = null; // live: robot body x, y, z directions in the map frame
 let plan = 0; // live: number of points in the path Nav2 is following
 let live = { mapVersion: 0, scanVersion: 0, framed: false, fitMap: false, timer: null, busy: false };
 let camera = { yaw: -2.2, pitch: 0.75, distance: 20, target: [0, 0, 0] };
@@ -56,7 +57,7 @@ const program = (() => {
 const uniform = (name) => gl.getUniformLocation(program, name);
 const position = gl.getAttribLocation(program, "position");
 gl.enableVertexAttribArray(position);
-const buffers = { cloud: gl.createBuffer(), scan: gl.createBuffer(), removed: gl.createBuffer(), added: gl.createBuffer(), path: gl.createBuffer(), robot: gl.createBuffer(), plan: gl.createBuffer(), aim: gl.createBuffer(), shuttleA: gl.createBuffer(), shuttleB: gl.createBuffer(), pose: gl.createBuffer() };
+const buffers = { cloud: gl.createBuffer(), scan: gl.createBuffer(), removed: gl.createBuffer(), added: gl.createBuffer(), path: gl.createBuffer(), robot: gl.createBuffer(), axes: gl.createBuffer(), plan: gl.createBuffer(), aim: gl.createBuffer(), shuttleA: gl.createBuffer(), shuttleB: gl.createBuffer(), pose: gl.createBuffer() };
 const COLORS = { path: [1, 0.42, 0.42], scan: [0.93, 0.95, 0.97], removed: [1, 0.12, 0.12], added: [0.1, 0.85, 0.2], robot: [0.96, 0.69, 0.49], plan: [0.35, 0.9, 0.5], aim: [1, 0.85, 0.3], shuttleA: [0.3, 0.85, 1], shuttleB: [0.72, 0.5, 1], pose: [1, 0.36, 0.78] };
 
 function multiply(a, b) {
@@ -115,6 +116,25 @@ function drawBuffer(name, primitive, count, { color = null, size = null, clipped
   gl.drawArrays(primitive, 0, count);
 }
 
+// Robot body frame (base_link, REP-103): x forward red, y left green, z up blue. Thin quads facing the camera.
+const AXIS_COLORS = [[1, 0.2, 0.2], [0.2, 0.9, 0.3], [0.3, 0.55, 1]];
+
+function drawAxes(ratio, height) {
+  const e = cameraBasis().eye.map((v, i) => v - robot[i]);
+  const px = 2 * FOV_TAN * Math.hypot(...e) * ratio / height; // metres per CSS pixel at the robot
+  const length = Math.max(0.9, 40 * px);
+  gl.disable(gl.DEPTH_TEST); // keep the map points from hiding them
+  axes.forEach((a, n) => {
+    const side = [a[1] * e[2] - a[2] * e[1], a[2] * e[0] - a[0] * e[2], a[0] * e[1] - a[1] * e[0]];
+    const half = 1.5 * px / (Math.hypot(...side) || 1);
+    const at = (along, s) => robot.map((v, i) => v + a[i] * along + side[i] * half * s);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffers.axes);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([at(0, 1), at(0, -1), at(length, 1), at(length, -1)].flat()), gl.DYNAMIC_DRAW);
+    drawBuffer("axes", gl.TRIANGLE_STRIP, 4, { color: AXIS_COLORS[n], clipped: false });
+  });
+  gl.enable(gl.DEPTH_TEST);
+}
+
 function draw() {
   queued = false;
   const ratio = window.devicePixelRatio || 1;
@@ -163,6 +183,7 @@ function draw() {
     for (const name of ["shuttleA", "shuttleB"]) drawBuffer(name, gl.POINTS, 1, { color: COLORS[name], size: 16 * ratio, clipped: false });
   }
   if (mode === "live" && aim) drawBuffer("aim", gl.POINTS, 1, { color: COLORS.aim, size: 12 * ratio, clipped: false });
+  if (mode === "live" && robot && axes) drawAxes(ratio, height);
   if (mode === "live" && robot) drawBuffer("robot", gl.POINTS, 1, { color: COLORS.robot, size: 12 * ratio, clipped: false });
   if (mode === "live" && pose) {
     gl.disable(gl.DEPTH_TEST); // the arrow lies on the floor: keep the map points from hiding it
@@ -354,6 +375,7 @@ async function pollLive() {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(state.plan.flat()), gl.DYNAMIC_DRAW);
     plan = state.plan.length;
     robot = state.pose?.xyz || null;
+    axes = state.pose?.axes;
     if (robot) {
       gl.bindBuffer(gl.ARRAY_BUFFER, buffers.robot);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(robot), gl.DYNAMIC_DRAW);

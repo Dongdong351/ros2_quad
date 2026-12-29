@@ -84,6 +84,7 @@ select:focus-visible, input:is([type=range], [type=number]):focus-visible { outl
 .settings label.check input { accent-color: var(--accent); width: 16px; height: 16px; }
 .legend i.track { background: #ff6b6b; border-color: #ff6b6b; }
 .legend i.scan { background: #ecf2f7; } .legend i.robot { background: #f5af7d; border-radius: 50%; }
+.legend i.axis-x { background: #ff3333; } .legend i.axis-y { background: #33e64d; } .legend i.axis-z { background: #4d8cff; }
 .legend i.removed { background: #ff1f1f; } .legend i.added { background: #1ad933; }
 .note { margin: 0; padding: 0 16px 14px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .legend i.aim { background: #ffd94d; border-radius: 50%; }
