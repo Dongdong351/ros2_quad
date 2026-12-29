@@ -30,6 +30,11 @@ ADDED = {
     # shortcut: one map, one bag, one wrong pose. People close to the robot lower the ratio: re-check with a crowd and on
     # a new site.
     "min_inlier_ratio": 0.8,
+    # Default false: the local map (80 m around the robot, rebuilt every 10 m walked) is rebuilt inside the scan callback.
+    # Map factory_3f (2.7 M points, all of it within 80 m), 2026-12-29 on the robot: each rebuild blocked the localizer
+    # for 1.8 s, the safety gate stopped Nav2 (cloud input timeout 1.0 s) and Nav2 dropped its path, 5 times in one 45 m
+    # drive. With true the next local map is built in the background while scans align against the old one.
+    "local_map_async_rebuild": True,
 }
 
 
