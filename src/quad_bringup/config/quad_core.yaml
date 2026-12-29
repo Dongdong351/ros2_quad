@@ -48,7 +48,9 @@ quad_controller:
       decel_ratio: 2.0               # deceleration = ratio x acceleration
       timeout_s: 0.5                 # /cmd_vel older than this counts as zero
     safety:
-      feedback_age_limit_ticks: 10   # control ticks
+      feedback_hold_ticks: 10        # control ticks; older joint feedback holds the velocity command at zero
+      feedback_hold_release_s: 1.0   # s every joint must be fresh again before the command passes
+      feedback_age_limit_ticks: 150  # control ticks (0.3 s); older joint feedback is a fault
       imu_stale_s: 0.1
       tilt_gravity_z_max: -0.5       # projected gravity z; above this is a tilt fault
       policy_late_limit: 3           # consecutive late policy results

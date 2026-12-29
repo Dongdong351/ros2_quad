@@ -64,7 +64,6 @@ class QuadController : public controller_interface::ControllerInterface {
   std::optional<quad_core::Core> core_;
   uint64_t tick_{};
   uint32_t loop_overrun_count_{};
-  int last_stop_joint_{-1};      // joint of the fault that set last_stop
   quad_core::JointArray last_q_{};   // last commanded position, for on_deactivate
 
   std::unique_ptr<PolicyRunner> policy_;   // null without a policy
@@ -84,7 +83,7 @@ class QuadController : public controller_interface::ControllerInterface {
 
   // update() writes one snapshot per tick; the diagnostics timer takes the latest and owns the logged_* counts.
   LatestSlot<DiagnosticSnapshot> diagnostics_;
-  uint32_t logged_activation_{}, logged_cancelled_{};
+  uint32_t logged_activation_{}, logged_cancelled_{}, logged_holds_{};
   bool logged_sched_error_{};
 
   // last_stop_detail strings, built in on_configure: [fault code][joint + 1] (joint -1: no joint).

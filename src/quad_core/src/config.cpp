@@ -88,6 +88,7 @@ std::optional<std::string> validate(const Config& c) {
       {"command.wz_max", c.command.wz_max}, {"command.vx_accel", c.command.vx_accel},
       {"command.vy_accel", c.command.vy_accel}, {"command.wz_accel", c.command.wz_accel},
       {"command.decel_ratio", c.command.decel_ratio}, {"command.timeout_s", c.command.timeout_s},
+      {"safety.feedback_hold_ticks", double(c.safety.feedback_hold_ticks)},
       {"safety.feedback_age_limit_ticks", double(c.safety.feedback_age_limit_ticks)},
       {"safety.imu_stale_s", c.safety.imu_stale_s},
       {"safety.policy_late_limit", double(c.safety.policy_late_limit)},
@@ -99,6 +100,10 @@ std::optional<std::string> validate(const Config& c) {
     if (!positive(value)) return std::string(name) + " must be positive";
 
   if (!(c.stand_shift_x >= 0 && c.stand_shift_y >= 0)) return "stand_shift_x and stand_shift_y must be >= 0";
+  if (c.safety.feedback_hold_ticks > c.safety.feedback_age_limit_ticks)
+    return "safety.feedback_hold_ticks must be at most safety.feedback_age_limit_ticks";
+  if (!(c.safety.feedback_hold_release_s >= 0 && std::isfinite(c.safety.feedback_hold_release_s)))
+    return "safety.feedback_hold_release_s must be >= 0";
   if (!(c.safety.settle_window_s / c.dt <= kSettleWindowMaxTicks))
     return "safety.settle_window_s must be at most " + std::to_string(kSettleWindowMaxTicks) + " ticks";
   if (!(-1 <= c.safety.tilt_gravity_z_max && c.safety.tilt_gravity_z_max <= 1))

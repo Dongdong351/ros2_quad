@@ -139,19 +139,19 @@ Control layer를 ROS 2 Jazzy와 ros2_control로 새로 만든다. 이 문서는 
 
 ## SAF · 안전
 
-고장 대응은 하나다. 어느 고장이든 Error(Safe damping)로 간다(결정 6.1).
+고장 대응은 하나다. 어느 고장이든 Error(Safe damping)로 간다(결정 6.1). 짧은 관절 피드백 끊김은 고장으로 보지 않는다(SAF-09, 2026-12-29).
 
 | ID | 요구사항 | 출처 | 검증 | 구분 | 상태 | 증거 |
 |---|---|---|---|---|---|---|
 | SAF-01 | 안전 감시는 모든 상태에서 매 틱, 상태 머신보다 먼저 돈다. | R:SAF-01, MOT-21, P2-6 | 시험 | WSL | - | |
-| SAF-02 | Init을 포함한 모든 상태에서 고장이 감지되면 그 틱에 Error(Safe damping)로 간다. 고장 종류에 따라 대응을 나누지 않는다. | R:SAF-02, 결정 6.1, 결정 6.5, C-08 | 시험 | WSL | - | |
+| SAF-02 | Init을 포함한 모든 상태에서 고장이 감지되면 그 틱에 Error(Safe damping)로 간다. 고장 종류에 따라 대응을 나누지 않는다. 예외는 하나다. 관절 피드백 끊김은 고장이 되기 전에 속도 명령을 0으로 잡는 단계가 있다(SAF-09). | R:SAF-02, 결정 6.1, 결정 6.5, C-08, 2026-12-29 동완 결정 | 시험 | WSL | - | |
 | SAF-03 | Safe damping의 출력은 kp 0, kd > 0, 목표 속도 0이다. | R:SAF-03, POL-13 | 시험 | WSL | 검증 | `CoreFaults.EveryStateTimesEveryFault`(상태 9개, kp 0·kd > 0·목표 속도 0), `CoreStand.FaultInAnyStateGoesToErrorNextTick`, `CoreInit.T12_RealFaultsStillGoToError` |
 | SAF-04 | Error에서 살아 있는 버스의 모터는 켜 둔 채 댐핑 명령을 받는다. 상태 머신의 Error가 모터를 끄지 않는다. | 결정 6.1, 결정 6.3, C-08, CAN-20 | 시험, 실기 | WSL+실기 | - | |
 | SAF-05 | 관절각이 **기계 한계**(보정값, 실측)를 벗어나면 고장이다. 한계값은 확인 대기 W-1(실측)을 기다린다. | R:SAF-04, C-06, 결정 6.2 | 시험 | WSL | 확인 대기 | |
 | SAF-06 | 완전히 엎드린 자세(보정값의 실측 휴식 자세)는 기계 한계 안에 든다. 엎드린 채 기동해도 Passive에서 고장이 나지 않는다. | 결정 6.1, C-06 | 시험, 실기 | WSL+실기 | 확인 대기 | |
 | SAF-07 | 관절 속도가 한계를 기준 틱 수(10틱) 연속으로 넘으면 고장이다. 정책이 다리를 움직이는 Align·Join 합류 중과 Walk에서는 보지 않고 연속 횟수도 세지 않는다. 이 범위는 MuJoCo 측정으로 정했으므로 실기체에서 다시 확인한다(실기체의 RS04 속도 피드백은 ±15 rad/s에서 잘린다). | R:SAF-05, 결정 6.5, 2026-12-18 동완 결정(ACCEPTANCE 5절 6번) | 시험 | WSL | 검증 | `SafetyMonitor.DetectsJointVelocity`, `SafetyMonitor.JointVelocityNeedsConsecutiveTicks`, `SafetyMonitor.JointVelocityCountsPerJoint`, `SafetyMonitor.JointVelocityNotJudgedWhilePolicyDrives`, `SafetyMonitor.JointVelocityCountStartsAgainAfterPolicy`, `CorePolicy.JointVelocityNotJudgedWhilePolicyDrives`, `CoreFaults.EveryStateTimesEveryFault` |
 | SAF-08 | 몸체 기울기가 기준을 넘으면 고장이다. | R:SAF-06 | 시험 | WSL | 검증 | `SafetyMonitor.DetectsTilt`, `SafetyMonitor.TiltBeyondSixtyDegrees`, `SafetyMonitor.TiltUsesNormalizedQuaternion` |
-| SAF-09 | Init이 아닌 상태에서 관절 피드백이 기준 시간 동안 없으면 고장이다(Init은 FSM-22). 기준값은 확인 대기 W-2를 기다린다. | R:SAF-07, CAN-21, MOT-21, C-07 | 시험, 실기 | WSL+실기 | 확인 대기 | |
+| SAF-09 | Init이 아닌 상태에서 관절 피드백 끊김은 두 단계로 본다(Init은 FSM-22). (1) 한 관절이라도 피드백 나이가 10틱(20 ms)을 넘으면 고장이 아니다. 상태는 그대로 두고 속도 명령을 감속 한계 안에서 0으로 내린다. 마지막 정지 사유에 `JOINT_FEEDBACK_LOST`와 관절을 남긴다. 모든 관절의 나이가 1.0초 동안 10틱 이하이면 속도 명령을 다시 받는다. (2) 150틱(0.3초)을 넘으면 고장이다. Init 통과와 Error 해제에는 10틱 기준을 쓴다. | R:SAF-07, CAN-21, MOT-21, C-07, 2026-12-29 동완 결정 | 시험, 실기 | WSL+실기 | 구현 | 시험은 썼고 아직 돌리지 않았다: `CorePolicy.FeedbackLossHoldsTheCommandThenFaults`, `CorePolicy.FeedbackHoldFromBeforeWalkKeepsTheCommandAtZero`, `CoreFaults.EveryStateTimesEveryFault`, `QuadControllerTest.ShortFeedbackLossIsReportedWithoutError` |
 | SAF-10 | Walk와 Align·Join에서 IMU 값이 기준 시간보다 오래되면 고장이다. | R:SAF-08, POL-14 | 시험, 실기 | WSL+실기 | - | |
 | SAF-11 | 모터가 고장 표시를 보내면 고장이다. | R:SAF-09, CAN-20 | 시험, 실기 | WSL+실기 | - | |
 | SAF-12 | Init이 아닌 상태에서 모터 모드가 구동 모드에서 벗어나면 고장이다(Init은 FSM-22). | R:SAF-10, CAN-20 | 시험, 실기 | WSL+실기 | - | |
@@ -161,7 +161,7 @@ Control layer를 ROS 2 Jazzy와 ros2_control로 새로 만든다. 이 문서는 
 | SAF-16 | 루프 초과가 기준 횟수만큼 연속되면 고장이다. | R:SAF-13, CAN-23 | 시험, 측정 | WSL+실기 | - | |
 | SAF-17 | 입력(관절 값, IMU 사원수)에 비유한값이나 잘못된 값이 있으면 고장이다. 정규화할 수 없는 사원수도 잘못된 값이다. | R:SAF-14, P2-10 | 시험 | WSL | - | |
 | SAF-18 | 다리 계산(IK)이 실패하면 고장이다. | MOT-41 | 시험 | WSL | - | |
-| SAF-19 | Error는 해제 요청, 고장 해소, 관절 정지가 모두 충족될 때만 Init으로 간다. Init의 안전검사를 다시 통과해야 Passive가 된다. | R:SAF-15, MOT-28, C-10, 결정 6.5 | 시험 | WSL | - | |
+| SAF-19 | Error는 해제 요청, 고장 해소(관절 피드백 나이는 10틱 이하, SAF-09), 관절 정지가 모두 충족될 때만 Init으로 간다. Init의 안전검사를 다시 통과해야 Passive가 된다. | R:SAF-15, MOT-28, C-10, 결정 6.5 | 시험 | WSL | - | |
 | SAF-20 | 관절 정지 판정 기준은 0.1 rad/s다. 한 틱 값이 아니라 짧은 시간의 관절별 평균 속도로 판정한다. 속도 신호의 잡음(보정값)만으로 판정이 막히지 않는다. | MOT-15, MOT-26, P2-4, 결정 6.5 | 시험, 측정 | WSL+실기 | - | |
 | SAF-21 | 마지막 정지 사유는 Error를 벗어난 뒤에도 남고 `/quad_state`로 나간다. | R:SAF-16 | 시험, 시뮬 | WSL | 검증 | `CoreStand.ClearGoesToInitAndKeepsLastStop`. 시뮬: `check_stand.py` 5단계(해제 뒤 PASSIVE의 `/quad_state.last_stop_code` 12) |
 | SAF-22 | 컨트롤러가 내는 관절 명령에 비유한값이 없다. 목표각은 관절 한계 안이다. 한계값은 확인 대기 W-1을 기다린다. | R:SAF-17 | 시험 | WSL | 확인 대기 | |
@@ -348,7 +348,7 @@ Control layer를 ROS 2 Jazzy와 ros2_control로 새로 만든다. 이 문서는 
 | 부팅 실측 자세, 로그 12-17 | FL [−0.209, −1.212, 1.980], FR [0.203, 1.193, −1.956], RL [0.159, −1.135, 1.938], RR [−0.183, 1.146, −1.929] | motion 보정값 [측정] | 확정 | SAF-06 |
 | Rust 기본 휴식 자세(`BELLY_POSE`) | FL [−0.209, −1.097, 1.924], FR [0.209, 1.095, −1.907], RL [0.132, −1.118, 1.951], RR [−0.140, 1.135, −1.929] | motion 보정값 | 확정 | SAF-06 |
 | 정지 측정 잡음 (관절 속도) | 로그 12-17 정지 구간(50 Hz 표본): 표준편차 hip_roll 0.06~0.08, hip_pitch·knee_pitch 0.03~0.05 rad/s. 최대 0.264 rad/s는 RR hip_roll의 한 표본이다. 기립 전 13.6 s 동안 관절 위치는 최대 0.0012 rad만 변했으므로 움직임이 아니라 신호 잡음이다. 12관절이 동시에 0.1 이하인 표본은 47%, 0.1 s 평균이면 99%, 0.2 s 평균이면 100% | `20261217-go2-rise.zip`을 다시 계산, MOT-15 [측정] | 확정. 500 Hz에서는 5단계에 다시 확인 | SAF-20 |
-| 피드백 끊김 기준 | 미정. 후보: ROS 2 10틱(20 ms), Rust motion 50 ms, Rust CAN 300 ms. 현장에서 완전 끊김 전에 4~70 ms 짧은 끊김이 있었다. 모터 8→9 배선은 고쳤다 | CAN-21, C-07, 결정 6.1 | 확인 대기 W-2 | SAF-09 |
+| 피드백 끊김 기준 | 10틱(20 ms) 초과: 속도 명령 0. 150틱(0.3초) 초과: 고장. 명령을 다시 받기까지 1.0초. 전의 후보는 ROS 2 10틱(20 ms), Rust motion 50 ms, Rust CAN 300 ms였다. 현장에서 완전 끊김 전에 4~70 ms 짧은 끊김이 있었다. 2026-12-29에는 뒤 오른쪽 버스가 약 17~20 ms 멈췄다가 스스로 돌아왔는데 보행이 끝났다. 정상 보행 기록의 나이는 99.998%가 0틱, 최대 1틱이다. 모터 8→9 배선은 고쳤다 | CAN-21, C-07, 결정 6.1, 2026-12-29 실기 기록 | 확정 (2026-12-29, 동완. W-2 해결) | SAF-09 |
 
 ### IMU
 
@@ -450,7 +450,7 @@ Control layer를 ROS 2 Jazzy와 ros2_control로 새로 만든다. 이 문서는 
 | 번호 | 항목 | 지금 아는 것 | 걸린 요구사항 | 누구에게 | 임시로 쓸 값 |
 |---|---|---|---|---|---|
 | W-1 | (해결, 2026-12-21) 기계 관절 한계 | CAL-01 도구(`joint_record`)로 쟀다. 값은 "보정값" 표에 적었다. 무릎만 바뀐다(접는 쪽 2.10 → 2.00, 펴는 쪽 −0.10 → 0.00). 코드 반영과 시뮬레이션 재확인이 남았다 | SAF-05, SAF-06, SAF-22, HW-13 | — | — |
-| W-2 | 피드백 끊김 기준값 | 동완 기억은 "마감 기한 미달". 후보 20/50/300 ms. 모터 8→9 배선은 고쳤다 | SAF-09 | 충민 | 10틱(20 ms) |
+| W-2 | (해결, 2026-12-29) 피드백 끊김 기준값 | 10틱(20 ms) 초과면 속도 명령 0, 150틱(0.3초) 초과면 고장으로 정했다(동완). "보정값" 표에 적었다. 실기 확인이 남았다 | SAF-09 | — | — |
 | W-3 | (해결, 2026-12-21) 모터 `canTimeout` 현재 값 | 12개 모두 20000(1 s). 기준값을 20000으로 정했다(동완). "보정값" 표에 적었다 | SAF-26 | — | — |
 | W-4 | `can6` 비트레이트(941176 bit/s) 설정 주체 | Rust의 udev 서비스는 `can6`도 1 Mbit/s로 올린다 | PWR-08 | 동완(카탈로그), 충민 | 941176 |
 | W-5 | (해결, 2026-12-17) s92d ONNX 파일의 위치, 해시, 정답 자료 | "정책 모델 규격" 표에 적었다 | POL-01, POL-11, POL-13, SIM-05 | — | — |
@@ -475,11 +475,11 @@ Control layer를 ROS 2 Jazzy와 ros2_control로 새로 만든다. 이 문서는 
 | R:DEV-07: "JetPack 전용 기능에 의존하지 않는다" | 보드 비의존. 대상 제어보드는 CM5 또는 Intel + 확장 보드 + RT Linux. 보드별 값은 설정으로 | DEV-08 | 방침점검 3·5, 결정 6, D-02 |
 | R:SAF-19, R:PUB-04, 기존 미정 9: 과열 경고를 `/quad_state`에 | `/diagnostics` 경고로 낸다. `/quad_state`에서 뺀다 | SAF-24, PUB-03, PUB-04 | 결정 6, 방침점검 2 |
 | R:CMD-05와 `quad_core/command_filter` 자체 구현 | `control_toolbox::RateLimiter`. 부호가 바뀔 때 거동이 달라진다 | CMD-06 | 방침점검 5·6, D-03 |
-| 기존 미정 3: 고장 대응 등급 | 전부 Safe damping. 모터는 켠 채 둔다 | SAF-02, SAF-04 | 결정 6.1 |
+| 기존 미정 3: 고장 대응 등급 | 전부 Safe damping. 모터는 켠 채 둔다. 2026-12-29 예외 하나: 짧은 관절 피드백 끊김은 속도 명령만 0으로 한다 | SAF-02, SAF-04, SAF-09 | 결정 6.1, 2026-12-29 동완 결정 |
 | DESIGN 14.3, R:HW-13: CAN 송신 실패는 세고 넘어간다 | CAN 송수신 오류는 그 틱에 고장(Error). 2026-12-23 다시 바꿈: bus-off와 소켓 읽기 오류만 고장, 복구되는 오류 프레임과 송신 실패는 세기만 한다(CRC 오류 하나로 다리가 꺼져 넘어짐) | SAF-13 | 결정 6.1, 2026-12-23 |
 | R:HW-08: 모터 응답·모드만 확인 | 고장 남은 모터는 활성화하지 않고 어느 모터인지 알린다 | HW-12 | 결정 6.1 |
 | R:SAF-04, `quad_core.yaml`: 한계 = URDF + 0.1 | 한계값은 확인 대기. 완전 엎드림 자세가 한계 안에 들어야 한다 | SAF-05, SAF-06 | 결정 6.1, C-06 |
-| R:SAF-07, DESIGN 11.4: 피드백 10틱(20 ms) | 기준값은 확인 대기 | SAF-09 | 결정 6.1, C-07 |
+| R:SAF-07, DESIGN 11.4: 피드백 10틱(20 ms) 넘으면 고장 | 10틱을 넘으면 속도 명령 0, 150틱(0.3초)을 넘으면 고장 | SAF-09 | 결정 6.1, C-07, 2026-12-29 동완 결정 |
 | R:PWR-05: BMS가 고쳐지면 잔량 출처를 바꿀 수 있게 | BMS는 범위 밖 | X-08 | 결정 6 |
 | R:CMD-07: "TP 앱의 기립·엎드리기가 이 서비스를 쓴다" | TP 문구를 뺐다 | CMD-08 | 결정 6 |
 | R:PUB-08: 대시보드 토크 모니터링 값 | 범위 밖 | X-06 | 결정 6 |

@@ -17,7 +17,10 @@ struct CommandLimits { double vx_max{0.6}, vy_max{0.4}, wz_max{0.6981317008};
                        double vx_accel{0.66}, vy_accel{0.33}, wz_accel{1.5}; double decel_ratio{2.0}; double timeout_s{0.5}; };
 // Joints count as still when the mean velocity over the last settle_window_s, all measured since entering Error,
 // is within clear_velocity_threshold.
-struct SafetyLimits { uint32_t feedback_age_limit_ticks{10}; double imu_stale_s{0.1};
+// Joint feedback older than feedback_hold_ticks holds the velocity command at zero, until every joint has been fresh for
+// feedback_hold_release_s. Older than feedback_age_limit_ticks is the fault JointFeedbackLost (SAF-09).
+struct SafetyLimits { uint32_t feedback_hold_ticks{10}; double feedback_hold_release_s{1.0};
+                      uint32_t feedback_age_limit_ticks{150}; double imu_stale_s{0.1};
                       double tilt_gravity_z_max{-0.5}; uint32_t policy_late_limit{3}; uint32_t loop_overrun_limit{5};
                       uint32_t joint_velocity_limit_ticks{10};
                       double clear_velocity_threshold{0.1}; double settle_window_s{0.2}; };

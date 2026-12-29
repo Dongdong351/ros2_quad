@@ -11,7 +11,7 @@ struct Detection { Fault fault{Fault::None}; int joint{-1}; };   // IMU·루프�
 
 // Shared by the safety check and the state machine. Written so that NaN fails.
 bool imu_ok(const ImuSample& imu, const SafetyLimits& limits);   // age <= imu_stale_s, quaternion norm 0.9–1.1
-bool joint_arrived(const JointFeedback& joint, const SafetyLimits& limits);   // fresh, finite q and dq
+bool joint_arrived(const JointFeedback& joint, const SafetyLimits& limits);   // age <= hold limit, finite q and dq
 
 // Checks one tick's input against the safety table and returns the first fault found.
 // Rows are checked in table order, each over all joints (lowest index first) before the next row.

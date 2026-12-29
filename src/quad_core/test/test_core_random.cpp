@@ -162,7 +162,7 @@ std::string run_seed(uint64_t seed, Outcome& outcome) {
         case kOverrun: in.loop_overrun = true; break;
         case kNanQ: j.q = chance(0.5) ? kNaN : kInf; break;
         case kInfDq: j.dq = chance(0.5) ? kNaN : -kInf; break;
-        case kFeedback: j.age_ticks = 11 + pick(100); break;
+        case kFeedback: j.age_ticks = 11 + pick(300); break;   // hold or fault
         case kMode: j.mode = pick(2); break;
         case kTilt: in.imu.orientation = Eigen::Quaterniond(Eigen::AngleAxisd(uniform(1.1, 3.1), axis)); break;
         case kQuaternion: in.imu.orientation.coeffs() *= chance(0.5) ? 0.0 : 1.5; break;

@@ -238,7 +238,6 @@ CallbackReturn QuadController::on_activate(const rclcpp_lifecycle::State&) {
   }
   tick_ = 0;
   loop_overrun_count_ = 0;
-  last_stop_joint_ = -1;
   last_q_ = config_.ready_pose;   // Core's own starting target
   taken_.reset();
   applied_action_raw_ = {};
@@ -381,7 +380,6 @@ return_type QuadController::update(const rclcpp::Time& time, const rclcpp::Durat
     last_q_[i] = joint.q;
   }
   state_.store(output.status.state);
-  if (output.status.fault != quad_core::Fault::None) last_stop_joint_ = output.status.fault_joint;
   if (input.tick % publish_every_ == 0) publish(time, input, output);
 
   DiagnosticSnapshot snapshot;
@@ -390,6 +388,7 @@ return_type QuadController::update(const rclcpp::Time& time, const rclcpp::Durat
   snapshot.last_stop = output.status.last_stop;
   snapshot.init_waiting = output.status.init_waiting;
   snapshot.cancelled_requests = output.status.cancelled_request_count;
+  snapshot.feedback_holds = output.status.feedback_hold_count;
   snapshot.loop_overruns = loop_overrun_count_;
   snapshot.policy_deadline_misses = output.status.policy_deadline_miss_count;
   snapshot.max_motor_temperature = -std::numeric_limits<double>::infinity();
@@ -408,7 +407,7 @@ void QuadController::publish_diagnostics() {
   if (!diagnostics_.read(snapshot)) return;   // no tick since the last status: inactive
   if (snapshot.activation != logged_activation_) {
     logged_activation_ = snapshot.activation;
-    logged_cancelled_ = 0;
+    logged_cancelled_ = logged_holds_ = 0;
     logged_sched_error_ = false;
   }
   if (snapshot.policy_sched_error && !logged_sched_error_) {
@@ -420,6 +419,11 @@ void QuadController::publish_diagnostics() {
     RCLCPP_WARN(get_node()->get_logger(), "조건이 맞지 않아 목표 요청 %u개를 취소했습니다 (활성화 후 모두 %u개)",
                 snapshot.cancelled_requests - logged_cancelled_, snapshot.cancelled_requests);
   logged_cancelled_ = snapshot.cancelled_requests;
+  if (snapshot.feedback_holds > logged_holds_)   // SAF-09
+    RCLCPP_WARN(get_node()->get_logger(), "관절 피드백이 잠깐 끊겨 속도 명령을 0으로 잡았습니다: %u회 (활성화 후 모두 "
+                "%u회). 관절은 /quad_state의 last_stop_detail에 있습니다",
+                snapshot.feedback_holds - logged_holds_, snapshot.feedback_holds);
+  logged_holds_ = snapshot.feedback_holds;
   diagnostic_msgs::msg::DiagnosticArray msg;
   msg.header.stamp = get_node()->now();
   msg.status.push_back(make_status(snapshot));
@@ -437,7 +441,8 @@ void QuadController::publish(const rclcpp::Time& time, const quad_core::TickInpu
     msg.fault_code = static_cast<uint16_t>(status.fault);
     msg.last_stop_code = static_cast<uint16_t>(status.last_stop);
     const auto fault = static_cast<std::size_t>(status.last_stop);
-    const std::size_t joint = last_stop_joint_ >= 0 && last_stop_joint_ < kNumJoints ? last_stop_joint_ + 1 : 0;
+    const int stop_joint = status.last_stop_joint;
+    const std::size_t joint = stop_joint >= 0 && stop_joint < kNumJoints ? stop_joint + 1 : 0;
     if (fault < stop_details_.size()) msg.last_stop_detail = stop_details_[fault][joint];
     // PUB-05: what the policy sees, after its dead zone.
     const auto command = quad_policy::apply_command_deadzone(status.velocity_command, command_deadzone_xy_);

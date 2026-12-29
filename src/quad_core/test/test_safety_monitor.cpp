@@ -82,7 +82,7 @@ TEST(SafetyMonitor, CanBusErrorComesBeforeJointRows) {   // 끊긴 버스가 그
   const Config c = default_config();
   SafetyMonitor m(c);
   auto in = healthy_input(c, 0);
-  in.bus_fault[1] = true; in.joints[3].q = kNaN; in.joints[4].fault = 1; in.joints[5].age_ticks = 100;
+  in.bus_fault[1] = true; in.joints[3].q = kNaN; in.joints[4].fault = 1; in.joints[5].age_ticks = 151;
   expect_detection(m.check(in, State::Walk), Fault::CanBusError, -1);
 }
 TEST(SafetyMonitor, DetectsJointVelocity) {   // 6행: 한계를 넘은 채 joint_velocity_limit_ticks틱 연속. Walk에서는 보지 않는다
@@ -263,10 +263,10 @@ TEST(SafetyMonitor, JointLimitUsesMachineLimits) {   // 운용 한계 밖이어�
 TEST(SafetyMonitor, InitSkipsJointsNotArrived) {   // 2.4절: 오지 않은 관절은 다른 고장도 판정하지 않는다
   const Config c = default_config();
   auto in = healthy_input(c, 0);
-  in.joints[1].age_ticks = c.safety.feedback_age_limit_ticks + 1; in.joints[1].fault = 1;
+  in.joints[1].age_ticks = c.safety.feedback_hold_ticks + 1; in.joints[1].fault = 1;
   in.joints[6].q = kNaN; in.joints[6].fault = 2;
   in.joints[8].dq = kNaN; in.joints[8].q = 9.0;
-  in.joints[10].age_ticks = c.safety.feedback_age_limit_ticks + 1; in.joints[10].q = -9.0;
+  in.joints[10].age_ticks = c.safety.feedback_hold_ticks + 1; in.joints[10].q = -9.0;
   SafetyMonitor m(c);
   for (int k = 0; k < 50; ++k) expect_detection(m.check(in, State::Init), Fault::None, -1, State::Init);
   in.joints[3].fault = 1;   // 온 관절의 고장은 그대로다
@@ -276,7 +276,7 @@ TEST(SafetyMonitor, InitDropsVelocityCountOfJointNotArrived) {
   const Config c = default_config();
   SafetyMonitor m(c);
   auto in = healthy_input(c, 0);
-  in.joints[5].age_ticks = c.safety.feedback_age_limit_ticks + 1; in.joints[5].dq = 50.0;
+  in.joints[5].age_ticks = c.safety.feedback_hold_ticks + 1; in.joints[5].dq = 50.0;
   for (int k = 0; k < 30; ++k) expect_detection(m.check(in, State::Init), Fault::None, -1, State::Init);
   in.joints[5].dq = kNaN;   // 비유한값도 "아직 안 옴"이고, 초과로 세지 않는다
   for (int k = 0; k < 30; ++k) expect_detection(m.check(in, State::Init), Fault::None, -1, State::Init);

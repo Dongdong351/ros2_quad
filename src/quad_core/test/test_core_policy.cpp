@@ -582,6 +582,66 @@ TEST(CorePolicy, StaleVelocityCommandBecomesZero) {
   EXPECT_EQ(previous, kZero);
 }
 
+// SAF-09: feedback older than the hold limit takes the velocity command to zero and nothing else; older than the fault
+// limit it is JointFeedbackLost.
+TEST(CorePolicy, FeedbackLossHoldsTheCommandThenFaults) {
+  Rig rig;
+  const Config& c = rig.config;
+  const uint32_t hold = c.safety.feedback_hold_ticks, limit = c.safety.feedback_age_limit_ticks;
+  const uint32_t release = std::lround(c.safety.feedback_hold_release_s / c.dt);
+  const double up = c.command.vx_accel * c.dt, down = up * c.command.decel_ratio;
+  const auto aged = [&rig](uint32_t age) { return rig.step([age](TickInput& in) { in.joints[9].age_ticks = age; }); };
+  rig.command.vx = 0.3;
+  rig.command.velocity_age_s = 0;
+  rig.reach_walk();
+  rig.run(400);
+  for (uint32_t age = 1; age <= hold; ++age) {
+    const Status st = aged(age).status;
+    EXPECT_NEAR(st.velocity_command[0], 0.3, 1e-9) << "age " << age;
+    EXPECT_EQ(st.last_stop, Fault::None) << "age " << age;
+  }
+  for (uint32_t age = hold + 1; age <= limit; ++age) {
+    const Status st = aged(age).status;
+    ASSERT_EQ(st.state, State::Walk) << "age " << age;
+    EXPECT_EQ(st.fault, Fault::None) << "age " << age;
+    EXPECT_EQ(st.last_stop, Fault::JointFeedbackLost) << "age " << age;
+    EXPECT_EQ(st.last_stop_joint, 9) << "age " << age;
+    EXPECT_NEAR(st.velocity_command[0], std::max(0.0, 0.3 - down * (age - hold)), 1e-9) << "age " << age;
+  }
+  EXPECT_NEAR(rig.history.back().status.velocity_command[0], 0, 1e-9);
+
+  for (uint32_t k = 0; k < release / 2; ++k) EXPECT_NEAR(rig.step().status.velocity_command[0], 0, 1e-9);
+  aged(hold + 1);   // the wait starts over, in the same hold
+  for (uint32_t k = 0; k < release; ++k) EXPECT_NEAR(rig.step().status.velocity_command[0], 0, 1e-9) << "tick " << k;
+  EXPECT_EQ(rig.history.back().status.feedback_hold_count, 1u);
+  EXPECT_NEAR(rig.step().status.velocity_command[0], up, 1e-9);
+  rig.run(400);
+  EXPECT_NEAR(rig.history.back().status.velocity_command[0], 0.3, 1e-9);
+
+  EXPECT_EQ(aged(limit).status.state, State::Walk);
+  EXPECT_EQ(rig.history.back().status.feedback_hold_count, 2u);
+  const TickOutput lost = aged(limit + 1);
+  EXPECT_EQ(lost.status.state, State::Error);
+  EXPECT_EQ(lost.status.fault, Fault::JointFeedbackLost);
+  EXPECT_EQ(lost.status.fault_joint, 9);
+  expect_damping(lost, c, "feedback lost");
+}
+
+// A hold does not stop the way from Passive to Walk, and one still running on entering Walk keeps the command at zero.
+TEST(CorePolicy, FeedbackHoldFromBeforeWalkKeepsTheCommandAtZero) {
+  Rig rig;
+  const Config& c = rig.config;
+  rig.command.vx = 0.3;
+  rig.command.velocity_age_s = 0;
+  rig.request(Mode::Walk);
+  rig.run_until(State::Walk, [&](TickInput& in) { in.joints[9].age_ticks = c.safety.feedback_hold_ticks + 1; });
+  EXPECT_EQ(state_sequence(rig.history), (std::vector<State>{State::Init, State::Passive, State::StandUp, State::Stand,
+                                                              State::AlignJoin, State::Walk}));
+  const uint32_t release = std::lround(c.safety.feedback_hold_release_s / c.dt);
+  for (uint32_t k = 0; k < release; ++k) EXPECT_EQ(rig.step().status.velocity_command, kZero) << "tick " << k;
+  EXPECT_GT(rig.step().status.velocity_command[0], 0.0);
+}
+
 TEST(CorePolicy, WalkToStandViaReturn) {
   Rig rig;
   const Config& c = rig.config;

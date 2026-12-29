@@ -85,7 +85,7 @@ TEST(CoreInit, T01_AnyMissingConditionBlocks) {
   const Config c = policy_config();
   struct Case { std::string name; Edit edit; uint8_t waiting; };
   const std::vector<Case> cases = {
-      {"no feedback", [&](TickInput& in) { in.joints[3].age_ticks = c.safety.feedback_age_limit_ticks + 1; },
+      {"no feedback", [&](TickInput& in) { in.joints[3].age_ticks = c.safety.feedback_hold_ticks + 1; },
        Status::kWaitJoints},
       {"q NaN", [](TickInput& in) { in.joints[5].q = kNaN; }, Status::kWaitJoints},
       {"dq inf", [](TickInput& in) { in.joints[6].dq = std::numeric_limits<double>::infinity(); }, Status::kWaitJoints},
@@ -130,7 +130,7 @@ TEST(CoreInit, OutputIsDampingOnly) {
   const Edit arriving = [&](TickInput& in) {
     in.joints[0].q = kNaN;
     in.joints[1].q = std::numeric_limits<double>::infinity();
-    in.joints[2].age_ticks = c.safety.feedback_age_limit_ticks + 1;
+    in.joints[2].age_ticks = c.safety.feedback_hold_ticks + 1;
     in.joints[2].q = 5.0;
     in.joints[4].mode = 0;
     in.joints[6].q = c.ready_pose[6] + 0.01;
@@ -206,7 +206,7 @@ TEST(CoreInit, T12_RealFaultsStillGoToError) {
     EXPECT_EQ(out.status.fault, Fault::LoopOverrun);
   }
   // 피드백이 오지 않은 관절은 값도 판정하지 않는다.
-  const auto stale = [&](TickInput& in, int i) { in.joints[i].age_ticks = c.safety.feedback_age_limit_ticks + 1; };
+  const auto stale = [&](TickInput& in, int i) { in.joints[i].age_ticks = c.safety.feedback_hold_ticks + 1; };
   const std::vector<std::pair<std::string, Edit>> waiting = {
       {"motor fault, no feedback", [&](TickInput& in) { stale(in, 4); in.joints[4].fault = 1; }},
       {"beyond machine limit, no feedback", [&](TickInput& in) { stale(in, 2); in.joints[2].q = 3.0; }},

@@ -31,6 +31,7 @@ class Core {
   void transition(const TickInput& input);
   void enter(State state, const TickInput& input);
   void enter_error(Fault fault, int joint);
+  void update_feedback_hold(const TickInput& input);
   void cancel(Mode stay);   // drop the goal request, back to the goal of the state the robot stays in
   void abort_align();
   uint32_t move_ticks(double max_velocity, double max_acceleration) const;   // start_q_ → move_goal_
@@ -58,7 +59,9 @@ class Core {
   uint32_t last_sequence_{};
   uint32_t cancelled_{};   // Status::cancelled_request_count
   Fault fault_{Fault::None}, last_stop_{Fault::None};
-  int fault_joint_{-1};
+  int fault_joint_{-1}, last_stop_joint_{-1};
+  uint32_t hold_ticks_{};   // ticks the feedback hold still lasts; 0: the user's command passes
+  uint32_t holds_{};        // Status::feedback_hold_count
 
   std::array<Segment, 3> segments_{};
   uint32_t elapsed_{}, total_{};   // ticks output in this state, ticks the state lasts (0: no end)

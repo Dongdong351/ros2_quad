@@ -377,7 +377,7 @@ TEST_F(QuadControllerTest, FaultOnOneJointNamesThatJoint) {
   const std::vector<Case> cases = {
       {7, "fault", 3, QuadState::FAULT_MOTOR_FAULT, "MOTOR_FAULT RL_hip_pitch"},
       {4, "mode", 0, QuadState::FAULT_MOTOR_NOT_RUNNING, "MOTOR_NOT_RUNNING FR_hip_pitch"},
-      {10, "age", 11, QuadState::FAULT_JOINT_FEEDBACK_LOST, "JOINT_FEEDBACK_LOST RR_hip_pitch"},
+      {10, "age", 151, QuadState::FAULT_JOINT_FEEDBACK_LOST, "JOINT_FEEDBACK_LOST RR_hip_pitch"},
       {2, "position", std::nan(""), QuadState::FAULT_INPUT_INVALID, "INPUT_INVALID FL_knee_pitch"},
       {5, "velocity", std::nan(""), QuadState::FAULT_INPUT_INVALID, "INPUT_INVALID FR_knee_pitch"},
       {9, "velocity", -25.0, QuadState::FAULT_JOINT_VELOCITY, "JOINT_VELOCITY RR_hip_roll", 10},
@@ -409,6 +409,21 @@ TEST_F(QuadControllerTest, FaultOnOneJointNamesThatJoint) {
     update(kInitTicks);   // the clearing tick, then Init
     ASSERT_EQ(state_after_update().state, QuadState::STATE_PASSIVE) << where;
   }
+}
+
+// SAF-09: feedback older than the hold limit shows as the last stop, without Error.
+TEST_F(QuadControllerTest, ShortFeedbackLossIsReportedWithoutError) {
+  start();
+  ASSERT_TRUE(activate());
+  update(kInitTicks);
+  ASSERT_TRUE(request(Req::MODE_STAND));
+  update(10);
+  set(kNames[9] + "/age", 11);
+  const QuadState held = state_after_update();
+  EXPECT_EQ(held.state, QuadState::STATE_STAND_UP);
+  EXPECT_EQ(held.fault_code, 0);
+  EXPECT_EQ(held.last_stop_code, QuadState::FAULT_JOINT_FEEDBACK_LOST);
+  EXPECT_EQ(held.last_stop_detail, "JOINT_FEEDBACK_LOST RR_hip_roll");
 }
 
 TEST_F(QuadControllerTest, WalkNeedsAPolicyAndReactivationStartsOver) {

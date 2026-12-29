@@ -22,7 +22,7 @@ struct DiagnosticSnapshot {
   quad_core::State state{quad_core::State::Init};
   quad_core::Fault fault{quad_core::Fault::None}, last_stop{quad_core::Fault::None};
   uint8_t init_waiting{};   // quad_core::Status::InitWait bits
-  uint32_t cancelled_requests{}, loop_overruns{}, policy_deadline_misses{};
+  uint32_t cancelled_requests{}, feedback_holds{}, loop_overruns{}, policy_deadline_misses{};
   double max_motor_temperature{};   // °C over the 12 joints; NaN if any joint reads NaN
   double motor_warning_temperature{};   // °C, the parameter of that name
   uint32_t activation{};            // which activation the tick belongs to: Core restarts its counts with each

@@ -73,6 +73,24 @@ TEST(Config, JointVelocityLimitTicks) {
   EXPECT_NE(validate(c), std::nullopt);
 }
 
+TEST(Config, FeedbackHoldAndLimit) {   // SAF-09
+  EXPECT_EQ(default_config().safety.feedback_hold_ticks, 10u);
+  EXPECT_EQ(default_config().safety.feedback_hold_release_s, 1.0);
+  EXPECT_EQ(default_config().safety.feedback_age_limit_ticks, 150u);
+  auto c = default_config(); c.safety.feedback_hold_ticks = 0;
+  EXPECT_NE(validate(c), std::nullopt);
+  c.safety.feedback_hold_ticks = c.safety.feedback_age_limit_ticks;   // 같으면 잡기 없이 바로 고장
+  EXPECT_EQ(validate(c), std::nullopt);
+  ++c.safety.feedback_hold_ticks;
+  EXPECT_NE(validate(c), std::nullopt);
+  c = default_config(); c.safety.feedback_hold_release_s = 0;
+  EXPECT_EQ(validate(c), std::nullopt);
+  for (double v : {-0.1, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}) {
+    c.safety.feedback_hold_release_s = v;
+    EXPECT_NE(validate(c), std::nullopt) << v;
+  }
+}
+
 TEST(Config, MachineLimitsDefault) {   // W-1, 시뮬레이션 전용 값(2026-12-16)
   const Config c = default_config();
   EXPECT_EQ(c.machine_lower, (JointArray{-0.53, -2.19, -0.10, -0.62, -1.49, -2.10, -0.62, -2.19, -0.10, -0.53, -1.49, -2.10}));

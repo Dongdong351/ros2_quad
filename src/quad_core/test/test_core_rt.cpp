@@ -178,7 +178,8 @@ std::string difference(const TickOutput& a, const TickOutput& b) {
   }
   const Status &x = a.status, &y = b.status;
   if (!(x.state == y.state && x.goal == y.goal && x.fault == y.fault && x.last_stop == y.last_stop &&
-        x.fault_joint == y.fault_joint && same(x.progress, y.progress) &&
+        x.fault_joint == y.fault_joint && x.last_stop_joint == y.last_stop_joint &&
+        x.feedback_hold_count == y.feedback_hold_count && same(x.progress, y.progress) &&
         same(x.velocity_command, y.velocity_command) &&
         x.policy_deadline_miss_count == y.policy_deadline_miss_count && x.applied_policy_tick == y.applied_policy_tick &&
         x.init_waiting == y.init_waiting && x.cancelled_request_count == y.cancelled_request_count))

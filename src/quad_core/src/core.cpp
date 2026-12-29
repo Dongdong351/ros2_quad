@@ -63,7 +63,8 @@ TickOutput Core::tick(const TickInput& input) {
     enter_error(Fault::OperatorStop, -1);
   } else if (state_ == State::Error) {
     // A clear is not kept: one made while the joints still move is dropped and has to be made again.
-    if (user.clear_request && monitor_.still()) {
+    // Feedback too old for the hold limit is not a fault yet, but it proves neither stillness nor health.
+    if (user.clear_request && monitor_.still() && !(waiting_ & Status::kWaitJoints)) {
       fault_ = Fault::None;
       fault_joint_ = -1;
       enter(State::Init, input);   // the checks must pass again before Passive
@@ -73,8 +74,10 @@ TickOutput Core::tick(const TickInput& input) {
     transition(input);
   }
 
-  // The filter runs every tick and passes the user's command only in Walk with the goal Walk; otherwise it ramps to 0.
-  velocity_ = filter_.update(user, state_ == State::Walk && goal_ == Mode::Walk, config_.dt);
+  update_feedback_hold(input);
+  // The filter runs every tick and passes the user's command only in Walk with the goal Walk and no feedback hold;
+  // otherwise it ramps to 0.
+  velocity_ = filter_.update(user, state_ == State::Walk && goal_ == Mode::Walk && hold_ticks_ == 0, config_.dt);
   // "명령 0" of ACCEPTANCE.md 2.1: RateLimiter may land a rounding error away from its goal.
   const bool still = state_ == State::Walk && std::abs(velocity_[0]) <= 1e-6 && std::abs(velocity_[1]) <= 1e-6 &&
                      std::abs(velocity_[2]) <= 1e-6;
@@ -108,12 +111,14 @@ TickOutput Core::tick(const TickInput& input) {
   status.fault = fault_;
   status.last_stop = last_stop_;
   status.fault_joint = fault_joint_;
+  status.last_stop_joint = last_stop_joint_;
   status.progress = total_ > 0 ? progress_from_ + (1 - progress_from_) * elapsed_ / total_ : 0.0;
   status.velocity_command = velocity_;
   status.policy_deadline_miss_count = misses_;
   status.applied_policy_tick = applied_.request_tick;
   status.init_waiting = state_ == State::Init ? waiting_ : 0;
   status.cancelled_request_count = cancelled_;
+  status.feedback_hold_count = holds_;
 
   // 6. Policy request, built from this tick's input. A tick that ended in Error asks for nothing.
   if ((state_ == State::Walk || (join_motion && state_ == State::AlignJoin)) &&
@@ -233,9 +238,25 @@ void Core::enter_error(Fault fault, int joint) {
   monitor_.restart_window();
   state_ = State::Error;
   fault_ = last_stop_ = fault;
-  fault_joint_ = joint;
+  fault_joint_ = last_stop_joint_ = joint;
   elapsed_ = total_ = 0;
   progress_from_ = 0;
+}
+
+void Core::update_feedback_hold(const TickInput& input) {
+  if (hold_ticks_ > 0) --hold_ticks_;
+  // Init waits for missing feedback by its own rules (FSM-22), and Error keeps the fault that caused it.
+  if (state_ == State::Init || state_ == State::Error) return;
+  for (int i = 0; i < kNumJoints; ++i) {
+    if (input.joints[i].age_ticks <= config_.safety.feedback_hold_ticks) continue;
+    if (hold_ticks_ == 0) {   // a new hold: report it like a stop, without Error
+      last_stop_ = Fault::JointFeedbackLost;
+      last_stop_joint_ = i;
+      ++holds_;
+    }
+    hold_ticks_ = ticks(config_.safety.feedback_hold_release_s, config_.dt) + 1;   // + 1: this tick
+    return;
+  }
 }
 
 void Core::cancel(Mode stay) {

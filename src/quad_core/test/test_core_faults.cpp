@@ -202,6 +202,9 @@ TEST(CoreFaults, EveryStateTimesEveryFault) {
        [](TickInput& i) { i.joints[6].dq = std::numeric_limits<double>::infinity(); }, all_but({kInit})},
       {"joint feedback lost", Fault::JointFeedbackLost, 0,
        [&](TickInput& i) { i.joints[3].age_ticks = s.feedback_age_limit_ticks + 1; }, all_but({kInit})},
+      // Older than the hold limit only: no fault anywhere (SAF-09), but in Error it refuses the clear.
+      {"joint feedback held", Fault::JointFeedbackLost, 0,
+       [&](TickInput& i) { i.joints[3].age_ticks = s.feedback_hold_ticks + 1; }, {kError}},
       {"motor mode", Fault::MotorNotRunning, 0, [](TickInput& i) { i.joints[7].mode = 0; }, all_but({kInit})},
       {"tilt", Fault::Tilt, 0,
        [](TickInput& i) { i.imu.orientation = Eigen::Quaterniond(Eigen::AngleAxisd(1.2, Vec3::UnitX())); },

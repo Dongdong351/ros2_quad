@@ -92,6 +92,8 @@ quad_core::Config load_config(const rclcpp::node_interfaces::NodeParametersInter
   read(p, "command.wz_accel", c.command.wz_accel);
   read(p, "command.decel_ratio", c.command.decel_ratio);
   read(p, "command.timeout_s", c.command.timeout_s);
+  read(p, "safety.feedback_hold_ticks", c.safety.feedback_hold_ticks);
+  read(p, "safety.feedback_hold_release_s", c.safety.feedback_hold_release_s);
   read(p, "safety.feedback_age_limit_ticks", c.safety.feedback_age_limit_ticks);
   read(p, "safety.imu_stale_s", c.safety.imu_stale_s);
   read(p, "safety.tilt_gravity_z_max", c.safety.tilt_gravity_z_max);

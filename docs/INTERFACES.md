@@ -42,6 +42,7 @@ The control layer does not publish `/odom` or `odom → base_link`. The LiDAR-in
 - `accepted = true` means "request received". It does not mean "arrived". Check arrival with `/quad_state.state`.
 - `/cmd_vel` moves the legs only when `state == STATE_WALK`. In other states it is ignored.
 - On a fault the robot goes to `STATE_ERROR`. To leave it, ask `MODE_CLEAR`. The stop reason stays in `last_stop_code` and `last_stop_detail`.
+- A short loss of joint feedback (more than 20 ms) is not a fault. The state stays the same and `fault_code` stays 0. The velocity command goes to zero until feedback has been good for 1 s. `last_stop_code` becomes 1 (`JOINT_FEEDBACK_LOST`) and `last_stop_detail` names the joint, so these two can change without `STATE_ERROR`. A loss of more than 0.3 s is a fault.
 - `MODE_DAMPING` is a soft stop. It does not replace the physical E-stop.
 
 ## Inside the AI layer

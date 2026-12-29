@@ -42,11 +42,13 @@ struct TickInput { uint64_t tick{}; double dt{0.002}; std::array<JointFeedback, 
 
 struct Status { enum InitWait : uint8_t { kWaitJoints = 1, kWaitMotorMode = 2, kWaitImu = 4, kWaitPolicy = 8 };
                 State state{State::Passive}; Mode goal{Mode::Passive}; Fault fault{Fault::None};
-                Fault last_stop{Fault::None}; int fault_joint{-1}; double progress{};
+                Fault last_stop{Fault::None};   // last fault, or JointFeedbackLost for a feedback hold (no Error)
+                int fault_joint{-1}, last_stop_joint{-1}; double progress{};
                 std::array<double, 3> velocity_command{}; uint32_t policy_deadline_miss_count{};
                 uint64_t applied_policy_tick{};
                 uint8_t init_waiting{};   // InitWait bits Init is waiting for; 0 outside Init
-                uint32_t cancelled_request_count{}; };   // goal requests cancelled since start (FSM-25)
+                uint32_t cancelled_request_count{};   // goal requests cancelled since start (FSM-25)
+                uint32_t feedback_hold_count{}; };    // feedback holds since start (SAF-09)
 
 struct TickOutput { std::array<JointCommand, kNumJoints> joints{}; std::optional<PolicyRequest> policy_request{}; Status status{}; };
 

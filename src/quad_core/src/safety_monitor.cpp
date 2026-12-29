@@ -12,7 +12,7 @@ bool imu_ok(const ImuSample& imu, const SafetyLimits& limits) {
 }
 
 bool joint_arrived(const JointFeedback& joint, const SafetyLimits& limits) {
-  return joint.age_ticks <= limits.feedback_age_limit_ticks && std::isfinite(joint.q) && std::isfinite(joint.dq);
+  return joint.age_ticks <= limits.feedback_hold_ticks && std::isfinite(joint.q) && std::isfinite(joint.dq);
 }
 
 SafetyMonitor::SafetyMonitor(const Config& config) : config_(config) {
