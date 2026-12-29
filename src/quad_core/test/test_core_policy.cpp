@@ -627,13 +627,14 @@ TEST(CorePolicy, FeedbackLossHoldsTheCommandThenFaults) {
   expect_damping(lost, c, "feedback lost");
 }
 
-// A hold does not stop the way from Passive to Walk, and one still running on entering Walk keeps the command at zero.
+// A hold does not stop the way from Stand-up to Walk, and one still running on entering Walk keeps the command at zero.
 TEST(CorePolicy, FeedbackHoldFromBeforeWalkKeepsTheCommandAtZero) {
   Rig rig;
   const Config& c = rig.config;
   rig.command.vx = 0.3;
   rig.command.velocity_age_s = 0;
   rig.request(Mode::Walk);
+  rig.run_until(State::StandUp);   // a hold in Passive would cancel the request (T-03)
   rig.run_until(State::Walk, [&](TickInput& in) { in.joints[9].age_ticks = c.safety.feedback_hold_ticks + 1; });
   EXPECT_EQ(state_sequence(rig.history), (std::vector<State>{State::Init, State::Passive, State::StandUp, State::Stand,
                                                               State::AlignJoin, State::Walk}));

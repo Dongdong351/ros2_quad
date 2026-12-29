@@ -141,7 +141,10 @@ void Core::transition(const TickInput& input) {
     // moment the missing input came back (FSM-25).
     case State::Passive:
       if (goal_ == Mode::Passive) break;
-      if (imu_ok(input.imu, config_.safety)) enter(State::StandUp, input);
+      // The path starts from the measured angles: none while feedback is too old or a hold still runs. The hold is
+      // updated after this, so a loss that begins on this very tick shows only in waiting_.
+      if (imu_ok(input.imu, config_.safety) && hold_ticks_ == 0 && !(waiting_ & Status::kWaitJoints))
+        enter(State::StandUp, input);
       else cancel(Mode::Passive);
       break;
     case State::StandUp:

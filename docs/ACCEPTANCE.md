@@ -97,7 +97,7 @@ stateDiagram-v2
 |---|---|---|---|
 | T-01 | Init → Passive | 관절 정상, 구동 모드, IMU 정상, 버스 정상, 정책 준비, 고장 없음이 **0.2초(100틱) 연속** (연속 시간은 **제안**) | 기다린다. 끝은 T-02 |
 | T-02 | Init → Error | Init에 들어온 뒤 5초 경과(W-14) | — |
-| T-03 | Passive → Stand-up | 새 요청으로 목표가 Stand 또는 Walk, IMU 정상 | 요청 취소 |
+| T-03 | Passive → Stand-up | 새 요청으로 목표가 Stand 또는 Walk, IMU 정상, 12관절 모두 피드백 나이 ≤ 10틱이 1.0초 지속(끊긴 적이 없으면 기다리지 않는다, SAF-09) | 요청 취소 |
 | T-04 | Stand-up → Stand | 게인 올리기 0.5초 → 준비 자세 이동 → 기립 3.0초의 마지막 틱까지 출력함(단계는 W-12) | 마지막 틱에 12관절의 목표각과 실측각의 차이가 기준(W-16)을 넘으면 `STAND_UP_FAILED`로 T-12 |
 | T-05 | Stand → Align·Join | 목표 Walk, 정책 준비, IMU 정상 | 요청 취소 |
 | T-06 | Stand → Sit-down | 목표 Passive | — |

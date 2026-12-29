@@ -429,6 +429,34 @@ TEST(CoreStand, T03_StandRequestWithoutImuIsCancelled) {
   }
 }
 
+// SAF-09: 피드백이 끊긴 틱부터 돌아와 1.0초가 지날 때까지 기립 요청을 취소한다. 저절로 일어서지 않고, 다시 요청하면 일어선다.
+TEST(CoreStand, T03_StandRequestDuringFeedbackHoldIsCancelled) {
+  for (const Mode goal : {Mode::Stand, Mode::Walk}) {
+    Rig rig;
+    const SafetyLimits& s = rig.config.safety;
+    const size_t release = std::lround(s.feedback_hold_release_s / rig.config.dt);
+    const Edit stale = [&](TickInput& in) { in.joints[9].age_ticks = s.feedback_hold_ticks + 1; };
+    const auto expect_cancelled = [&](const TickOutput& out, uint32_t count) {
+      EXPECT_EQ(out.status.state, State::Passive);
+      EXPECT_EQ(out.status.fault, Fault::None);
+      EXPECT_EQ(out.status.goal, Mode::Passive);
+      EXPECT_EQ(out.status.cancelled_request_count, count);
+      expect_damping(out, rig.config, "cancelled");
+    };
+    rig.run(5);
+    rig.request(goal);
+    expect_cancelled(rig.step(stale), 1);   // 끊긴 첫 틱
+    rig.request(goal);
+    expect_cancelled(rig.step(stale), 2);   // 끊긴 동안
+    rig.run(release / 2);
+    rig.request(goal);
+    expect_cancelled(rig.step(), 3);   // 돌아왔지만 1.0초가 안 지났다
+    for (const auto& later : rig.run(2 * release)) ASSERT_EQ(later.status.state, State::Passive);
+    rig.request(goal);
+    EXPECT_EQ(rig.step().status.state, State::StandUp);
+  }
+}
+
 // T-03에는 목표 Stand나 Walk가 필요하다. Passive에서 Passive 요청은 아무것도 바꾸지 않고, 취소로 세지도 않는다.
 TEST(CoreStand, T03_PassiveRequestInPassiveChangesNothing) {
   Rig rig;
