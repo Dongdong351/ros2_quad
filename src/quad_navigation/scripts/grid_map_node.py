@@ -6,7 +6,7 @@
   /nav/depth/points (RealSense 뎁스, depth_obstacles.launch.py) → /nav/depth_obstacle_points (같은 높이 구간)
 
 바닥 위 BAND 높이 구간에 점이 있는 칸은 장애물, 바닥 점만 있는 칸은 빈 공간, 나머지는 미확인이다.
-장애물 칸 중 둘레에 받쳐 주는 점이 거의 없는 작은 무리(반사 잡음, 바닥 잡음)는 지운다(_stray).
+장애물 칸 중 둘레에 받쳐 주는 점이 거의 없는 작은 무리(반사 잡음, 바닥 잡음)와 기둥에 붙은 성긴 가시는 지운다(_stray, _spurs).
 바닥은 로봇이 지도 작성을 시작한 면이고(base_floor), 그보다 0.3 m 넘게 낮은 바닥(무대 아래)과 그 둘레 4 m의 미확인 칸은 장애물이다.
 바닥 높이는 출발한 바닥에서 넓혀 가며 맞춘 기운 평면(floor_plane)의 ±0.3 m 안에서 1 m 타일마다 따로 잡는다
 (지도가 1.5%까지 기울어 60 m 밖의 바닥은 0.6 m 넘게 높다. 전역 상수 하나로는 먼 바닥이 장애물로 찍힌다).
@@ -25,7 +25,7 @@ import time
 from pathlib import Path
 
 import numpy as np
-from scipy.ndimage import convolve, distance_transform_edt, label
+from scipy.ndimage import binary_dilation, convolve, distance_transform_edt, find_objects, label, maximum_filter
 
 RES = 0.10           # m, 격자 한 칸. GLIM 지도 점 간격(0.2 m)보다 잘게 나눠도 얻는 것이 없다
 TILE = 1.0           # m, 바닥 높이를 따로 잡는 타일
@@ -33,6 +33,9 @@ BAND = (0.15, 0.80)  # m, 바닥 위 이 구간의 점이 장애물. 로봇 키(
 MIN_SUPPORT = 6      # 장애물 칸을 믿으려면 둘레 5x5칸(0.5 m)에 점이 이만큼 있어야 한다. 5면 기둥 사이 잡음이 남고 7이면 유리벽 줄이 열린다
 SUPPORT_TOP = 0.95   # m, 그 점은 바닥 위 이 높이까지 센다. 유리벽의 가로대(0.82~0.95 m)는 BAND에 점 한둘만 걸쳐 잡음처럼 보인다
 MIN_GROUP = 10       # 장애물 칸이 이만큼 붙어 있으면 점이 적어도 지우지 않는다. MIN_DROP_CELLS보다 크면 아래층 바닥이 지워진다
+SPUR_SUPPORT = 0.2   # 둘레 점이 0.5 m 안의 가장 촘촘한 곳의 이 비율보다 적은 칸은 물체 가장자리의 번짐일 수 있다. 0.15면 기둥 사이가 1.6 m로 남는다
+MAX_SPUR_SUPPORT = 50  # 그러면서 5x5칸의 점이 이보다 적어야 가시다. 낮아도 점이 많은 물건(문턱)은 옆 물건이 더 촘촘해도 깎지 않는다
+SPUR_REACH = 7       # 칸. 0.7 m 안에 다른 물체가 있는 가시는 남긴다: 0.6 m(costmap 내접 반경 0.28 m의 두 배 남짓)보다 넓은 틈만 넓어지고 막힌 틈은 열리지 않는다
 FLOOR_TOL = 0.08     # m, 바닥 점으로 보는 두께
 MIN_TILE_POINTS = 20
 START_FLOOR = (-0.60, -0.03)  # m, 출발한 바닥의 높이 구간. 원점인 LiDAR는 서면 0.41, 0.45(실제 지도 둘), 엎드리면 0.13~0.17 높이다.
@@ -197,7 +200,7 @@ def to_grid(p, floor):
 
 
 def _stray(p, floor, lo, occupied):
-    """장애물 칸 중 잡음으로 보고 지울 칸: 점이 적고, 한 높이에만 있고, 작은 무리인 칸."""
+    """장애물 칸 중 잡음으로 보고 지울 칸: 점이 적고, 한 높이에만 있고, 작은 무리인 칸. 큰 무리에서는 가시(_spurs)만 지운다."""
     h = _height(p, floor)
     cell = _flat_cell(p[:, :2], lo, occupied.shape)
 
@@ -205,15 +208,37 @@ def _stray(p, floor, lo, occupied):
         inside = (h > low) & (h < high) & (cell >= 0)
         return np.bincount(cell[inside], minlength=occupied.size).reshape(occupied.shape)
 
-    sure = occupied & (convolve(count(BAND[0], SUPPORT_TOP), np.ones((5, 5), int), mode="constant") >= MIN_SUPPORT)
+    support = convolve(count(BAND[0], SUPPORT_TOP), np.ones((5, 5), int), mode="constant")
+    sure = occupied & (support >= MIN_SUPPORT)
     sure &= _count3x3(sure) >= 2
     # 가는 기둥은 점이 서너 개뿐이어도 높이 구간의 아래, 가운데, 위에 모두 있다
     third = np.linspace(*BAND, 4)
     sure |= occupied & np.all([_count3x3(count(*part) > 0) > 0 for part in zip(third[:-1], third[1:])], axis=0)
-    # 넓게 붙은 무리는 벽, 낮고 넓은 물건, 아래층 바닥(MIN_DROP_CELLS)이다. 가장자리도 깎지 않는다
+    # 넓게 붙은 무리는 벽, 낮고 넓은 물건, 아래층 바닥(MIN_DROP_CELLS)이다
     group, _ = label(occupied, np.ones((3, 3)))
-    sure |= (np.bincount(group.ravel()) >= MIN_GROUP)[group]
-    return occupied & ~sure
+    sure |= occupied & (np.bincount(group.ravel()) >= MIN_GROUP)[group]
+    # 장애물 점 없이 막힌 칸은 아래층 바닥이므로 가시가 아니다
+    weak = sure & (count(*BAND) > 0) & (support < np.minimum(MAX_SPUR_SUPPORT, SPUR_SUPPORT * maximum_filter(support, 11)))
+    return occupied & ~sure | _spurs(sure, weak)
+
+
+def _spurs(occupied, weak):
+    """성긴 칸(weak) 중 지울 가시: 촘촘한 물체에서 빈 곳으로 뻗은 가는 조각. 둘을 잇거나 틈을 막는 조각과 넓은 조각은 남긴다.
+
+    shortcut: 촘촘한 곳에서 0.5 m 넘게 뻗은 가시는 끝이 weak가 아니라 통째로 남는다, 그런 가시가 길을 막으면 _stray의 비교 범위(11칸)를 넓힌다"""
+    block = np.ones((5, 5), int)
+    weak = weak & ~binary_dilation(weak & (convolve(weak.astype(int), block, mode="constant") >= 15), block)  # 벽 옆의 낮고 넓은 물건
+    near = np.hypot(*np.mgrid[-SPUR_REACH:SPUR_REACH + 1, -SPUR_REACH:SPUR_REACH + 1]) <= SPUR_REACH
+    left = np.pad(occupied, SPUR_REACH, constant_values=True)  # 지도 밖도 물체로 친다
+    piece, _ = label(np.pad(weak, SPUR_REACH), np.ones((3, 3)))
+    for i, (rows, cols) in enumerate(find_objects(piece), 1):
+        window = tuple(slice(s.start - SPUR_REACH, s.stop + SPUR_REACH) for s in (rows, cols))
+        mine = piece[window] == i
+        rest = left[window] & ~mine
+        touching = (rest & binary_dilation(mine, np.ones((3, 3)))).any()
+        if touching and label(rest & binary_dilation(mine, near), np.ones((3, 3)))[1] == 1:  # 붙어 있는 그 물체 말고는 가까이에 없다
+            left[window] = rest
+    return occupied & ~left[SPUR_REACH:-SPUR_REACH, SPUR_REACH:-SPUR_REACH]
 
 
 def _lower_ground(p, floor, lo, shape):
@@ -347,6 +372,7 @@ def self_test():
         assert rate not in (10, 15) or abs(len(done) - 50) <= 1, (rate, len(done))
         print(f"{rate} Hz input: {len(done)} of {n} processed in 10 s")
     stray_self_test()
+    spur_self_test()
     slope_self_test()
     stage_self_test()
     change_self_test(rng)
@@ -372,6 +398,26 @@ def stray_self_test():
     assert (at(pallet) == 100).all(), "a low wide object must stay"
     assert (at(dips) == 100).all(), "a rail just above the band must keep its few points in the band"
     assert np.array_equal(layer.apply(np.empty((0, 3)), np.empty((0, 3))), grid)
+
+
+def spur_self_test():
+    """기둥에서 빈 곳으로 0.5 m 뻗은 성긴 가시는 지워지고, 똑같이 성겨도 두 기둥을 잇는 줄, 벽 앞의 가로대와 낮고 넓은 물건은 남는다."""
+    rng = np.random.default_rng(4)
+    ground = np.c_[rng.uniform(-5, 5, (100000, 2)), -0.41 + rng.normal(0, 0.01, 100000)]
+    pillars = [np.c_[rng.uniform(-0.3, 0.3, (800, 2)) + at, rng.uniform(-0.41, 2, 800)] for at in ((-3, 3), (-3, -3), (0, -3))]
+    line = lambda x, y: np.array([[a, y + 0.05, z] for a in x for z in (-0.1, 0.2)])  # noqa: E731
+    spur, row = line(np.arange(-2.65, -2.2, 0.1), 3), line(np.arange(-2.65, -0.3, 0.1), -3)
+    wall = np.c_[rng.uniform(4.0, 4.1, 8000), rng.uniform(-4, 4, 8000), rng.uniform(-0.41, 2, 8000)]
+    rail = np.array([[3.55, y, z] for y in np.arange(-3.95, 0, 0.1) for z in (0.3, 0.44)])  # 벽 0.4 m 앞
+    pallet = np.array([[x, y, -0.2] for x in np.arange(3.55, 4, 0.1) for y in np.arange(1.05, 2, 0.1)])  # 벽에 붙은 0.5x1 m, 높이 한 층
+    p = np.concatenate([ground, *pillars, spur, row, wall, rail, pallet])
+    floor = fit_floor(p)
+    grid, lo = to_grid(p, floor)
+    at = lambda q: grid.ravel()[_flat_cell(q[:, :2], lo, grid.shape)]  # noqa: E731
+    assert (at(spur)[4:] == 0).all(), "a sparse spur on a pillar must go"
+    for thing, name in ((row, "a sparse row between two pillars"), (rail, "a rail in front of a wall"), (pallet, "a low wide object at a wall")):
+        assert (at(thing) == 100).all(), name + " must stay"
+    assert np.array_equal(ChangeLayer(p, floor).apply(np.empty((0, 3)), np.empty((0, 3))), grid)
 
 
 def slope_self_test():
