@@ -284,6 +284,8 @@ ros2 run lidar_localization_ros2 map_change_detector.py --input /livox/lidar --m
 
 ## 문서
 
+- [HANDOVER.md](HANDOVER.md): 인수인계용 안내서(2026-12-29). SLAM을 처음 보는 사람은 이것부터 읽습니다.
+
 - `docs/ENVIRONMENT_ANALYSIS.md`: 기존 환경과 재사용 판단
 - `docs/SENSOR_CONFIGURATION.md`: jetson_slam 센서 설정, 좌표 변환, 검증
 - `docs/ARCHITECTURE.md`: 노드, TF, 토픽, 지도 형식
