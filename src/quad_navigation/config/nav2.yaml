@@ -1,5 +1,7 @@
 # Nav2 on the live GLIM SLAM (map -> odom -> base_link from GLIM, /odom from odom_bridge).
-# Speeds 0.40 m/s and 0.6 rad/s: the user's values, 2026-12-26. Above the 0.3 m/s walked for long on the robot
+# Speed 0.60 m/s: the user's value, 2026-12-29 (0.40 m/s from 2026-12-26 to then). It is the controller's own limit
+# (vx_max 0.6 in quad_core.yaml), so there is no headroom above it. 0.6 rad/s: the user's value, 2026-12-26.
+# Not checked on the robot at 0.60 with Nav2; the 2026-12-29 maps were made walking at 0.58 m/s by joystick
 # (2026-12-22), within the controller limits (0.6 m/s, 0.698 rad/s). Not yet checked on the robot.
 # The slowest speeds (0.18) stay above the policy deadzone, 0.15 m/s.
 # use_sim_time and the behavior tree path are set by nav2.launch.py.
@@ -35,8 +37,9 @@ controller_server:
       stateful: true
     FollowPath:
       plugin: nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController
-      desired_linear_vel: 0.40
-      # Look 1.2 m ahead at 0.40 m/s (speed x lookahead_time), before 0.6 m. With 0.6 m the walking gait's heading
+      desired_linear_vel: 0.60
+      # At 0.60 m/s the lookahead is 1.5 m (speed x lookahead_time 1.8 m, capped by max_lookahead_dist); at 0.40 m/s it was
+      # 1.2 m, before 2026-12-29 0.6 m. With 0.6 m the walking gait's heading
       # wobble and small kinks of the grid path turned into left-right turn commands: one sign flip every 3 s on the
       # robot (2026-12-29, 187 m). The same poses and plans replayed through the pure-pursuit formula: 0.6 m gives a
       # flip every 4.3 s and a turn-command spread of 0.18 rad/s, 1.2 m every 16 s and 0.11 rad/s. Smoothing the plan
