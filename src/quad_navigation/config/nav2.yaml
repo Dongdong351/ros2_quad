@@ -56,7 +56,11 @@ controller_server:
       use_collision_detection: true
       max_allowed_time_to_collision_up_to_carrot: 1.5
       use_rotate_to_heading: true
-      rotate_to_heading_min_angle: 0.6
+      # Stop and turn in place only when the path leaves more than 52 deg off the heading (before 34 deg). On the robot
+      # (2026-12-29, 166 m) 11 of 14 mid-route turns in place came right after a replan bent the path 37 to 80 deg around
+      # points that had appeared 0.7 m ahead; 6 of those bends were under 52 deg and are now followed while walking.
+      # Not checked on the robot
+      rotate_to_heading_min_angle: 0.9
       rotate_to_heading_angular_vel: 0.6      # user's value, 2026-12-26; controller limit is 0.698 rad/s
       # Nav2 limits the turn command to (measured rate +/- max_angular_accel x 0.1 s). With 1.5 a turn in place started
       # at 0.15 rad/s and took 0.9-1.8 s to reach 0.6 rad/s (robot recordings, 2026-12-26). The controller's own
