@@ -39,6 +39,8 @@ MIN_INLIER = 0.9       # 위치 추정기의 inlier_ratio. 맞는 위치에서�
 TRUST_HOLD = 5.0       # s, 이만큼 내내 좋아야 위치를 믿는다. 시작 직후와 위치를 다시 잡은 직후를 뺀다
 START_FLOOR = (-0.60, -0.03)  # m, 로봇이 출발한 바닥의 높이 구간. grid_map_node.py와 같다
 START_RADIUS, START_TOL = 3.0, 0.06  # m, grid_map_node.py와 같다
+PLANE_BAND, MAX_SLOPE, MIN_PLANE_TILES = 0.10, 0.03, 10  # grid_map_node.py와 같다
+MIN_TILE_POINTS = 20          # grid_map_node.py와 같다
 MIN_FLOOR_POINTS = 100        # 2 cm 층에 점이 이만큼은 있어야 바닥. grid_map_node.py와 같다
 STATUS_MAX_AGE = 1.0   # s, 상태가 이보다 오래 끊기면 믿지 않는다. 평소 간격 0.1 s, 실기에서 가장 길 때 0.73 s
 
@@ -86,15 +88,45 @@ def base_floor(p):
     return z[best], z[densest]
 
 
+def floor_plane(p, base):
+    """grid_map_node.py의 floor_plane()과 같다: 출발한 바닥을 따라가는 평면 z = a x + b y + c의 (a, b, c)."""
+    r = np.hypot(p[:, 0], p[:, 1])
+    near = p[:, 2] - base < 0.3 + MAX_SLOPE * r
+    r, q = r[near], np.c_[p[near, :2], np.ones(near.sum()), p[near, 2]]
+    _, tile = np.unique(_tile_key(q), return_inverse=True)
+    flat = plane = np.array([0.0, 0.0, base])
+    radius = 2 * START_RADIUS
+    while True:
+        for _ in range(3):
+            on = (r < radius) & (np.abs(q[:, 3] - q[:, :3] @ plane) < PLANE_BAND)
+            count = np.bincount(tile[on])
+            ok = count >= MIN_TILE_POINTS
+            if ok.sum() < MIN_PLANE_TILES:
+                return plane
+            # 타일마다 평균 하나: 점이 몰린 출발점 둘레가 기울기를 정하지 않게 한다
+            mean = np.stack([np.bincount(tile[on], q[on, k])[ok] for k in range(4)], axis=1) / count[ok, None]
+            plane = np.linalg.lstsq(mean[:, :3], mean[:, 3], rcond=None)[0]
+            if np.hypot(*plane[:2]) > MAX_SLOPE:
+                return flat
+        # 아래층 바닥이 더 넓으면 무대다. 높이가 비슷한 홀의 물건이 평면을 기울여 먼 홀 바닥을 끌어들이므로 수평으로 둔다
+        below = (r < radius) & (q[:, 3] - q[:, :3] @ plane < -0.3)
+        if (np.bincount(tile[below]) >= MIN_TILE_POINTS).sum() > ok.sum():
+            return flat
+        if radius > r.max():
+            return plane
+        radius *= 1.5
+
+
 def fit_floor(p):
-    """grid_map_node.py의 fit_floor()와 같은 방식: (전역 바닥 z, 정렬된 타일 키, 타일별 바닥 z, 가장 촘촘한 층의 z)."""
+    """grid_map_node.py의 fit_floor()와 같은 방식: (전역 바닥 z, 정렬된 타일 키, 타일별 바닥 z, 가장 촘촘한 층의 z, 바닥 평면)."""
     base, densest = base_floor(p)
-    low = p[np.abs(p[:, 2] - base) < 0.3]
+    plane = floor_plane(p, base)
+    low = p[np.abs(p[:, 2] - p[:, :2] @ plane[:2] - plane[2]) < 0.3]
     key = _tile_key(low[:, :2])
     order = np.lexsort((low[:, 2], key))
     tiles, start, count = np.unique(key[order], return_index=True, return_counts=True)
-    ok = count >= 20
-    return base, tiles[ok], low[order, 2][start[ok] + (count[ok] * 0.2).astype(int)], densest
+    ok = count >= MIN_TILE_POINTS
+    return base, tiles[ok], low[order, 2][start[ok] + (count[ok] * 0.2).astype(int)], densest, plane
 
 
 def _directions(p, origin):
@@ -165,8 +197,8 @@ class ChangeTracker:
         self.map_match = float("nan")  # 알림용. 위치가 맞아도 지도에 없는 구조물이 많으면 낮다(실측 0.43)
 
     def _height(self, p):
-        base, tiles, tile_z, _ = self.floor
-        z0 = np.full(len(p), base)
+        _, tiles, tile_z, _, plane = self.floor
+        z0 = p[:, :2] @ plane[:2] + plane[2]
         if len(tiles):
             key = _tile_key(p[:, :2])
             i = np.clip(np.searchsorted(tiles, key), 0, len(tiles) - 1)
@@ -252,6 +284,9 @@ def self_test():
                                      -0.41, -1.01),  # 무대, 홀의 탁자 상판, 홀 바닥
                                     ([level(-0.41, 99), level(-1.01, 50000)], -1.01, -1.01)):  # 출발 높이에 바닥이 없음
         assert np.allclose(base_floor(np.concatenate(heights)), (floor, densest), atol=0.011), (floor, densest)
+    xy = rng.uniform([-3, -5], [60, 5], (100000, 2))  # 60 m까지 1.5%로 올라가는 바닥: 끝에서도 바닥은 빠져야 한다
+    sloped = ChangeTracker(np.concatenate([np.c_[xy, -0.41 + 0.015 * xy[:, 0]], [[50.0, 0.0, 0.84]]]))
+    assert len(sloped.voxels) == 1, len(sloped.voxels)  # 바닥 위 0.5 m의 점 하나만 남는다
     room = np.array([[-6.0, -4, -0.4], [6, 4, 2.8]])
     box_a = ([1.0, 1.0, -0.4], [2.0, 2.0, 0.8])
     box_b = ([-2.5, -2.0, -0.4], [-1.9, -1.4, 0.7])

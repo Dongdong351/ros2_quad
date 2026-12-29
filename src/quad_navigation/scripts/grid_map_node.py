@@ -7,7 +7,8 @@
 
 바닥 위 BAND 높이 구간에 점이 있는 칸은 장애물, 바닥 점만 있는 칸은 빈 공간, 나머지는 미확인이다.
 바닥은 로봇이 지도 작성을 시작한 면이고(base_floor), 그보다 0.3 m 넘게 낮은 바닥(무대 아래)과 그 둘레 4 m의 미확인 칸은 장애물이다.
-바닥 높이는 1 m 타일마다 따로 잡는다(지도가 멀리서 5~15 cm 기울어 전역 상수 하나로는 먼 바닥이 장애물로 찍힌다).
+바닥 높이는 출발한 바닥에서 넓혀 가며 맞춘 기운 평면(floor_plane)의 ±0.3 m 안에서 1 m 타일마다 따로 잡는다
+(지도가 1.5%까지 기울어 60 m 밖의 바닥은 0.6 m 넘게 높다. 전역 상수 하나로는 먼 바닥이 장애물로 찍힌다).
 
 저장 지도 위치 추정(scripts/run_localization.sh) 중에는 /map_3d 대신 위치 추정기가 불러온 /initial_map을 쓰고,
 GLIM 오도메트리 좌표(odom)로 나오는 스캔을 TF로 map 좌표로 옮긴 뒤 같은 처리를 한다.
@@ -34,8 +35,11 @@ START_FLOOR = (-0.60, -0.03)  # m, 출발한 바닥의 높이 구간. 원점인 
                               # 0.60은 여유를 둔 값이고, 서서 출발하면 0.6 m 아래층 바닥(-1.0 이하)은 들어오지 않는다
 START_RADIUS = 3.0   # m, 출발한 바닥은 지도 원점에서 이 안의 점으로만 찾는다. 멀리 있는 탁자 상판은 무대보다 넓을 수 있다
 START_TOL = 0.06     # m, 찾은 높이의 이 안에서 지도 전체의 가장 촘촘한 층을 쓴다(출발한 곳의 바닥이 2 cm 낮은 지도가 있다)
+PLANE_BAND = 0.10    # m, 바닥 평면을 맞출 때 쓰는 점의 범위. 바닥보다 0.12~0.15 m 높은 탁자 상판이 평면을 끌어올리지 않게 한다
+MAX_SLOPE = 0.03     # 바닥 평면의 기울기 한계. 실제 지도는 1.5%까지였다. 넘으면 잘못 맞춘 것으로 보고 수평으로 둔다
+MIN_PLANE_TILES = 10  # 바닥 타일이 이보다 적으면 기울기를 믿지 않는다
 MIN_FLOOR_POINTS = 100  # 2 cm 층에 점이 이만큼은 있어야 바닥으로 본다. 더 적으면 책상 상판 같은 것일 수 있다
-DROP = 0.3           # m, 바닥보다 이만큼 넘게 낮은 점은 다른 층의 바닥(무대 아래)이다. 타일 바닥을 잡는 범위(±0.3 m)와 같다
+DROP = 0.3           # m, 바닥보다 이만큼 넘게 낮은 점은 다른 층의 바닥(무대 아래)이다. 타일 바닥을 잡는 범위(바닥 평면 ±0.3 m)와 같다
 MIN_DROP_POINTS = 3  # 칸에 낮은 점이 이만큼 있어야 낮은 곳으로 본다. 바닥 반사로 생긴 점 하나둘은 뺀다
 MIN_DROP_CELLS = 10  # 낮은 칸이 이만큼 붙어 있어야 아래층 바닥이다. 더 작은 무리는 반사 잡음으로 보고 무시한다
 DROP_CLOSE = 4.0     # m, 아래층 바닥에서 이 안의 미확인 칸은 막는다
@@ -69,17 +73,49 @@ def base_floor(p):
     return z[best], z[densest]
 
 
+def floor_plane(p, base):
+    """출발한 바닥을 따라가는 평면 z = a x + b y + c의 (a, b, c). 출발점 둘레에서 맞춘 평면을 1.5배씩 넓히며 다시
+    맞춘다: 가까운 곳의 기울기로 다음 고리의 바닥 높이를 예측한다. 무대처럼 아래층 바닥이 더 넓으면 수평(z = base)이다.
+    map_change_node.py에 같은 함수가 있다: 함께 고친다."""
+    r = np.hypot(p[:, 0], p[:, 1])
+    near = p[:, 2] - base < 0.3 + MAX_SLOPE * r
+    r, q = r[near], np.c_[p[near, :2], np.ones(near.sum()), p[near, 2]]
+    _, tile = np.unique(_tile_key(q), return_inverse=True)
+    flat = plane = np.array([0.0, 0.0, base])
+    radius = 2 * START_RADIUS
+    while True:
+        for _ in range(3):
+            on = (r < radius) & (np.abs(q[:, 3] - q[:, :3] @ plane) < PLANE_BAND)
+            count = np.bincount(tile[on])
+            ok = count >= MIN_TILE_POINTS
+            if ok.sum() < MIN_PLANE_TILES:
+                return plane
+            # 타일마다 평균 하나: 점이 몰린 출발점 둘레가 기울기를 정하지 않게 한다
+            mean = np.stack([np.bincount(tile[on], q[on, k])[ok] for k in range(4)], axis=1) / count[ok, None]
+            plane = np.linalg.lstsq(mean[:, :3], mean[:, 3], rcond=None)[0]
+            if np.hypot(*plane[:2]) > MAX_SLOPE:
+                return flat
+        # 아래층 바닥이 더 넓으면 무대다. 높이가 비슷한 홀의 물건이 평면을 기울여 먼 홀 바닥을 끌어들이므로 수평으로 둔다
+        below = (r < radius) & (q[:, 3] - q[:, :3] @ plane < -0.3)
+        if (np.bincount(tile[below]) >= MIN_TILE_POINTS).sum() > ok.sum():
+            return flat
+        if radius > r.max():
+            return plane
+        radius *= 1.5
+
+
 def fit_floor(p):
-    """(전역 바닥 z, 정렬된 타일 키, 타일별 바닥 z, 전체에서 가장 촘촘한 층의 z)."""
+    """(전역 바닥 z, 정렬된 타일 키, 타일별 바닥 z, 전체에서 가장 촘촘한 층의 z, 바닥 평면)."""
     base, densest = base_floor(p)
-    low = p[np.abs(p[:, 2] - base) < 0.3]
+    plane = floor_plane(p, base)
+    low = p[np.abs(p[:, 2] - p[:, :2] @ plane[:2] - plane[2]) < 0.3]
     key = _tile_key(low[:, :2])
     order = np.lexsort((low[:, 2], key))
     key, z = key[order], low[order, 2]
     tiles, start, count = np.unique(key, return_index=True, return_counts=True)
     ok = count >= MIN_TILE_POINTS
     # 20 백분위: 타일에 섞인 벽 아랫부분과 낮은 물체가 바닥 값을 끌어올리지 않게 한다
-    return base, tiles[ok], z[start[ok] + (count[ok] * 0.2).astype(int)], densest
+    return base, tiles[ok], z[start[ok] + (count[ok] * 0.2).astype(int)], densest, plane
 
 
 def floor_text(floor):
@@ -97,8 +133,8 @@ def _tile_key(xy):
 
 def _height(p, floor):
     """점마다 바닥 위 높이."""
-    base, tiles, tile_z, _ = floor
-    z0 = np.full(len(p), base)
+    _, tiles, tile_z, _, plane = floor
+    z0 = p[:, :2] @ plane[:2] + plane[2]
     if len(tiles):
         key = _tile_key(p[:, :2])
         i = np.clip(np.searchsorted(tiles, key), 0, len(tiles) - 1)
@@ -257,9 +293,25 @@ def self_test():
         assert done[0] == 0 and abs(hz - min(rate, 5)) <= 0.3 and hz <= 5.5, (rate, hz)
         assert rate not in (10, 15) or abs(len(done) - 50) <= 1, (rate, len(done))
         print(f"{rate} Hz input: {len(done)} of {n} processed in 10 s")
+    slope_self_test()
     stage_self_test()
     change_self_test(rng)
     print("self-test ok")
+
+
+def slope_self_test():
+    """출발점에서 60 m까지 1.5%로 올라가는 바닥(끝은 +0.9 m)과 그 끝의 벽 (2026-12-29 실제 지도)."""
+    rng = np.random.default_rng(2)
+    xy = rng.uniform([-3, -5], [60, 5], (200000, 2))
+    ground = np.c_[xy, -0.41 + 0.015 * xy[:, 0] + rng.normal(0, 0.01, len(xy))]
+    wall = np.c_[rng.uniform(59.0, 59.05, 4000), rng.uniform(-5, 5, 4000), -0.41 + 0.015 * 59 + rng.uniform(0, 2, 4000)]
+    p = np.r_[ground, wall]
+    grid, lo = to_grid(p, fit_floor(p))
+    rows = slice(int((-4 - lo[1]) / RES), int((4 - lo[1]) / RES))
+    col = lambda x: int((x - lo[0]) / RES)  # noqa: E731
+    far = grid[rows, col(50):col(58)]
+    assert (far == 0).mean() > 0.99 and not (far == 100).any(), ((far == 0).mean(), (far == 100).mean())
+    assert (grid[rows, col(59.02)] == 100).mean() > 0.9, "the wall at the far end must be occupied"
 
 
 def stage_self_test():
@@ -306,6 +358,12 @@ def stage_self_test():
     assert np.array_equal(layer.apply(none, none), grid), "blocked cells stay blocked in the change layer"
     gone = layer.apply(np.floor(np.concatenate([hall, rail]) / CHANGE_VOXEL) * CHANGE_VOXEL + 0.1, none)
     assert (gone[strip] == 100).all(), "the place of a removed object in the strip must not open it"
+
+    # 무대보다 8 cm 높은 상판이 한쪽에만 있는 100 m 홀: 평면이 기울어 먼 홀 바닥을 바닥으로 삼으면 안 된다
+    hall = level((50, 50), -1.01, 1_000_000)
+    side = rng.uniform([6, -8, -0.335], [12, 8, -0.325], (60000, 3))
+    wide = np.concatenate([stage, hall[beyond(hall[:, :2], (5, 3))], side])
+    assert (_height(hall, fit_floor(wide)) < -DROP).all(), "the hall floor must stay lower ground"
 
     many = np.resize(p, (1_200_000, 3))
     start = time.perf_counter()
