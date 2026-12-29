@@ -51,6 +51,8 @@ MIN_PERIOD = 0.2     # s, 입력마다 초당 5번까지만 처리. Nav2 지역 
 CHANGE_VOXEL = 0.2   # m, map_change_node.py의 VOXEL과 같아야 한다 (self-test가 확인한다)
 CHANGE_FLOOR = 0.2   # m, map_change_node.py의 FLOOR_H와 같아야 한다. 감지는 이 높이까지를 바닥으로 보아 없어졌다고 알리지 않는다
 MIN_RANGE = 0.6      # m, LiDAR에서 이보다 가까운 점은 로봇 자신의 몸과 다리다. map_change_node.py의 MIN_RANGE와 같아야 한다
+NEAR_DEPTH = 1.2     # m, 햇빛이 만든 가짜 뎁스를 이 안에서만 거른다(정면 1.5 m 안의 점은 렌즈에서 1.0 m 안). 더 먼 점은 늘 그대로 낸다
+MIN_BLOB = 20        # 화소(160x120), 그 안에서 이보다 작은 무리는 버린다. 가짜는 99%가 20 미만, 0.7 m 앞의 3 cm 기둥은 440이다
 CHANGE_PERIOD = 5.0  # s, 변화를 반영한 /map은 이보다 자주 내지 않는다
 
 
@@ -157,6 +159,15 @@ def classify(p, floor):
 def drop_self(p, origin):
     """로봇 자신의 점(origin인 LiDAR에서 MIN_RANGE 안)을 뺀 점. 둘은 같은 좌표계여야 한다."""
     return p[np.linalg.norm(p - origin, axis=1) > MIN_RANGE]
+
+
+def false_near(depth):
+    """햇빛이나 밝은 창이 만든 가짜 뎁스 화소: 가까운데 이웃과 이어진 무리가 작다. depth는 뎁스 영상(m), 값 없음은 NaN.
+
+    0.3 m 더 먼 화소까지 이어 본다(NEAR_DEPTH를 지나는 벽의 앞 끝이 작은 무리로 잘리지 않게). 뎁스 차이는 보지 않는다: 애매하면 무리가 커져 남는다.
+    shortcut: 렌즈에서 z m 앞에 보이는 넓이가 20 (z/96.7)^2 m²(0.7 m에서 3.2 cm 각)보다 작은 물건도 버린다, 그런 것을 피해야 하면 여러 장을 본다"""
+    group, _ = label(depth < NEAR_DEPTH + 0.3)
+    return (depth < NEAR_DEPTH) & (np.bincount(group.ravel())[group] < MIN_BLOB)
 
 
 def to_grid(p, floor):
@@ -311,6 +322,15 @@ def self_test():
     lidar = np.array([5.0, -3.0, 0.4])
     around = lidar + [[0.3, 0, 0], [0, -0.5, 0], [0, 0, 0.5], [0.7, 0, 0], [0, 0.5, -0.5]]
     assert np.array_equal(drop_self(around, lidar), around[3:]), "only the robot's own points go"
+    depth = np.full((120, 160), np.nan)
+    depth[100:] = 1.0  # 바닥
+    depth[:60, 100:] = 3.0  # 먼 벽
+    depth[5:100, 40:44] = 0.7  # 3 cm 기둥
+    depth[70:75, 60:64] = 0.7  # 딱 MIN_BLOB
+    depth[30:33, 80:86] = depth[20:23, 110:116] = 0.4  # 가짜 18화소: 값 없는 곳과 먼 벽 앞
+    depth[80, 80] = NEAR_DEPTH + 0.1  # 멀면 한 화소라도 남는다
+    depth[65:70, 100:110] = np.linspace(NEAR_DEPTH - 0.02, NEAR_DEPTH + 0.2, 10)  # 비스듬한 벽의 가까운 끝 5화소
+    assert np.array_equal(false_near(depth), depth == 0.4), "only small near blobs go"
     lone = np.zeros((5, 5), bool)
     lone[2, 2] = lone[0, 0] = lone[0, 1] = True
     assert _count3x3(lone)[2, 2] == 1 and _count3x3(lone)[0, 0] == 2
@@ -619,8 +639,8 @@ def run_node():
                              f"saved map with changes ({(before & (grid != 100)).sum()} cells no longer occupied, "
                              f"{(~before & (grid == 100)).sum()} newly occupied)")
 
-        def in_map(self, msg):
-            """(map 좌표 헤더, 유한한 점). 바닥 높이는 map 좌표로 잡혀 있다. 위치를 아직 못 찾았으면 (None, None)."""
+        def in_map(self, msg, keep=True):
+            """(map 좌표 헤더, keep인 유한한 점). 바닥 높이는 map 좌표로 잡혀 있다. 위치를 아직 못 찾았으면 (None, None)."""
             if msg.header.frame_id != "map":
                 try:
                     msg = do_transform_cloud(
@@ -628,7 +648,7 @@ def run_node():
                 except TransformException:
                     return None, None
             p = xyz(msg)
-            return msg.header, p[np.isfinite(p).all(axis=1)]
+            return msg.header, p[np.isfinite(p).all(axis=1) & keep]
 
         def on_scan(self, msg):
             next_due = due(self.scan_due, time.monotonic())
@@ -664,7 +684,10 @@ def run_node():
             if next_due is None:
                 return
             self.depth_due = next_due
-            header, p = self.in_map(msg)
+            keep = True
+            if msg.height > 1:  # 영상 모양이 아닌 점 구름은 이웃을 알 수 없으므로 거르지 않는다
+                keep = ~false_near(xyz(msg)[:, 2].reshape(msg.height, msg.width)).ravel()
+            header, p = self.in_map(msg, keep)
             if p is None or self.scan_floor is None:
                 return
             obstacle, _ = classify(p, self.scan_floor)
