@@ -36,10 +36,15 @@ controller_server:
     FollowPath:
       plugin: nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController
       desired_linear_vel: 0.40
-      lookahead_dist: 0.6
-      min_lookahead_dist: 0.4
-      max_lookahead_dist: 0.9
-      lookahead_time: 1.5
+      # Look 1.2 m ahead at 0.40 m/s (speed x lookahead_time), before 0.6 m. With 0.6 m the walking gait's heading
+      # wobble and small kinks of the grid path turned into left-right turn commands: one sign flip every 3 s on the
+      # robot (2026-12-29, 187 m). The same poses and plans replayed through the pure-pursuit formula: 0.6 m gives a
+      # flip every 4.3 s and a turn-command spread of 0.18 rad/s, 1.2 m every 16 s and 0.11 rad/s. Smoothing the plan
+      # or replanning less often changed nothing in that replay. Corners are cut a little more. Not checked on the robot
+      lookahead_dist: 1.2
+      min_lookahead_dist: 0.6
+      max_lookahead_dist: 1.5
+      lookahead_time: 3.0
       use_velocity_scaled_lookahead_dist: true
       transform_tolerance: 1.0
       min_approach_linear_velocity: 0.18      # above the 0.15 m/s policy deadzone
