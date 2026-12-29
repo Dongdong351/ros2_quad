@@ -125,7 +125,7 @@ ros2 launch quad_bringup bringup.launch.py policy:=s145d_76800
 저장 직후, 주행하기 전에 꼭 본다.
 
 ```bash
-python3 ~/quad_logs/tools/map_check.py maps/3d/<지도이름> ~/quad_logs/<날짜폴더>
+python3 scripts/analysis/map_check.py maps/3d/<지도이름> ~/quad_logs/<날짜폴더>
 ```
 
 | 출력에서 볼 것 | 정상 |
@@ -136,7 +136,7 @@ python3 ~/quad_logs/tools/map_check.py maps/3d/<지도이름> ~/quad_logs/<날�
 | 걸어간 길(빨강) | 흰색(갈 수 있는 곳) 위에 있음 |
 | 좁은 통로와 기둥 사이 | 실제 폭과 비슷. 6장의 폭 기준 참고 |
 
-`map_check.py`는 저장소 밖(`~/quad_logs/tools/`)에 있다. 10장 참고.
+`map_check.py`는 `scripts/analysis/`에 있다. 10장 참고.
 
 ### 4.3 주행
 
@@ -287,7 +287,7 @@ taskset -c 0,4 ros2 bag record -s mcap -o ~/quad_logs/<폴더>/nav_run_$(date +%
 
 끝낼 때 Ctrl+C.
 
-### 분석 도구 (`~/quad_logs/tools/`, 저장소 밖)
+### 분석 도구 (`scripts/analysis/`)
 
 | 도구 | 알려 주는 것 |
 |---|---|
@@ -295,10 +295,11 @@ taskset -c 0,4 ros2 bag record -s mcap -o ~/quad_logs/<폴더>/nav_run_$(date +%
 | `wobble.py <기록폴더>` | 좌우 흔들림, 제자리 회전 횟수, 경로가 얼마나 바뀌는지 |
 | `spins.py <기록폴더>` | 제자리 회전 하나하나의 원인 |
 | `front.py <기록폴더>` | "앞에 충돌" 때 정면에 있던 점이 LiDAR 것인지 깊이 카메라 것인지 |
+| `lookahead_sim.py <기록폴더>` | 경로를 보는 거리를 바꾸면 회전 명령이 어떻게 달라질지 기록으로 미리 계산 |
 | `map_check.py <지도폴더> <출력폴더>` | 지도 검사 (4.2) |
 | `rawbag.py` | 전원이 끊겨 덜 닫힌 기록도 읽는 모듈. 위 도구들이 쓴다 |
 
-급하게 만든 것이라 다듬어지지 않았다. 저장소에 넣을지는 정하지 않았다.
+급하게 만든 것이라 다듬어지지 않았다. 쓰는 순서와 한계는 `scripts/analysis/README.md`에 있다.
 
 ## 11. 하면 안 되는 것
 
@@ -318,7 +319,6 @@ taskset -c 0,4 ros2 bag record -s mcap -o ~/quad_logs/<폴더>/nav_run_$(date +%
 | LiDAR-IMU 0.9° 보정 | 새 지도가 수평으로 나온다. 먼저 값이 날마다 같은지 재야 한다 | 하루 |
 | 지도에서 사람 발자취를 자동으로 지우기 | 지금은 손으로 한다 | 하루 |
 | 복도에서 지도가 안 깨지게 | 건물 전체를 한 지도로 만들려면 필요 | 며칠. 복도 녹화 먼저 |
-| 분석 도구를 저장소로 | 지금은 이 Jetson에만 있다 | 반나절 |
 | `chung/nav-demo`를 `main`에 합치기 | 108커밋 앞서 있다 | 충돌 확인 필요 |
 
 ## 13. 더 읽을 것
