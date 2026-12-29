@@ -50,6 +50,7 @@ DROP_CLOSE = 4.0     # m, 아래층 바닥에서 이 안의 미확인 칸은 막
 MIN_PERIOD = 0.2     # s, 입력마다 초당 5번까지만 처리. Nav2 지역 costmap이 5 Hz로 갱신하며 최신 관측만 쓴다(nav2.yaml)
 CHANGE_VOXEL = 0.2   # m, map_change_node.py의 VOXEL과 같아야 한다 (self-test가 확인한다)
 CHANGE_FLOOR = 0.2   # m, map_change_node.py의 FLOOR_H와 같아야 한다. 감지는 이 높이까지를 바닥으로 보아 없어졌다고 알리지 않는다
+MIN_RANGE = 0.6      # m, LiDAR에서 이보다 가까운 점은 로봇 자신의 몸과 다리다. map_change_node.py의 MIN_RANGE와 같아야 한다
 CHANGE_PERIOD = 5.0  # s, 변화를 반영한 /map은 이보다 자주 내지 않는다
 
 
@@ -151,6 +152,11 @@ def classify(p, floor):
     """점마다 (장애물 여부, 바닥 여부)."""
     h = _height(p, floor)
     return (h > BAND[0]) & (h < BAND[1]), np.abs(h) <= FLOOR_TOL
+
+
+def drop_self(p, origin):
+    """로봇 자신의 점(origin인 LiDAR에서 MIN_RANGE 안)을 뺀 점. 둘은 같은 좌표계여야 한다."""
+    return p[np.linalg.norm(p - origin, axis=1) > MIN_RANGE]
 
 
 def to_grid(p, floor):
@@ -302,6 +308,9 @@ def self_test():
         assert (patch == 100).mean() < 0.01 and (patch == 0).mean() > 0.5, (x, (patch == 100).mean())
     obstacle, _ = classify(np.array([[0, 0, 0.4], [0, 0, 0.02], [0, 0, 2.5], [-9, 0, -0.108]]), floor)
     assert obstacle.tolist() == [True, False, False, False], obstacle
+    lidar = np.array([5.0, -3.0, 0.4])
+    around = lidar + [[0.3, 0, 0], [0, -0.5, 0], [0, 0, 0.5], [0.7, 0, 0], [0, 0.5, -0.5]]
+    assert np.array_equal(drop_self(around, lidar), around[3:]), "only the robot's own points go"
     lone = np.zeros((5, 5), bool)
     lone[2, 2] = lone[0, 0] = lone[0, 1] = True
     assert _count3x3(lone)[2, 2] == 1 and _count3x3(lone)[0, 0] == 2
@@ -440,7 +449,7 @@ def stage_self_test():
 
 def change_self_test(rng):
     detector = runpy.run_path(str(Path(__file__).with_name("map_change_node.py")))
-    assert (CHANGE_VOXEL, CHANGE_FLOOR) == (detector["VOXEL"], detector["FLOOR_H"])
+    assert (CHANGE_VOXEL, CHANGE_FLOOR, MIN_RANGE) == (detector["VOXEL"], detector["FLOOR_H"], detector["MIN_RANGE"])
     z0 = -0.41
     box_a, box_b = ((-3.5, -1.5), (-2.5, -0.5)), ((2.5, 1.5), (3.5, 2.5))  # 1 m 상자, 높이 0.9 m
 
@@ -640,6 +649,13 @@ def run_node():
                     self.publish_map(*to_grid(p, floor), floor, header, "current scan only")
                 self.scans += 1
             self.scan_floor = floor
+            try:
+                # shortcut: 최신 TF라 스캔보다 조금 늦다(map_change_node.py와 같다), 더 빨리 걸으면 스캔 시각으로 조회
+                o = self.tf.lookup_transform("map", "livox_frame", rclpy.time.Time()).transform.translation
+                p = drop_self(p, np.array([o.x, o.y, o.z]))
+            except TransformException as e:  # 스캔을 버리면 Nav2가 장애물을 못 보므로 거르지 않고 낸다
+                self.get_logger().warning(f"no LiDAR pose, the robot's own legs stay in /nav/obstacle_points: {e}",
+                                          throttle_duration_sec=30.0)
             obstacle, _ = classify(p, floor)
             self.obstacle_pub.publish(point_cloud2.create_cloud_xyz32(header, p[obstacle].astype(np.float32)))
 
