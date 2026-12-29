@@ -154,9 +154,10 @@ function draw() {
   const pointSize = Number(el("point-size").value) * ratio;
   gl.uniformMatrix4fv(uniform("mvp"), false, viewProjection(width / height));
   gl.uniform1f(uniform("size"), pointSize);
+  const clip = clipHeight() ?? 1e9;
   gl.uniform1f(uniform("zLow"), ref.zLow);
-  gl.uniform1f(uniform("zHigh"), ref.zHigh);
-  gl.uniform1f(uniform("zClip"), clipHeight() ?? 1e9);
+  gl.uniform1f(uniform("zHigh"), Math.min(ref.zHigh, clip)); // spend the whole ramp on what the clip leaves visible (same in updateLabels)
+  gl.uniform1f(uniform("zClip"), clip);
   gl.uniform1i(uniform("crop"), el("hide-outliers").checked);
   gl.uniform3fv(uniform("boxLow"), ref.boxLow);
   gl.uniform3fv(uniform("boxHigh"), ref.boxHigh);
@@ -203,7 +204,7 @@ function updateLabels() {
   el("toggle-changes").setAttribute("aria-pressed", el("show-changes").checked);
   const ref = reference();
   el("z-low").textContent = ref ? `${ref.zLow.toFixed(1)} m` : "—";
-  el("z-high").textContent = ref ? `${ref.zHigh.toFixed(1)} m` : "—";
+  el("z-high").textContent = ref ? `${Math.min(ref.zHigh, z ?? 1e9).toFixed(1)} m` : "—";
   redraw();
 }
 
